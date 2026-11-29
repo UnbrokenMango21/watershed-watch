@@ -386,7 +386,7 @@ fun CorrectionRevisionScreen(model: AppViewModel, recordId: String, onBack: () -
             verticalArrangement = Arrangement.spacedBy(18.dp),
         ) {
             ScreenIntro("Revision ${source.revision + 1}", "Correct the scientific record", "This creates a new revision based on Revision ${source.revision}; the submitted source is never overwritten.")
-            draft.correctionReason?.let { StatusPanel("Reviewer request", it, Goldenrod, Icons.Rounded.ErrorOutline) }
+            draft.correctionReason?.let { StatusPanel("Correction request", it, Goldenrod, Icons.Rounded.ErrorOutline) }
             DetailSection("Original value retained") {
                 source.measurements.firstOrNull { it.kind == MeasurementKind.DissolvedOxygen }?.let {
                     KeyValueRow("Revision ${source.revision} · Dissolved Oxygen", displayMeasurement(it))

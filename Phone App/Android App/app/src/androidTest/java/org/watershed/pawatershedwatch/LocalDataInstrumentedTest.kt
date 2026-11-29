@@ -29,16 +29,31 @@ class LocalDataInstrumentedTest {
     fun close() = db.close()
 
     @Test
+    fun migrationSixToSevenPreservesSiteHistoryButRequiresCatalogVerification() {
+        val name = "catalog-migration-${System.nanoTime()}"
+        migration.createDatabase(name, 6).use {
+            it.execSQL("INSERT INTO sites VALUES ('OLD','Historic Creek','County','Creek',40,-77,1,1)")
+        }
+        migration.runMigrationsAndValidate(name, 7, true, WatershedDatabase.MIGRATION_6_7).use {
+            it.query("SELECT name, selection_scope FROM sites WHERE site_id='OLD'").use { row ->
+                assertTrue(row.moveToFirst())
+                assertEquals("Historic Creek", row.getString(0))
+                assertTrue(row.isNull(1))
+            }
+        }
+    }
+
+    @Test
     fun refreshedCatalogRemovesSelectionWithoutDeletingHistoricalSiteNames() = runBlocking {
         val old = CachedSiteEntity("OLD", "Historical sampling site", "Centre", "Spring Creek", 40.8, -77.8, true, 1)
-        val current = CachedSiteEntity("CURRENT", "Current sampling site", "Centre", "Spring Creek", 40.81, -77.81, true, 2)
+        val current = CachedSiteEntity("CURRENT", "Current sampling site", "Centre", "Spring Creek", 40.81, -77.81, true, 2, "live/user")
         db.dao().putSites(listOf(old))
         db.dao().replaceActiveSites(listOf(current))
-        assertEquals(listOf("CURRENT"), db.dao().sites().map { it.siteId })
+        assertEquals(listOf("CURRENT"), db.dao().sites("live/user").map { it.siteId })
         assertEquals("Historical sampling site", db.dao().site("OLD")?.name)
         assertFalse(requireNotNull(db.dao().site("OLD")).active)
         db.dao().replaceActiveSites(emptyList())
-        assertTrue(db.dao().sites().isEmpty())
+        assertTrue(db.dao().sites("live/user").isEmpty())
         assertNotNull(db.dao().site("CURRENT"))
     }
 
@@ -67,6 +82,11 @@ class LocalDataInstrumentedTest {
         repository.saveDraft(revision2)
         val corrected = repository.persistSubmission(revision2, WorkflowState.Resubmitted, SyncState.Waiting, revision2.revisionNote)
 
+        repository.updateRemoteState("owner-a", original.submissionId, WorkflowState.NeedsCorrection, SyncState.Synced,
+            correctionReason = "Late response for the original", revisionId = original.revisionId)
+        val pendingCorrection = repository.loadRecords("owner-a").single()
+        assertEquals(SyncState.Waiting, pendingCorrection.sync)
+        assertEquals(WorkflowState.Resubmitted, pendingCorrection.workflow)
         assertEquals(original.submissionId.value, corrected.id)
         assertEquals(original.eventId, corrected.eventId)
         assertEquals(2, corrected.revision)
@@ -226,10 +246,11 @@ class LocalDataInstrumentedTest {
     @Test
     fun fieldGpsRejectsStaleAndZeroFallbackCoordinates() {
         val current = android.location.Location("test").apply {
-            latitude = 40.7934; longitude = -77.86; accuracy = 4.2f; time = System.currentTimeMillis()
+            latitude = 40.7934; longitude = -77.86; accuracy = 4.2f; elapsedRealtimeNanos = android.os.SystemClock.elapsedRealtimeNanos()
         }
         assertTrue(isUsableFieldFix(current))
-        assertFalse(isUsableFieldFix(android.location.Location(current).apply { time -= 31_000 }))
+        assertFalse(isUsableFieldFix(android.location.Location(current).apply { removeAccuracy() }))
+        assertFalse(isUsableFieldFix(android.location.Location(current).apply { elapsedRealtimeNanos -= 31_000_000_000L }))
         assertFalse(isUsableFieldFix(android.location.Location(current).apply { latitude = 0.0; longitude = 0.0 }))
     }
 

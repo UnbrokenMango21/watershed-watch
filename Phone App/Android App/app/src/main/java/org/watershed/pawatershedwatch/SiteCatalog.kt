@@ -9,9 +9,14 @@ internal fun decodeCatalogSite(
     fields: Map<String, Any?>,
     fallbackLatitude: Double? = null,
     fallbackLongitude: Double? = null,
+    allowFixtures: Boolean = false,
 ): Site? {
     fun text(key: String) = (fields[key] as? String)?.trim()?.takeIf(String::isNotEmpty)
     if (fields["active"] != true || fields["site_id"] != documentId) return null
+    // Match the strong signals in scripts/audit_site_catalog.mjs, never a display-name guess.
+    if (!allowFixtures && (documentId.startsWith("site-test-", ignoreCase = true) ||
+            fixtureCode.containsMatchIn(text("site_code").orEmpty()) ||
+            listOf("synthetic", "is_test", "fixture").any { fields[it] == true })) return null
     val name = text("site_name_display") ?: return null
     val latitude = (fields["latitude"] as? Number)?.toDouble() ?: fallbackLatitude ?: return null
     val longitude = (fields["longitude"] as? Number)?.toDouble() ?: fallbackLongitude ?: return null
@@ -22,6 +27,24 @@ internal fun decodeCatalogSite(
         latitude, longitude, false, "",
     )
 }
+
+private val fixtureCode = Regex("^TEST(?:[-_]|$)", RegexOption.IGNORE_CASE)
+
+internal data class RankedSite(val site: Site, val meters: Float?, val nearest: Boolean = false)
+
+internal fun rankSites(sites: List<Site>, query: String, here: android.location.Location?): List<RankedSite> {
+    val search = query.trim()
+    val matches = sites.filter { site ->
+        listOf(site.name, site.id, site.county, site.watershed).any { it.contains(search, ignoreCase = true) }
+    }
+    if (here == null) return matches.map { RankedSite(it, null) }
+    return rankByDistance(matches, here.latitude, here.longitude, search.isEmpty())
+}
+
+private fun rankByDistance(sites: List<Site>, latitude: Double, longitude: Double, markNearest: Boolean): List<RankedSite> =
+    sites.map { RankedSite(it, distanceMeters(latitude, longitude, it.latitude, it.longitude).toFloat()) }
+        .sortedBy { it.meters }
+        .mapIndexed { index, row -> row.copy(nearest = markNearest && index == 0) }
 
 /** Great-circle distance in meters (haversine; the spherical error is far below field GPS accuracy). */
 internal fun distanceMeters(lat1: Double, lon1: Double, lat2: Double, lon2: Double): Double {
@@ -40,9 +63,8 @@ internal fun distanceText(meters: Double): String = when {
 /** Sites nearest first, each carrying its distance text, when a position is known; catalog order otherwise. */
 internal fun sortSitesByDistance(sites: List<Site>, latitude: Double?, longitude: Double?): List<Site> {
     if (latitude == null || longitude == null) return sites
-    return sites.map { it to distanceMeters(latitude, longitude, it.latitude, it.longitude) }
-        .sortedBy { it.second }
-        .map { (site, meters) -> site.copy(distance = distanceText(meters)) }
+    return rankByDistance(sites, latitude, longitude, false)
+        .map { it.site.copy(distance = distanceText(requireNotNull(it.meters).toDouble())) }
 }
 
 /**

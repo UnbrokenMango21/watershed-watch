@@ -49,7 +49,8 @@ interface ObservationRepository {
         sync: SyncState,
         correctionReason: String? = null,
         validation: ValidationSummary? = null,
-        flags: List<ValidationFlag> = emptyList(),
+        flags: List<ValidationFlag>? = null,
+        revisionId: RevisionId? = null,
     )
 }
 
@@ -63,9 +64,9 @@ interface SyncRepository {
 data class SyncAttempt(val confirmed: Boolean, val retryable: Boolean, val message: String? = null)
 data class RemoteSubmissionState(
     val submissionId: SubmissionId,
+    val revisionId: RevisionId,
     val workflow: WorkflowState,
     val correctionReason: String?,
-    val serverConfirmed: Boolean,
     val validation: ValidationSummary? = null,
-    val flags: List<ValidationFlag> = emptyList(),
+    val flags: List<ValidationFlag>? = null,
 )

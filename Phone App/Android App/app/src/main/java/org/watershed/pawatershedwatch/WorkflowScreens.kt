@@ -1,12 +1,7 @@
 package org.watershed.pawatershedwatch
 
-import android.Manifest
 import android.app.DatePickerDialog
 import android.app.TimePickerDialog
-import android.content.pm.PackageManager
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -18,31 +13,24 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.ArrowForward
 import androidx.compose.material.icons.rounded.CalendarMonth
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.ErrorOutline
-import androidx.compose.material.icons.rounded.LocationOff
-import androidx.compose.material.icons.rounded.LocationOn
 import androidx.compose.material.icons.rounded.MyLocation
 import androidx.compose.material.icons.rounded.Schedule
-import androidx.compose.material.icons.rounded.Science
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Checkbox
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -57,16 +45,14 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.semantics.contentDescription
@@ -74,40 +60,15 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
-import androidx.core.content.ContextCompat
 import java.util.Locale
 
 @Composable
 fun VisitDetailsScreen(model: AppViewModel, onBack: () -> Unit, onNext: () -> Unit) {
     val draft = model.draft ?: return
-    val context = LocalContext.current
     val focus = LocalFocusManager.current
-    var locating by remember { mutableStateOf<AutoCloseable?>(null) }
-    fun acquire(fine: Boolean) {
-        locating?.close()
-        model.setGpsState(GpsState.Acquiring)
-        locating = startFieldLocation(
-            context,
-            onFix = { location -> model.setLocation(location.latitude, location.longitude, location.accuracy, approximateOnly = !fine) },
-            onFinished = { gotFix -> if (!gotFix) model.setGpsState(GpsState.Unavailable) },
-        )
+    val request = rememberLocationRequest(autoStart = draft.latitude == null || draft.accuracyMeters == null) { result ->
+        result.location?.let { model.setLocation(it.latitude, it.longitude, it.accuracy, result.approximate) }
     }
-    val permissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { results ->
-        val coarse = results[Manifest.permission.ACCESS_COARSE_LOCATION] == true
-        val fine = results[Manifest.permission.ACCESS_FINE_LOCATION] == true
-        if (coarse) acquire(fine) else model.setGpsState(GpsState.Denied)
-    }
-
-    fun requestLocation() {
-        val coarse = ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED
-        val fine = ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
-        if (!coarse) {
-            permissionLauncher.launch(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION))
-        } else acquire(fine)
-    }
-
-    DisposableEffect(Unit) { onDispose { locating?.close() } }
-    LaunchedEffect(Unit) { requestLocation() }
     val canContinue = draft.collector.isNotBlank() && draft.latitude != null && draft.longitude != null && draft.accuracyMeters != null
 
     Scaffold(
@@ -119,7 +80,7 @@ fun VisitDetailsScreen(model: AppViewModel, onBack: () -> Unit, onNext: () -> Un
             verticalArrangement = Arrangement.spacedBy(18.dp),
         ) {
             ScreenIntro("Step 2", "When and where?", "Location is captured automatically. Check its quality before moving on.")
-            GpsPanel(draft, ::requestLocation, onSettings = { openAppSettings(context) })
+            GpsPanel(draft, request)
             SectionHeading("Collection time")
             DateTimeControls(draft.collectedAt) { epoch -> model.updateDraft { it.copy(collectedAt = epoch) } }
             OutlinedTextField(
@@ -138,44 +99,29 @@ fun VisitDetailsScreen(model: AppViewModel, onBack: () -> Unit, onNext: () -> Un
 }
 
 @Composable
-private fun GpsPanel(draft: ObservationDraft, onReacquire: () -> Unit, onSettings: () -> Unit) {
-    val color = when (draft.gpsState) {
-        GpsState.Good -> Fern
-        GpsState.Acquiring, GpsState.Approximate, GpsState.Poor -> Goldenrod
-        GpsState.Denied, GpsState.Unavailable -> MaterialTheme.colorScheme.error
-    }
+private fun GpsPanel(draft: ObservationDraft, request: LocationRequest) {
+    val status = request.result.status
+    val saved = draft.latitude != null && draft.longitude != null && draft.accuracyMeters != null
+    val showAttempt = status != LocationStatus.Idle && status != LocationStatus.Captured
     FieldSurface {
-        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Box(Modifier.size(42.dp).background(color.copy(alpha = .12f), CircleShape), contentAlignment = Alignment.Center) {
-                    Icon(if (draft.gpsState == GpsState.Denied) Icons.Rounded.LocationOff else Icons.Rounded.LocationOn, contentDescription = null, tint = color)
-                }
-                Spacer(Modifier.width(12.dp))
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(draft.gpsState.label, color = color, style = MaterialTheme.typography.titleMedium)
-                    Text(
-                        when (draft.gpsState) {
-                            GpsState.Acquiring -> "Looking for a current fix…"
-                            GpsState.Good -> "±${draft.accuracyMeters?.toInt()} m · precise"
-                            GpsState.Poor -> "±${draft.accuracyMeters?.toInt()} m · reacquire if possible"
-                            GpsState.Approximate -> "Approximate location only · precise access improves the record"
-                            GpsState.Denied -> "Allow location to attach a sampling position"
-                            GpsState.Unavailable -> "No location fix is available. Move to open sky and try again."
-                        },
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            if (showAttempt || !saved) {
+                Text(status.title, style = MaterialTheme.typography.titleMedium)
+                Text(status.detail, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
-            if (draft.latitude != null && draft.longitude != null) {
-                Text(String.format(Locale.US, "%.5f, %.5f", draft.latitude, draft.longitude), style = MaterialTheme.typography.titleMedium)
+            if (saved) {
+                val quality = if (draft.gpsState == GpsState.Approximate) "Approximate position" else "Saved sampling position"
+                Text("$quality · ±${kotlin.math.ceil(draft.accuracyMeters ?: 0.0).toInt()} m", style = MaterialTheme.typography.titleMedium)
+                Text(String.format(Locale.US, "%.5f, %.5f", draft.latitude, draft.longitude))
+                if ((draft.accuracyMeters ?: 0.0) > 20) Text("For better accuracy, move to open sky and recapture the position.")
             }
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedButton(onClick = onReacquire, modifier = Modifier.height(48.dp)) {
-                    Icon(Icons.Rounded.MyLocation, contentDescription = null)
-                    Spacer(Modifier.width(8.dp))
-                    Text(if (draft.gpsState == GpsState.Acquiring) "Reacquiring" else "Reacquire GPS")
-                }
-                if (draft.gpsState == GpsState.Denied) TextButton(onClick = onSettings) { Text("Settings") }
+            OutlinedButton(onClick = request.retry, enabled = status != LocationStatus.Searching) {
+                Icon(Icons.Rounded.MyLocation, contentDescription = null)
+                Spacer(Modifier.width(8.dp))
+                Text(if (saved) "Recapture position" else "Get current position")
+            }
+            if (status in listOf(LocationStatus.Denied, LocationStatus.Disabled) || draft.gpsState == GpsState.Approximate) {
+                TextButton(onClick = request.settings) { Text("Location settings") }
             }
         }
     }

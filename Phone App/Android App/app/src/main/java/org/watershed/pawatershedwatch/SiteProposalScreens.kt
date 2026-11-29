@@ -1,9 +1,5 @@
 package org.watershed.pawatershedwatch
 
-import android.Manifest
-import android.content.pm.PackageManager
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -49,23 +45,19 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
-import androidx.core.content.ContextCompat
 import java.util.Locale
-
-private enum class FixState { Idle, Acquiring, Captured, Denied, Unavailable }
 
 /**
  * Collector coordinate proposals: a NEW_SITE or a COORDINATE_CORRECTION for an approved site, from
@@ -74,43 +66,27 @@ private enum class FixState { Idle, Acquiring, Captured, Denied, Unavailable }
  */
 @Composable
 fun SiteProposalsScreen(model: AppViewModel, onBack: () -> Unit) {
-    val context = LocalContext.current
     val draftSiteId = model.draft?.siteId
     var kind by rememberSaveable { mutableStateOf(if (draftSiteId != null) ProposalKind.CoordinateCorrection else ProposalKind.NewSite) }
     var siteId by rememberSaveable { mutableStateOf(draftSiteId) }
     var latitude by rememberSaveable { mutableStateOf<Double?>(null) }
     var longitude by rememberSaveable { mutableStateOf<Double?>(null) }
     var accuracy by rememberSaveable { mutableStateOf<Double?>(null) }
-    var fixState by rememberSaveable { mutableStateOf(FixState.Idle) }
     var siteName by rememberSaveable { mutableStateOf("") }
     var reason by rememberSaveable { mutableStateOf("") }
     val site = model.sites.firstOrNull { it.id == siteId }
 
-    var locating by remember { mutableStateOf<AutoCloseable?>(null) }
-    fun capture() {
-        locating?.close()
-        fixState = FixState.Acquiring
-        locating = startFieldLocation(
-            context,
-            onFix = { location ->
-                latitude = location.latitude
-                longitude = location.longitude
-                accuracy = location.accuracy.toDouble()
-                fixState = FixState.Captured
-            },
-            onFinished = { gotFix -> if (!gotFix) fixState = FixState.Unavailable },
-        )
+    val request = rememberLocationRequest(autoStart = false) { result ->
+        result.location?.let {
+            latitude = it.latitude
+            longitude = it.longitude
+            accuracy = it.accuracy.toDouble()
+        }
     }
-    val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { results ->
-        if (results[Manifest.permission.ACCESS_COARSE_LOCATION] == true) capture() else fixState = FixState.Denied
-    }
-    fun requestFix() {
-        val granted = ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED
-        if (granted) capture() else permission.launch(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION))
-    }
+    val status = request.result.status
 
     LaunchedEffect(Unit) { model.clearProposalFeedback(); model.observeProposals() }
-    DisposableEffect(Unit) { onDispose { model.stopProposals(); locating?.close() } }
+    DisposableEffect(Unit) { onDispose { model.stopProposals() } }
 
     Scaffold(topBar = { FieldTopBar("Site Coordinates", onBack) }) { padding ->
         Column(
@@ -152,17 +128,25 @@ fun SiteProposalsScreen(model: AppViewModel, onBack: () -> Unit) {
                     val capturedLatitude = latitude
                     val capturedLongitude = longitude
                     when {
-                        fixState == FixState.Acquiring -> Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        status == LocationStatus.Searching -> Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                             CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
                             Text("Looking for a current fix…")
                         }
-                        fixState == FixState.Denied -> StatusPanel("Location denied", "Allow location access to propose coordinates.", MaterialTheme.colorScheme.error, Icons.Rounded.LocationOff)
-                        fixState == FixState.Unavailable -> StatusPanel("No location fix", "Move to open sky and try again.", MaterialTheme.colorScheme.error, Icons.Rounded.LocationOff)
+                        status in listOf(LocationStatus.Denied, LocationStatus.Disabled, LocationStatus.Unavailable) ->
+                            StatusPanel(status.title, status.detail, MaterialTheme.colorScheme.error, Icons.Rounded.LocationOff)
                         capturedLatitude != null && capturedLongitude != null ->
                             CoordinateValue("Proposed", Coordinates(capturedLatitude, capturedLongitude), accuracy, approved = false)
                         else -> Text("Stand at the monitoring site, then capture the position.", color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
-                    OutlinedButton(onClick = ::requestFix, enabled = fixState != FixState.Acquiring, modifier = Modifier.heightIn(min = 48.dp)) {
+                    if (status == LocationStatus.Denied || status == LocationStatus.Disabled) {
+                        OutlinedButton(onClick = request.settings) { Text("Location settings") }
+                    }
+                    OutlinedButton(onClick = {
+                        latitude = null
+                        longitude = null
+                        accuracy = null
+                        request.retry()
+                    }, enabled = status != LocationStatus.Searching, modifier = Modifier.heightIn(min = 48.dp)) {
                         Icon(Icons.Rounded.MyLocation, contentDescription = null)
                         Spacer(Modifier.width(8.dp))
                         Text(if (latitude == null) "Use Current GPS" else "Recapture GPS")

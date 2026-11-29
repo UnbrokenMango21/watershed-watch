@@ -26,6 +26,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     private val observations: ObservationRepository = graph.local
     private val saveMutex = Mutex()
     private var account: AuthAccount? = null
+    private var recordUpdates: kotlinx.coroutines.Job? = null
     private var remoteListener: AutoCloseable? = null
     private var preparingCorrection = false
     private var discussionListener: AutoCloseable? = null
@@ -237,6 +238,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                         initializedProfileUid = value.uid
                         profileStatus = ProfileStatus.Ready
                         profileMessage = null
+                        if (siteLoadError != null) refreshSites()
                     }.onFailure { error ->
                         if (account?.uid != value.uid) return@onFailure
                         profileStatus = ProfileStatus.Failed
@@ -458,6 +460,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun signOut() {
+        recordUpdates?.cancel()
         remoteListener?.close()
         remoteListener = null
         stopDiscussion()
@@ -539,8 +542,6 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         )
     }
 
-    fun setGpsState(state: GpsState) = updateDraft { it.copy(gpsState = state) }
-
     fun setMeasurement(kind: MeasurementKind, value: String) {
         if (ProductionMeasurementCatalog.spec(kind).support != ProductionSupport.FULLY_SUPPORTED) return
         updateDraft { it.copy(values = it.values + (kind to value)) }
@@ -572,7 +573,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         val current = draft ?: return listOf(ReviewIssue("Start an observation", WorkflowStep.Site))
         return buildList {
             fun issue(message: String, step: WorkflowStep, kind: MeasurementKind? = null) = add(ReviewIssue(message, step, kind))
-            if (current.siteId == null) issue("Choose a sampling site", WorkflowStep.Site)
+            if (current.siteId == null || (!current.isCorrection && selectedSite() == null)) issue("Choose an active sampling site", WorkflowStep.Site)
             if (current.collector.isBlank()) issue("Enter a collector display name", WorkflowStep.VisitDetails)
             if (current.latitude == null || current.longitude == null || current.accuracyMeters == null) issue("Capture a GPS location", WorkflowStep.VisitDetails)
             if (current.latitude == 0.0 && current.longitude == 0.0) issue("Capture a valid GPS location", WorkflowStep.VisitDetails)
@@ -626,7 +627,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     fun startCorrection(recordId: String, onReady: (Boolean) -> Unit) {
         val record = record(recordId) ?: return onReady(false)
         val owner = account ?: return onReady(false)
-        if (preparingCorrection || record.ownerUid != owner.uid || record.workflow != WorkflowState.NeedsCorrection) return onReady(false)
+        if (preparingCorrection || record.ownerUid != owner.uid || record.workflow != WorkflowState.NeedsCorrection || record.sync != SyncState.Synced) return onReady(false)
         preparingCorrection = true
         val nextRevision = RevisionId.new()
         val base = ObservationDraft(
@@ -676,6 +677,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     private suspend fun loadAccount(value: AuthAccount) {
+        recordUpdates?.cancel()
         remoteListener?.close()
         sitesLoading = true
         siteLoadError = null
@@ -684,24 +686,41 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             records = observations.loadRecords(value.uid)
             sites = graph.sites.cached(value.uid)
         }.onFailure { localStoreError = it.message }
-        graph.sites.refresh(value.uid)
-            .onSuccess { sites = it; siteLoadError = null }
-            .onFailure { siteLoadError = "Live sites are unavailable. Cached sites remain available." }
-        sitesLoading = false
+        loadSites(value.uid)
         synchronizeFieldDraft()
         ensureProfile(value)
+        recordUpdates = viewModelScope.launch {
+            graph.database.dao().observeRecords(value.uid).collectLatest {
+                val loaded = observations.loadRecords(value.uid)
+                if (account?.uid == value.uid) records = loaded
+            }
+        }
         remoteListener = graph.sync.observe(value.uid) { remote ->
             viewModelScope.launch {
                 observations.updateRemoteState(
                     value.uid, remote.submissionId, remote.workflow, SyncState.Synced,
-                    remote.correctionReason, remote.validation, remote.flags,
+                    remote.correctionReason, remote.validation, remote.flags, remote.revisionId,
                 )
-                records = observations.loadRecords(value.uid)
             }
         }
     }
 
+    fun refreshSites() {
+        val uid = account?.uid ?: return
+        if (!sitesLoading) viewModelScope.launch { loadSites(uid) }
+    }
+
+    private suspend fun loadSites(uid: String) {
+        sitesLoading = true
+        val result = graph.sites.refresh(uid)
+        if (account?.uid != uid) return
+        result.onSuccess { sites = it; siteLoadError = null }
+            .onFailure { siteLoadError = "Reconnect to refresh the site catalog." }
+        sitesLoading = false
+    }
+
     private fun clearVisibleAccountData() {
+        recordUpdates?.cancel()
         remoteListener?.close()
         remoteListener = null
         stopDiscussion()
@@ -729,12 +748,14 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             connection = next
             if (next == ConnectionState.Online && previous != next) {
                 synchronizeFieldDraft()
+                refreshSites()
                 account?.let { if (profileStatus == ProfileStatus.Failed) ensureProfile(it, force = true) }
             }
         }
     }
 
     override fun onCleared() {
+        recordUpdates?.cancel()
         remoteListener?.close()
         discussionListener?.close()
         proposalListener?.close()
