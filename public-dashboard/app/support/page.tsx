@@ -8,7 +8,7 @@ export const metadata: Metadata = {
   alternates: { canonical: "/support" },
 };
 
-const ISSUES = "https://github.com/UnbrokenMango21/watershed-water-quality-dashboard/issues";
+const ISSUES = "https://github.com/UnbrokenMango21/watershed-watch/issues";
 
 export default function SupportPage() {
   return (

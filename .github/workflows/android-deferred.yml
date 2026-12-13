@@ -1,4 +1,4 @@
-name: Android native (deferred)
+name: Android native
 
 # Android product and release work is deferred, not abandoned, until after the iOS 1.0 submission and
 # publication milestone (docs/ROADMAP.md). This is the former "Android native" job from mobile-ci.yml,

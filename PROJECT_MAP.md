@@ -1,6 +1,6 @@
 # PA Watershed Watch: where things are
 
-Open this repository in IntelliJ as **PA Watershed Watch — Engineering**. On this Mac the repository lives at `~/Desktop/Watershed Watch/Engineering`; GitHub, Firebase and CI still call it `watershed-water-quality-dashboard`.
+Open this repository in IntelliJ as **PA Watershed Watch — Engineering**. On this Mac the repository lives at `~/Desktop/Watershed Watch/Engineering`; On GitHub it is `UnbrokenMango21/watershed-watch` (renamed from `watershed-water-quality-dashboard` in December 2026; old links redirect).
 
 | What you want | Open this folder | What it contains |
 | --- | --- | --- |

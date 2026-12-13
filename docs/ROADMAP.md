@@ -1,75 +1,34 @@
-# PA Watershed Watch Roadmap
+# Watershed Watch roadmap
 
-Updated: 2026-09-25
+Updated 2026-12-13 at `88cc768`. The [release gates](../project-control/RELEASE_GATES.md) record what has been proven; the [runbook](RUNBOOK.md) says how to operate what exists. The September version of this page is in Git history.
 
-The [finish and publish checklist](../project-control/RELEASE_GATES.md) is the release gate record. The [weekly plan and work log](../project-control/SEMESTER_WORK_LOG.md) organizes the 300-hour semester target separately from verified time worked.
+## Where it stands
 
-## Current: pre-release closure
+| Part | State |
+| --- | --- |
+| Public data | 103 approved visits at five sites are public. A check every six hours confirms the public views expose only allowlisted fields. |
+| Website and dashboard | Live at watershedwatch.app: one large chart with a picker, table, CSV download and Listen; link previews; support page. |
+| Review console | Live at review.watershedwatch.app: grouped by site, real names, spreadsheet upload, site history beside each reading, revision compare, sampling calendar, county and watershed from map data. |
+| iPhone | Build 20 in TestFlight: GPS keeps the best fix and selects the site you're at. |
+| Android | GPS and distance sort merged (#80); needs its next Play internal build. |
+| Operations | Deploys run from the Mac script; automatic deploys are written but switched off until the Google identity is approved. Weekly backups since September. |
 
-The end-to-end architecture is implemented: native collection → private Firebase workflow → trusted validation → QC review → approved-only ArcGIS publication → public-safe views → public dashboard. Current work is release verification and controlled activation, not another architecture rewrite.
+## To finish
 
-Remaining pre-release gates:
+Each item has the test that says it is done.
 
-1. Keep the integration line and all pull-request CI workflows green (Android native CI is deferred; see below).
-2. Confirm TestFlight Build 13 on the physical project iPhone.
-3. Complete the provisioned real reviewer account's password setup/login and preserve private review evidence.
-4. Perform the final controlled human review/readback without treating TEST-014 as publishable monitoring science.
-5. Create an ArcGIS OAuth application credential scoped only to the approved-authoritative item and store its client credentials as Firebase Functions secrets.
-6. Enable the approved-only publisher only after the OAuth scope, service URL, privacy verifier and CI are rechecked.
-7. Use a provenance-cleared, non-test observation for the first live publication; verify authoritative ArcGIS write/readback and idempotent retry behavior.
-8. Verify the resulting record through all four anonymous public-safe views and the production dashboard.
-9. Consolidate the verified release/integration lineage into `main` and tag the tested release.
+| Work | Done when |
+| --- | --- |
+| Android build with #80 on Play internal testing | A tester installs it and the site list starts with the nearest site |
+| Supervisor decisions (below-detection results, data license, QR bottle labels, field checklist, second account owner, collector-started corrections) | Each one is recorded in [SUPERVISOR_QUESTIONS.md](SUPERVISOR_QUESTIONS.md) with what the software does about it |
+| Field photos, if the supervisor wants them for this release | A photo taken at the stream reaches the review console, and nothing about it is public |
+| Archive the 8 test submissions still in the review queue (owner approval) | They appear in no history or queue, and the audit trail says why |
+| Old built-in web addresses redirect to the real domains (owner approval) | `*.hosted.app` answers with a 301 to watershedwatch.app or review.watershedwatch.app |
+| Beta round with the lab | Every tester has submitted at least one visit, and their feedback is in one list |
+| App Store Connect page complete: screenshots, App Privacy answers, review contact, demo account | The version page saves with no missing fields |
+| Automatic deploys and daily backups (owner approval) | A merge to `main` deploys by itself, and one practice restore has worked |
+| Handover | The lab has a second owner on the Apple, Google and Firebase accounts, and the runbook has been walked through once |
 
-## Deferred, not abandoned: Android
+## After completion
 
-Android product and release work is deferred until after the iOS 1.0 submission and publication
-milestone. The Jetpack Compose app, its tests, Gradle configuration and history stay in
-`Phone App/Android App` unchanged. For this release cycle Android native CI no longer runs on pull
-requests; it lives in `.github/workflows/android-deferred.yml` and runs only on demand
-(`gh workflow run android-deferred.yml --ref <branch>`, or Actions → "Android native (deferred)").
-GitHub offers a manual workflow only once its file is on the default branch, so it becomes runnable
-after this change reaches `main`.
-Locally, `bash scripts/dev.sh android` still runs the unit, lint and build checks.
-
-When the iOS milestone is complete, Android resumes with a full review and unification pass against
-the shared design system (`docs/DESIGN_SYSTEM.md`), the current product contract, and the reviewer
-access and copy changes made for iOS 1.0. Move the job back into `mobile-ci.yml` at that point. The
-last known CI problem is infrastructure, not product: the emulator runner sometimes starts
-instrumentation before Android's package service is up ("Can't find service: package", 0 tests run).
-
-## Implemented and gated: approved-only ArcGIS publication
-
-The server-side publisher, immutable/idempotent publication contract, private approved-authoritative service, and four public-safe read-only views are implemented and verified. Live publication stays disabled until item-scoped OAuth credentials and a deliberately selected non-test record are ready.
-
-## Implemented and empty: public/research dashboard
-
-The responsive Next.js dashboard is implemented and deployed against the verified public-safe ArcGIS views. Production intentionally shows no monitoring observations while those views contain zero approved records. Demo monitoring data is local-only and is never a production fallback.
-
-## Deferred
-
-- Photo capture.
-- Audio recording.
-- Firebase Storage scientific attachment uploads.
-- Camera/microphone permissions.
-- Additional mandatory science measurements beyond Water Temperature.
-- ArcGIS Workflow Manager as a required QC system.
-- Historical 117-record/5-site migration until provenance is documented.
-- Public App Store release until internal TestFlight and release-lock evidence are complete.
-- Reviewer access requests. 1.0 provisions reviewers explicitly. A future request flow would record a
-  request for an administrator to approve and must never grant a role or activate a profile by itself;
-  its intake destination and approver still need to be decided.
-
-## Post-1.0: accessibility polish (iOS)
-
-Release 1.0 keeps native Dynamic Type and VoiceOver support and fixes simple clipping; it does not add a
-separate accessibility-mode layout or an in-app text-size setting. Follow-up work at the largest
-accessibility text sizes (AX3 to AX5):
-
-- Site picker: the search field and list header crowd the top of the list; consider collapsing the map
-  and moving search into the navigation area. The selected-site footer now wraps the full name, which
-  makes the footer tall; consider a scrolling footer or a compact confirmation sheet.
-- Measurement entry: large numeric fields and stacked unit fractions take most of the screen width;
-  consider a vertical label/value/unit layout.
-- Review and status screens: very long site names and multi-line status details push the primary action
-  low; audit each screen for scroll position after submit.
-- Run the UI suite at AX5 (currently AX-L) and add screenshots for each screen to release evidence.
+The longer list (guided visits, QR chain of custody, detection limits, citable dataset releases, community features) is in the project's future roadmap. Changes after completion come from beta feedback, as small reviewed pull requests.

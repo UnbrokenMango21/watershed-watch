@@ -1,6 +1,6 @@
 # Watershed engineering cockpit
 
-The local `~/Desktop/Watershed Watch` folder is the human-facing home (consolidated November 2026). Its `Engineering` folder owns the one Git repository; `Website` is the website worktree; `GIS Workbench`, `Supervisor Files`, `Evidence`, `Reference` and `Archive` hold the non-Git project material. The earlier iCloud `Watershed Project` clone's unique branches, tags, stashes and worktree heads are preserved in this repository under `refs/archive/icloud/`. GitHub `UnbrokenMango21/watershed-water-quality-dashboard` is the permanent source of truth.
+The local `~/Desktop/Watershed Watch` folder is the human-facing home (consolidated November 2026). Its `Engineering` folder owns the one Git repository; `Website` is the website worktree; `GIS Workbench`, `Supervisor Files`, `Evidence`, `Reference` and `Archive` hold the non-Git project material. The earlier iCloud `Watershed Project` clone's unique branches, tags, stashes and worktree heads are preserved in this repository under `refs/archive/icloud/`. GitHub `UnbrokenMango21/watershed-watch` is the permanent source of truth.
 
 ## Daily entry point
 

@@ -1,6 +1,6 @@
 # Documentation
 
-This index separates documents that describe the system as it is today from dated records that were accurate when written. Reviewed on 2026-11-28 against commit `6d353f0`. A dated record is not deleted when it ages; it stays as evidence of what was true on its date.
+This index separates documents that describe the system as it is today from dated records that were accurate when written. Reviewed on 2026-12-13 against commit `88cc768`. A dated record is not deleted when it ages; it stays as evidence of what was true on its date.
 
 When prose and code disagree, the machine-readable contracts in [`../config/`](../config) and the tests in [`../tests/`](../tests) win. Security rules in [`../firebase/`](../firebase) and server code in [`../functions/`](../functions), [`../validation/`](../validation) and [`../publication/`](../publication) are the real authorization and validation boundary.
 
@@ -16,6 +16,8 @@ Specific stale lines in current documents are listed in the [repository audit](R
 | [`website/WEBSITE.md`](website/WEBSITE.md) | Public website routes, components, photos, distribution status, build | Current, 2026-11-28 |
 | [`website/PHOTO_ASSETS.md`](website/PHOTO_ASSETS.md) | Field photograph derivatives and captions used on the website | Current, 2026-11-28 |
 | [`DESIGN_SYSTEM.md`](DESIGN_SYSTEM.md) | Shared brand tokens, status grammar and how each surface consumes them | Current, 2026-10-20 |
+| [`RUNBOOK.md`](RUNBOOK.md) | Monthly checklist, deploys, backups, web addresses, releases, people, sites, imports, incidents | Current, 2026-12-13 |
+| [`ROADMAP.md`](ROADMAP.md) | What is live and what is left to finish, each with an exit test | Current, 2026-12-13 |
 | [`ENGINEERING_COCKPIT.md`](ENGINEERING_COCKPIT.md) | Local workspace, `scripts/dev.sh` commands, Firebase MCP, worktree rules | Current, 2026-11-20 |
 
 ## Science and data contracts
@@ -44,7 +46,6 @@ Specific stale lines in current documents are listed in the [repository audit](R
 
 | Document | What it covers | Status |
 | --- | --- | --- |
-| [`ROADMAP.md`](ROADMAP.md) | Remaining release gates and deferred work | Snapshot, 2026-09-25. Partly stale: Build 13, Android deferral, temperature rule |
 | [`../project-control/RELEASE_GATES.md`](../project-control/RELEASE_GATES.md) | Finish and publish checklist with linked evidence | Snapshot, 2026-09-25. Open items still apply |
 | [`IOS_1.0_RELEASE_CHECKLIST.md`](IOS_1.0_RELEASE_CHECKLIST.md) | Human release, privacy and TestFlight gates for iOS 1.0 | Snapshot, 2026-09-28 |
 | [`IOS_1.0_RELEASE_NOTES.md`](IOS_1.0_RELEASE_NOTES.md) | Draft notes for 1.0.0 (17) | Snapshot, 2026-09-28 |
