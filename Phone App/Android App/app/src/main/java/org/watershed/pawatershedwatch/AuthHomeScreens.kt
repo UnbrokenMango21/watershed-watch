@@ -1,6 +1,11 @@
 package org.watershed.pawatershedwatch
 
+import android.Manifest
 import android.content.Context
+import android.content.pm.PackageManager
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.core.content.ContextCompat
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -66,6 +71,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -380,8 +386,30 @@ private fun ObservationHomeRow(record: ObservationRecord, onClick: () -> Unit) {
 
 @Composable
 fun SelectSiteScreen(model: AppViewModel, onBack: () -> Unit, onProposals: () -> Unit = {}, onNext: () -> Unit) {
+    val context = LocalContext.current
     var search by remember { mutableStateOf("") }
-    val visible = model.sites.filter { site ->
+    // Position used only to sort sites by distance and select the one the collector is standing at.
+    // The observed field position is captured separately on Visit Details, with its own accuracy rules.
+    var here by remember { mutableStateOf<android.location.Location?>(null) }
+    var locating by remember { mutableStateOf<AutoCloseable?>(null) }
+    fun locate() {
+        locating?.close()
+        locating = startFieldLocation(context, onFix = { location ->
+            here = location
+            if (model.draft?.siteId == null && search.isBlank()) {
+                siteToPreselect(model.sites, location.latitude, location.longitude, location.accuracy)?.let(model::selectSite)
+            }
+        }, onFinished = {})
+    }
+    val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { results ->
+        if (results[Manifest.permission.ACCESS_COARSE_LOCATION] == true) locate()
+    }
+    LaunchedEffect(Unit) {
+        val granted = ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED
+        if (granted) locate() else permission.launch(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION))
+    }
+    DisposableEffect(Unit) { onDispose { locating?.close() } }
+    val visible = sortSitesByDistance(model.sites, here?.latitude, here?.longitude).filter { site ->
         (model.connection != ConnectionState.Offline || site.cached) &&
             (search.isBlank() || site.name.contains(search, true) || site.county.contains(search, true) || site.watershed.contains(search, true))
     }

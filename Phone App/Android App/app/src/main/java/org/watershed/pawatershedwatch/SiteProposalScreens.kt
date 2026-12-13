@@ -86,18 +86,20 @@ fun SiteProposalsScreen(model: AppViewModel, onBack: () -> Unit) {
     var reason by rememberSaveable { mutableStateOf("") }
     val site = model.sites.firstOrNull { it.id == siteId }
 
+    var locating by remember { mutableStateOf<AutoCloseable?>(null) }
     fun capture() {
+        locating?.close()
         fixState = FixState.Acquiring
-        captureCurrentLocation(context) { location ->
-            if (location == null) {
-                fixState = FixState.Unavailable
-            } else {
+        locating = startFieldLocation(
+            context,
+            onFix = { location ->
                 latitude = location.latitude
                 longitude = location.longitude
-                accuracy = if (location.hasAccuracy()) location.accuracy.toDouble() else null
+                accuracy = location.accuracy.toDouble()
                 fixState = FixState.Captured
-            }
-        }
+            },
+            onFinished = { gotFix -> if (!gotFix) fixState = FixState.Unavailable },
+        )
     }
     val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { results ->
         if (results[Manifest.permission.ACCESS_COARSE_LOCATION] == true) capture() else fixState = FixState.Denied
@@ -108,7 +110,7 @@ fun SiteProposalsScreen(model: AppViewModel, onBack: () -> Unit) {
     }
 
     LaunchedEffect(Unit) { model.clearProposalFeedback(); model.observeProposals() }
-    DisposableEffect(Unit) { onDispose { model.stopProposals() } }
+    DisposableEffect(Unit) { onDispose { model.stopProposals(); locating?.close() } }
 
     Scaffold(topBar = { FieldTopBar("Site Coordinates", onBack) }) { padding ->
         Column(

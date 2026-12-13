@@ -1,5 +1,8 @@
 package org.watershed.pawatershedwatch
 
+import java.util.Locale
+import kotlin.math.roundToLong
+
 /** Decode the private current catalog without inventing a name or accepting an invalid map pin. */
 internal fun decodeCatalogSite(
     documentId: String,
@@ -19,3 +22,40 @@ internal fun decodeCatalogSite(
         latitude, longitude, false, "",
     )
 }
+
+/** Great-circle distance in meters (haversine; the spherical error is far below field GPS accuracy). */
+internal fun distanceMeters(lat1: Double, lon1: Double, lat2: Double, lon2: Double): Double {
+    val dLat = Math.toRadians(lat2 - lat1)
+    val dLon = Math.toRadians(lon2 - lon1)
+    val a = kotlin.math.sin(dLat / 2).let { it * it } +
+        kotlin.math.cos(Math.toRadians(lat1)) * kotlin.math.cos(Math.toRadians(lat2)) * kotlin.math.sin(dLon / 2).let { it * it }
+    return 2 * EARTH_RADIUS_M * kotlin.math.asin(kotlin.math.sqrt(a.coerceIn(0.0, 1.0)))
+}
+
+internal fun distanceText(meters: Double): String = when {
+    meters < 1_000 -> "${(meters / 10).roundToLong() * 10} m away"
+    else -> String.format(Locale.US, "%.1f km away", meters / 1_000)
+}
+
+/** Sites nearest first, each carrying its distance text, when a position is known; catalog order otherwise. */
+internal fun sortSitesByDistance(sites: List<Site>, latitude: Double?, longitude: Double?): List<Site> {
+    if (latitude == null || longitude == null) return sites
+    return sites.map { it to distanceMeters(latitude, longitude, it.latitude, it.longitude) }
+        .sortedBy { it.second }
+        .map { (site, meters) -> site.copy(distance = distanceText(meters)) }
+}
+
+/**
+ * Standing at a site: the site to select so Continue is one tap away, matching the iPhone app. Only for a
+ * fix within [PRESELECT_MAX_ACCURACY_M] and a site within [PRESELECT_RADIUS_M]; the collector still confirms,
+ * and the field position is captured on the next step.
+ */
+internal fun siteToPreselect(sites: List<Site>, latitude: Double, longitude: Double, accuracyMeters: Float): Site? {
+    if (!accuracyMeters.isFinite() || accuracyMeters < 0 || accuracyMeters > PRESELECT_MAX_ACCURACY_M) return null
+    val nearest = sites.minByOrNull { distanceMeters(latitude, longitude, it.latitude, it.longitude) } ?: return null
+    return nearest.takeIf { distanceMeters(latitude, longitude, it.latitude, it.longitude) <= PRESELECT_RADIUS_M }
+}
+
+private const val EARTH_RADIUS_M = 6_371_008.8
+internal const val PRESELECT_MAX_ACCURACY_M = 100f
+internal const val PRESELECT_RADIUS_M = 150.0

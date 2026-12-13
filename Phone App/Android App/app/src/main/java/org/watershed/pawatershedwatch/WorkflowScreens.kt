@@ -57,6 +57,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -81,16 +82,20 @@ fun VisitDetailsScreen(model: AppViewModel, onBack: () -> Unit, onNext: () -> Un
     val draft = model.draft ?: return
     val context = LocalContext.current
     val focus = LocalFocusManager.current
+    var locating by remember { mutableStateOf<AutoCloseable?>(null) }
+    fun acquire(fine: Boolean) {
+        locating?.close()
+        model.setGpsState(GpsState.Acquiring)
+        locating = startFieldLocation(
+            context,
+            onFix = { location -> model.setLocation(location.latitude, location.longitude, location.accuracy, approximateOnly = !fine) },
+            onFinished = { gotFix -> if (!gotFix) model.setGpsState(GpsState.Unavailable) },
+        )
+    }
     val permissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { results ->
         val coarse = results[Manifest.permission.ACCESS_COARSE_LOCATION] == true
         val fine = results[Manifest.permission.ACCESS_FINE_LOCATION] == true
-        if (coarse) {
-            model.setGpsState(GpsState.Acquiring)
-            captureCurrentLocation(context) { location ->
-                if (location == null) model.setGpsState(GpsState.Unavailable)
-                else model.setLocation(location.latitude, location.longitude, location.accuracy, approximateOnly = !fine)
-            }
-        } else model.setGpsState(GpsState.Denied)
+        if (coarse) acquire(fine) else model.setGpsState(GpsState.Denied)
     }
 
     fun requestLocation() {
@@ -98,15 +103,10 @@ fun VisitDetailsScreen(model: AppViewModel, onBack: () -> Unit, onNext: () -> Un
         val fine = ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
         if (!coarse) {
             permissionLauncher.launch(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION))
-        } else {
-            model.setGpsState(GpsState.Acquiring)
-            captureCurrentLocation(context) { location ->
-                if (location == null) model.setGpsState(GpsState.Unavailable)
-                else model.setLocation(location.latitude, location.longitude, location.accuracy, approximateOnly = !fine)
-            }
-        }
+        } else acquire(fine)
     }
 
+    DisposableEffect(Unit) { onDispose { locating?.close() } }
     LaunchedEffect(Unit) { requestLocation() }
     val canContinue = draft.collector.isNotBlank() && draft.latitude != null && draft.longitude != null && draft.accuracyMeters != null
 
