@@ -65,5 +65,5 @@ jobs:
         with:
           workload_identity_provider: ${{ vars.GCP_WORKLOAD_IDENTITY_PROVIDER }}
           service_account: ${{ vars.GCP_DEPLOY_SERVICE_ACCOUNT }}
-      - run: npx firebase deploy --only apphosting,functions:validation:importWorkbook --project central-pa-watershed-dev --force --non-interactive
+      - run: npx firebase deploy --only apphosting,functions:validation:importWorkbook,functions:validation:decideSiteCoordinates,functions:validation:lookupSiteGeography --project central-pa-watershed-dev --force --non-interactive
       - run: node scripts/ops/public_monitor.mjs

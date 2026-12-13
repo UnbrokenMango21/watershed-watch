@@ -70,7 +70,7 @@ export async function importAction<T>(data: object): Promise<T> {
   return result.data;
 }
 
-export async function accountAction<T>(name: 'initializeMyAccount' | 'requestMyReviewerAccess' | 'decideReviewerMembership' | 'sendSubmissionMessage' | 'proposeSiteCoordinates' | 'decideSiteCoordinates', data: object): Promise<T> {
+export async function accountAction<T>(name: 'initializeMyAccount' | 'requestMyReviewerAccess' | 'decideReviewerMembership' | 'sendSubmissionMessage' | 'proposeSiteCoordinates' | 'decideSiteCoordinates' | 'lookupSiteGeography', data: object): Promise<T> {
   const app = clientApp();
   connectLocalEmulators(app);
   const result = await httpsCallable<object, T>(getFunctions(app, 'us-east4'), name)(data);

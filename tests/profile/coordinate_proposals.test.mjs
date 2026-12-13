@@ -146,6 +146,28 @@ test('private coordinate workflow is atomic, revision checked, idempotent and ke
       assert.equal(site.watershed_name, null);
     });
 
+    await t.test('county and watershed are reviewer-confirmed text saved only on approval', async () => {
+      const data = { proposalId: randomUUID(), kind: 'NEW_SITE', latitude: 40.70, longitude: -77.70,
+        reason: 'Request monitoring at a second surveyed location.', proposedSiteName: 'Second field site' };
+      ids.push(data.proposalId);
+      const result = await proposeCoordinates({ ...input, uid: collector, data }); newSites.push(result.siteId);
+      await assert.rejects(decideCoordinates({ ...input, uid: reviewer, data: { ...rejection(data.proposalId), county: 'Centre' } }), error => error.code === 'invalid-argument');
+      await assert.rejects(decideCoordinates({ ...input, uid: reviewer, data: { ...approval(data.proposalId), siteName: 'Second site', siteCode: 'REVIEW-TWO', siteToleranceM: 30, county: 'C' } }), error => error.code === 'invalid-argument');
+      await decideCoordinates({ ...input, uid: reviewer, data: { ...approval(data.proposalId), siteName: 'Second site', siteCode: 'REVIEW-TWO', siteToleranceM: 30, county: ' Centre ', watershedName: 'Spring  Creek' } });
+      const site = (await db.collection('siteCatalog').doc(result.siteId).get()).data();
+      assert.equal(site.county, 'Centre');
+      assert.equal(site.watershed_name, 'Spring Creek');
+      const decided = (await db.collection('siteCoordinateProposals').doc(data.proposalId).get()).data();
+      assert.deepEqual(decided.approved_geography, { county: 'Centre', watershed_name: 'Spring Creek' });
+      // A coordinate correction that names only the watershed keeps the county already on the site.
+      const move = correction(result.siteId, { latitude: 40.7001, longitude: -77.7001 }); ids.push(move.proposalId);
+      await proposeCoordinates({ ...input, uid: collector, data: move });
+      await decideCoordinates({ ...input, uid: reviewer, data: { ...approval(move.proposalId), watershedName: 'Bald Eagle Creek' } });
+      const moved = (await db.collection('siteCatalog').doc(result.siteId).get()).data();
+      assert.equal(moved.county, 'Centre');
+      assert.equal(moved.watershed_name, 'Bald Eagle Creek');
+    });
+
     await t.test('role/profile version mismatch and self-review are refused', async () => {
       await db.collection('users').doc(reviewer).update({ access_version: 'v2' });
       const data = correction(siteId); ids.push(data.proposalId);

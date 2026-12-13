@@ -13,17 +13,31 @@ interface Proposal {
   proposed_coordinates: { latitude: number; longitude: number };
   original_coordinates: { latitude: number; longitude: number } | null; decision_reason?: string;
 }
-interface DecisionValues { reason: string; name: string; code: string; tolerance: string }
+interface DecisionValues { reason: string; name: string; code: string; tolerance: string; county: string; watershed: string }
+interface Geography { county: string | null; countyFullName: string | null; watershed: string | null; huc10: string | null; subwatershed: string | null; huc12: string | null }
 
 // Each pending proposal owns its decision fields, so one card's site name, code or tolerance can
 // never be submitted as another card's decision; the fields clear after a saved decision.
 function DecisionForm({ proposal, busy, onDecide }: {
   proposal: Proposal; busy: boolean; onDecide: (proposal: Proposal, status: string, values: DecisionValues) => Promise<boolean>;
 }) {
-  const empty: DecisionValues = { reason: '', name: proposal.proposed_site_name ?? '', code: '', tolerance: '' };
+  const empty: DecisionValues = { reason: '', name: proposal.proposed_site_name ?? '', code: '', tolerance: '', county: '', watershed: '' };
   const [values, setValues] = useState<DecisionValues>(empty);
+  const [lookup, setLookup] = useState<{ state: 'idle' | 'loading' | 'done' | 'error'; found?: Geography }>({ state: 'idle' });
   const update = (key: keyof DecisionValues) => (event: { target: { value: string } }) => setValues(current => ({ ...current, [key]: event.target.value }));
-  async function decide(status: string) { if (await onDecide(proposal, status, values)) setValues(empty); }
+  async function decide(status: string) { if (await onDecide(proposal, status, values)) { setValues(empty); setLookup({ state: 'idle' }); } }
+  // Suggests county and watershed from public Census and USGS data for the proposed point. The
+  // reviewer can change either before approving; nothing is saved by the lookup itself.
+  async function fillGeography() {
+    setLookup({ state: 'loading' });
+    try {
+      const found = await accountAction<Geography>('lookupSiteGeography', proposal.proposed_coordinates);
+      setValues(current => ({ ...current, county: found.county ?? current.county, watershed: found.watershed ?? current.watershed }));
+      setLookup({ state: 'done', found });
+    } catch {
+      setLookup({ state: 'error' });
+    }
+  }
   return <div>
     <label className="field"><span className="field-label">Coordinate decision reason</span><textarea value={values.reason} maxLength={1000} onChange={update('reason')} /></label>
     {proposal.kind === 'NEW_SITE' && <>
@@ -31,6 +45,21 @@ function DecisionForm({ proposal, busy, onDecide }: {
       <label className="field"><span className="field-label">Approved site code</span><input value={values.code} onChange={update('code')} /></label>
       <label className="field"><span className="field-label">Approved site tolerance in meters</span><input type="number" min={0} value={values.tolerance} onChange={update('tolerance')} /></label>
     </>}
+    <fieldset className="field" style={{ border: 0, padding: 0, margin: '0 0 12px' }}>
+      <legend className="field-label">County and watershed (saved only when you approve)</legend>
+      <label className="field"><span className="field-label">County</span><input value={values.county} maxLength={80} placeholder={proposal.kind === 'NEW_SITE' ? 'For example, Centre' : 'Leave blank to keep the current county'} onChange={update('county')} /></label>
+      <label className="field"><span className="field-label">Watershed</span><input value={values.watershed} maxLength={80} placeholder={proposal.kind === 'NEW_SITE' ? 'For example, Spring Creek' : 'Leave blank to keep the current watershed'} onChange={update('watershed')} /></label>
+      <button type="button" className="btn" disabled={busy || lookup.state === 'loading'} onClick={() => void fillGeography()}>
+        {lookup.state === 'loading' ? 'Looking up…' : 'Fill from map data'}
+      </button>
+      <p className="muted" role="status" style={{ marginTop: 6 }}>
+        {lookup.state === 'done' && lookup.found
+          ? [lookup.found.countyFullName ? `${lookup.found.countyFullName} (US Census).` : 'No county found.',
+             lookup.found.watershed ? `${lookup.found.watershed} watershed, HUC ${lookup.found.huc10} (USGS).` : 'No watershed found.',
+             lookup.found.subwatershed ? `Subwatershed: ${lookup.found.subwatershed}, HUC ${lookup.found.huc12}.` : ''].filter(Boolean).join(' ') + ' Check them before approving.'
+          : lookup.state === 'error' ? 'The map services did not answer. You can type the county and watershed yourself.' : 'Fills both from the proposed coordinates using public US Census and USGS data.'}
+      </p>
+    </fieldset>
     <button type="button" className="btn btn-primary" disabled={busy || values.reason.trim().length < 5} onClick={() => void decide('APPROVED')}>Approve coordinates</button>{' '}
     <button type="button" className="btn" disabled={busy || values.reason.trim().length < 5} onClick={() => void decide('REJECTED')}>Reject proposal</button>
   </div>;
@@ -79,6 +108,8 @@ function Locations() {
       await accountAction('decideSiteCoordinates', {
         proposalId: proposal.proposal_id, status, reason: values.reason,
         ...(proposal.kind === 'NEW_SITE' && status === 'APPROVED' ? { siteName: values.name, siteCode: values.code, siteToleranceM: Number(values.tolerance) } : {}),
+        ...(status === 'APPROVED' && values.county.trim() ? { county: values.county.trim() } : {}),
+        ...(status === 'APPROVED' && values.watershed.trim() ? { watershedName: values.watershed.trim() } : {}),
       });
       setMessage('Coordinate decision saved with its audit history.'); saved = true;
     });

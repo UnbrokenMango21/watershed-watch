@@ -33,7 +33,7 @@ Merging to `main` does **not** deploy yet. Until automatic deploys are switched 
 zsh ~/Desktop/Watershed\ Watch/.ww-ops/ww-deploy-web.command
 ```
 
-It deploys both App Hosting backends and the `importWorkbook` function. Point its `B=` line at `main`. It prints `DEPLOY-DONE` at the end, and a rollout takes five to ten minutes after that. Then run the public safety check.
+It deploys both App Hosting backends and the `importWorkbook`, `decideSiteCoordinates` and `lookupSiteGeography` functions. Point its `B=` line at `main`. It prints `DEPLOY-DONE` at the end, and a rollout takes five to ten minutes after that. Then run the public safety check.
 
 ### Switching on automatic deploys (Owner approval)
 
@@ -92,7 +92,7 @@ gcloud firestore databases delete --project central-pa-watershed-dev --database 
 
 ## Adding a site
 
-Collectors propose a site from the app. A reviewer approves or corrects it on the **Site location proposals** page of the review console. A proposal inside an existing site's tolerance is refused and names the existing site, so duplicates don't appear. Each site also has a public name (for example "Sampling Site 6"); private names never reach the public views.
+Collectors propose a site from the app. A reviewer approves or corrects it on the **Site location proposals** page of the review console. "Fill from map data" suggests the county (US Census) and watershed (USGS Watershed Boundary Dataset, HUC10) from the coordinates; the reviewer checks them before approving. A proposal inside an existing site's tolerance is refused and names the existing site, so duplicates don't appear. Each site also has a public name (for example "Sampling Site 6"); private names never reach the public views.
 
 ## Importing a spreadsheet
 

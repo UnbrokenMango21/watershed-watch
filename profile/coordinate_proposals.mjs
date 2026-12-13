@@ -144,8 +144,14 @@ export async function proposeCoordinates({ db, auth, uid, data, serverTimestamp 
   });
 }
 
+// County and watershed are reviewer-confirmed text (the console pre-fills them from public USGS and
+// Census data with lookupGeography below). Absent means "leave as is"; they never come from the apps.
+function geographyText(value, label) {
+  return value == null ? null : text(value, label, 2, 80);
+}
+
 export async function decideCoordinates({ db, auth, uid, data, serverTimestamp }) {
-  object(data, ['proposalId', 'status', 'reason', 'siteName', 'siteCode', 'siteToleranceM']);
+  object(data, ['proposalId', 'status', 'reason', 'siteName', 'siteCode', 'siteToleranceM', 'county', 'watershedName']);
   const id = proposalId(data.proposalId);
   if (!['APPROVED', 'REJECTED'].includes(data.status)) fail('invalid-argument', 'Approve or reject the coordinate proposal.');
   const reason = text(data.reason, 'Decision reason', 5, 1000);
@@ -172,7 +178,14 @@ export async function decideCoordinates({ db, auth, uid, data, serverTimestamp }
     } else if (data.siteName != null || data.siteCode != null || data.siteToleranceM != null) {
       fail('invalid-argument', 'Site identity fields are only used when approving a new site.');
     }
-    const decisionPayload = { status: data.status, reason, approved_metadata: approvedMetadata };
+    const county = geographyText(data.county, 'County');
+    const watershedName = geographyText(data.watershedName, 'Watershed');
+    if (data.status !== 'APPROVED' && (county != null || watershedName != null)) {
+      fail('invalid-argument', 'County and watershed are only saved when approving coordinates.');
+    }
+    const approvedGeography = county != null || watershedName != null ? { county, watershed_name: watershedName } : null;
+    const decisionPayload = { status: data.status, reason, approved_metadata: approvedMetadata,
+      ...(approvedGeography ? { approved_geography: approvedGeography } : {}) };
     const decisionFingerprint = fingerprint(decisionPayload);
     if (proposal.status !== 'PENDING') {
       if (proposal.status === data.status && proposal.decided_by_uid === uid && proposal.decision_fingerprint === decisionFingerprint) {
@@ -193,25 +206,84 @@ export async function decideCoordinates({ db, auth, uid, data, serverTimestamp }
         // Moved coordinates were never cleared for public release: a public site must be re-cleared
         // by an administrator before the next approved observation can move its public point.
         publicationClearanceReset = site.publication_approved === true;
+        // A field left blank keeps the site's current value; a filled one replaces it.
+        const geography = {};
+        if (county != null) geography.county = county;
+        if (watershedName != null) geography.watershed_name = watershedName;
         tx.update(siteRef, { ...coordinates, location: new GeoPoint(coordinates.latitude, coordinates.longitude),
-          coordinate_version: version(site) + 1, publication_approved: false, updated_at: serverTimestamp() });
+          ...geography, coordinate_version: version(site) + 1, publication_approved: false, updated_at: serverTimestamp() });
       } else if (proposal.kind === 'NEW_SITE') {
         if (siteSnapshot.exists) fail('aborted', 'The monitoring site already exists. Submit a fresh proposal.');
         tx.create(siteRef, { site_id: proposal.site_id, ...approvedMetadata, ...coordinates,
           location: new GeoPoint(coordinates.latitude, coordinates.longitude), coordinate_version: 1,
-          county: null, watershed_name: null, active: true, publication_approved: false,
+          county, watershed_name: watershedName, active: true, publication_approved: false,
           created_at: serverTimestamp(), updated_at: serverTimestamp() });
       } else fail('failed-precondition', 'The proposal kind requires administrative repair.');
     }
     tx.update(proposalRef, { status: data.status, decided_by_uid: uid, decided_by_role: reviewerRole,
-      decision_reason: reason, approved_metadata: approvedMetadata, decision_fingerprint: decisionFingerprint,
+      decision_reason: reason, approved_metadata: approvedMetadata, approved_geography: approvedGeography,
+      decision_fingerprint: decisionFingerprint,
       decided_at: serverTimestamp(), updated_at: serverTimestamp() });
     tx.create(proposalRef.collection('audit').doc('decision'), {
       event_type: data.status === 'APPROVED' ? 'COORDINATES_APPROVED' : 'COORDINATES_REJECTED',
       actor_uid: uid, actor_role: reviewerRole, proposal_id: id, site_id: proposal.site_id,
       original_coordinates: proposal.original_coordinates, proposed_coordinates: proposal.proposed_coordinates,
-      publication_clearance_reset: publicationClearanceReset, reason, occurred_at: serverTimestamp(),
+      publication_clearance_reset: publicationClearanceReset, approved_geography: approvedGeography,
+      reason, occurred_at: serverTimestamp(),
     });
     return { proposalId: id, siteId: proposal.site_id, status: data.status, idempotent: false };
   });
+}
+
+/* ------------------------------------------------------------------ county and watershed lookup -- */
+
+const COUNTY_URL = 'https://tigerweb.geo.census.gov/arcgis/rest/services/TIGERweb/State_County/MapServer/1/query';
+const WBD_URL = 'https://hydro.nationalmap.gov/arcgis/rest/services/wbd/MapServer';
+export const GEOGRAPHY_SOURCES = {
+  county: 'US Census Bureau TIGERweb counties',
+  watershed: 'USGS Watershed Boundary Dataset (HUC10 watershed, HUC12 subwatershed)',
+};
+
+function pointQuery(base, { latitude, longitude }, fields) {
+  const params = new URLSearchParams({ geometry: `${longitude},${latitude}`, geometryType: 'esriGeometryPoint', inSR: '4326',
+    spatialRel: 'esriSpatialRelIntersects', outFields: fields, returnGeometry: 'false', f: 'json' });
+  return `${base}?${params}`;
+}
+
+async function firstFeature(fetchImpl, url) {
+  try {
+    const response = await fetchImpl(url, { signal: AbortSignal.timeout(12_000), headers: { accept: 'application/json' } });
+    if (!response.ok) return null;
+    const body = await response.json();
+    return body?.features?.[0]?.attributes ?? null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Suggests the county and watershed for a point from public US Census and USGS services. Read only:
+ * nothing is saved here, and each part is null when its service does not answer, so a reviewer can
+ * still type it. Reviewer or administrator role required.
+ */
+export async function lookupGeography({ auth, uid, data, fetchImpl = fetch }) {
+  object(data, ['latitude', 'longitude']);
+  const point = coordinatePair(data.latitude, data.longitude);
+  const account = await currentAccount(auth, uid);
+  if (!reviewers.has(account.customClaims?.role)) fail('permission-denied', 'Reviewer authorization is required.');
+  const [county, huc10, huc12] = await Promise.all([
+    firstFeature(fetchImpl, pointQuery(COUNTY_URL, point, 'BASENAME,NAME,STATE')),
+    firstFeature(fetchImpl, pointQuery(`${WBD_URL}/5/query`, point, 'name,huc10')),
+    firstFeature(fetchImpl, pointQuery(`${WBD_URL}/6/query`, point, 'name,huc12')),
+  ]);
+  const clean = value => (typeof value === 'string' && value.trim() ? value.trim() : null);
+  return {
+    county: clean(county?.BASENAME),
+    countyFullName: clean(county?.NAME),
+    watershed: clean(huc10?.name),
+    huc10: clean(huc10?.huc10),
+    subwatershed: clean(huc12?.name),
+    huc12: clean(huc12?.huc12),
+    sources: GEOGRAPHY_SOURCES,
+  };
 }

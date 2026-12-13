@@ -6,7 +6,7 @@ import { defineBoolean, defineSecret, defineString } from 'firebase-functions/pa
 import { onDocumentUpdated } from 'firebase-functions/v2/firestore';
 import { HttpsError, onCall } from 'firebase-functions/v2/https';
 import { DisplayNameError, updateOwnDisplayName } from '../profile/display_name.mjs';
-import { proposeCoordinates, decideCoordinates } from '../profile/coordinate_proposals.mjs';
+import { proposeCoordinates, decideCoordinates, lookupGeography } from '../profile/coordinate_proposals.mjs';
 import { AccessError, initializeMembership, requestReviewerAccess, decideReviewerAccess } from '../profile/access.mjs';
 import { postSubmissionMessage } from '../profile/discussion.mjs';
 import { runWorkbookImport } from '../profile/workbook_import.mjs';
@@ -127,6 +127,7 @@ export const decideReviewerMembership = membershipCallable(decideReviewerAccess)
 
 export const proposeSiteCoordinates = membershipCallable(proposeCoordinates);
 export const decideSiteCoordinates = membershipCallable(decideCoordinates);
+export const lookupSiteGeography = membershipCallable(lookupGeography);
 export const sendSubmissionMessage = membershipCallable(postSubmissionMessage);
 
 // Spreadsheet upload from the review console (profile/workbook_import.mjs). Inspect and check write
