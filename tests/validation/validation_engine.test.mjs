@@ -374,3 +374,14 @@ test('v0.3 keeps optional numbers and provenance from 0.2.0, and explains a carr
   const v2 = revision({ schema_version: '0.2.0', weather_condition: 'Clear', water_color: 'Clear', flow_condition: 'Low', collection_stage: 'READY_FOR_REVIEW' });
   assert.equal(codesFor(v2, [orp]).includes('PARAMETER_RETIRED_CARRIED_FORWARD'), false, 'ORP on a 0.2.0 record is ordinary');
 });
+
+test('noon is not an observed time for a day-only workbook visit',()=>{
+  const dateOnly=revision({schema_version:'0.3.0',collected_at:'2026-08-08T12:00:00-04:00',time_imputed:true,time_known:false});
+  const validate=analyzed_at=>validateObservation({revision:dateOnly,site,now:NOW,measurements:[
+    measurement('SEDIMENT_MG_L',0,'mg/L',{entered_value:0,entered_unit_code:'mg-l',analysis_stage:'LAB',analyzed_at})
+  ]}).flags.map(f=>f.rule_code);
+  const missing=validate(null);
+  assert.ok(missing.includes('ANALYSIS_PROVENANCE_MISSING'));
+  assert.ok(!validate('2026-08-08T09:00:00-04:00').includes('ANALYSIS_BEFORE_COLLECTION'));
+  assert.ok(validate('2026-08-07T23:50:00-04:00').includes('ANALYSIS_BEFORE_COLLECTION'));
+});

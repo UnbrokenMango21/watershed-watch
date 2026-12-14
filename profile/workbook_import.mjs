@@ -10,6 +10,7 @@
 import { createHash } from 'node:crypto';
 import { AccessError, currentAccount } from './access.mjs';
 import { buildImportPlan, mapColumns } from '../workbook/engine.mjs';
+import { indexVisits } from '../workbook/visits.mjs';
 import { applyImportPlan, batchIdFor, belowDetectionFromBuffer, rowsFromBuffer } from '../workbook/io.mjs';
 
 const fail = (code, message) => { throw new AccessError(code, message); };
@@ -148,7 +149,8 @@ export async function runWorkbookImport({ db, auth, uid, data, Timestamp, GeoPoi
   if (plan.records.length) {
     const refs = plan.records.map((r) => db.collection('submissions').doc(r.submission.submission_id));
     const snaps = await db.getAll(...refs);
-    result.existing = snaps.filter((s) => s.exists).length;
+    const visits=await indexVisits(db, plan.records.map(r=>r.siteId));
+    result.existing = snaps.filter((s,i)=>s.exists||visits.has(plan.records[i].siteId+'|'+plan.records[i].day)).length;
   }
   if (mode === 'check') return result;
 

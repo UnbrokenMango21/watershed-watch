@@ -180,6 +180,7 @@ export function buildImportPlan({ rows, sheetName = 'Sheet1', fileName, fileSha2
     const rowNumber = i + 2;
     if (!cells || cells.every((c) => c == null || String(c).trim() === '')) return;
     const rowErrors = [];
+    if(cells.slice(header.length).some(c=>c!=null&&String(c).trim()))rowErrors.push('Row contains data beyond the header. Check column alignment.');
     const get = {};
     for (const [index, spec] of mapping) get[spec.key] = cells[index];
 
@@ -200,7 +201,7 @@ export function buildImportPlan({ rows, sheetName = 'Sheet1', fileName, fileSha2
       if (lat < -90 || lat > 90 || lon < -180 || lon > 180) rowErrors.push(`Coordinates ${lat}, ${lon} are not valid decimal degrees.`);
       else if (lat > 39 && lat < 43 && lon > 0) rowErrors.push(`Longitude ${lon} is positive; Pennsylvania longitudes are negative (west).`);
       else point = { lat, lon };
-    } else if (latCell.state === 'invalid' || lonCell.state === 'invalid') rowErrors.push('Latitude/longitude must be decimal degrees.');
+    } else if (latCell.state !== 'missing' || lonCell.state !== 'missing') rowErrors.push('Provide both latitude and longitude in decimal degrees, or leave both empty.');
     if (site && point) {
       const distance = haversineMeters(point.lat, point.lon, site.latitude, site.longitude);
       const tolerance = site.site_tolerance_m ?? 30;
@@ -256,7 +257,7 @@ export function buildImportPlan({ rows, sheetName = 'Sheet1', fileName, fileSha2
         unit_code: spec.unit,
         entered_value: cell.value,
         entered_unit_code: entered,
-        method_name: lab ? 'Penn State laboratory analysis (supervisor workbook)' : 'Field meter (supervisor workbook)',
+        method_name: staging ? null : lab ? 'Penn State laboratory analysis (supervisor workbook)' : 'Field meter (supervisor workbook)',
         instrument_name: null,
         // The reporting basis lives in entered_unit_code (e.g. mg-no3-l) with the canonical value as N/P.
         // A qualifier would mark the value as needing interpretation and block publication.
@@ -285,6 +286,7 @@ export function buildImportPlan({ rows, sheetName = 'Sheet1', fileName, fileSha2
       weatherRaw ? `Workbook weather: ${weatherRaw}.` : null,
       air.state === 'value' ? `Workbook air temperature: ${air.value} °F.` : null,
       bdlNotes.length ? `Below detection limit: ${bdlNotes.join(', ')}.` : null,
+      staging ? 'Time of day and location accuracy are absent from the source. Confirm the sampling location and uncertainty before submitting.' :
       point ? `Time of day not recorded. Location from the workbook latitude/longitude; no device accuracy recorded, uncertainty set to the site tolerance (${site.site_tolerance_m ?? 30} m).` : `Time of day not recorded. No coordinates in the row: location is the catalog site position, uncertainty set to the site tolerance (${site.site_tolerance_m ?? 30} m).`,
     ].filter(Boolean);
     const tempC = water.state === 'value' ? water.value : null;
@@ -293,6 +295,19 @@ export function buildImportPlan({ rows, sheetName = 'Sheet1', fileName, fileSha2
       return;
     }
 
+    const stagedFields = staging ? {
+      schema_version:'0.3.0',
+      weather_condition:({'Clear':'Sunny/Clear','Partly Cloudy':'Partly Cloudy', Cloudy:'Cloudy',Snow:'Snow'})[weather] ?? 'Unknown',
+      water_color:null, water_clarity:'Unknown', precipitation:'Unknown',
+      air_temp_entered_value:air.state==='value'?air.value:null,
+      air_temp_entered_unit:air.state==='value'?'F':null,
+      air_temp_c:air.state==='value'?(air.value-32)*5/9:null,
+      latitude:point?.lat??null, longitude:point?.lon??null, gps_accuracy_m:null,
+      site_distance_m:point?haversineMeters(point.lat,point.lon,site.latitude,site.longitude):null,
+      data_collected_by:String(get.collected_by??'').trim()||null,
+      test_type:String(get.test_type??'').trim()==='In-situ/Penn State Lab'?'Mixed In-situ + Lab':null,
+      method_name:null,
+    }:{};
     records.push({
       rowNumber,
       siteId: site.site_id,
@@ -309,7 +324,7 @@ export function buildImportPlan({ rows, sheetName = 'Sheet1', fileName, fileSha2
         created_at: now,
         updated_at: now,
         submitted_at: now,
-        schema_version: IMPORT_SCHEMA_VERSION,
+        schema_version: staging?'0.3.0':IMPORT_SCHEMA_VERSION,
         mobile_app_version: IMPORT_APP_VERSION,
         import_source: { kind: 'SUPERVISOR_WORKBOOK', file_name: fileName, file_sha256: fileSha256, sheet: sheetName, row: rowNumber },
       },
@@ -349,6 +364,7 @@ export function buildImportPlan({ rows, sheetName = 'Sheet1', fileName, fileSha2
         field_notes_original: noteParts.join(' '),
         schema_version: IMPORT_SCHEMA_VERSION,
         mobile_app_version: IMPORT_APP_VERSION,
+        ...stagedFields,
       },
       measurements,
     });
