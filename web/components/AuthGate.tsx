@@ -11,7 +11,8 @@
  * Admin-SDK token verification. Hiding the UI proves nothing on its own.
  */
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
-import { createUserWithEmailAndPassword, onIdTokenChanged, sendEmailVerification, sendPasswordResetEmail, signInWithEmailAndPassword, signOut, type User } from 'firebase/auth';
+import { GoogleAuthProvider, OAuthProvider, signInWithPopup, createUserWithEmailAndPassword, onIdTokenChanged, sendEmailVerification, sendPasswordResetEmail, signInWithEmailAndPassword, signOut, type User } from 'firebase/auth';
+import './entry.css';
 import AccountAccessPanel from '@/components/AccountAccessPanel';
 
 import { Icon } from '@/components/icons';
@@ -48,6 +49,8 @@ export function useSession(): ReviewerSession {
 function friendlyAuthError(error: unknown): string {
   const code = typeof error === 'object' && error !== null ? String((error as { code?: unknown }).code ?? '') : '';
   switch (code) {
+    case 'auth/popup-blocked': return 'Allow a sign-in window or use email and password.';
+    case 'auth/popup-closed-by-user': return 'Sign-in window closed. Try again when ready.';
     case 'auth/invalid-email':
       return 'That email address is not valid.';
     case 'auth/email-already-in-use':
@@ -100,7 +103,7 @@ function AppBar({ session }: { session: ReviewerSession | null }) {
 
       {session ? (
         <div className="appbar-actions">
-          <a className="btn" href="/my-observations">My observations</a>
+          <a className="btn" href="/collect">Collector</a>
           {(session.role === 'QC_REVIEWER' || session.role === 'ADMIN') && <a className="btn" href="/calendar">Calendar</a>}
           {(session.role === 'QC_REVIEWER' || session.role === 'ADMIN') && <a className="btn" href="/import">Import spreadsheet</a>}
           {(session.role === 'QC_REVIEWER' || session.role === 'ADMIN') && <a className="btn" href="/export">Data export</a>}
@@ -130,7 +133,7 @@ function AppBar({ session }: { session: ReviewerSession | null }) {
   );
 }
 
-export default function AuthGate({ children, allowCollector = false }: { children: ReactNode; allowCollector?: boolean }) {
+export default function AuthGate({ children, allowCollector = false, collector = false }: { children: ReactNode; allowCollector?: boolean; collector?: boolean }) {
   const [state, setState] = useState<GateState>({ kind: 'loading' });
   const stateRef = useRef<GateState>(state);
   stateRef.current = state;
@@ -141,6 +144,15 @@ export default function AuthGate({ children, allowCollector = false }: { childre
   const [resetMessage, setResetMessage] = useState<string | null>(null);
   const [sendingReset, setSendingReset] = useState(false);
   const [registering, setRegistering] = useState(false);
+
+  async function providerLogin(kind: 'apple' | 'google') {
+    setSigningIn(true); setFormError(null);
+    const provider = kind === 'apple' ? new OAuthProvider('apple.com') : new GoogleAuthProvider();
+    provider.addScope('email');
+    try { await signInWithPopup(clientAuth(),provider); }
+    catch (error) { setFormError(friendlyAuthError(error)); }
+    finally { setSigningIn(false); }
+  }
 
   async function handlePasswordReset() {
     setFormError(null); setResetMessage(null); setSendingReset(true);
@@ -218,10 +230,10 @@ export default function AuthGate({ children, allowCollector = false }: { childre
   if (state.kind === 'loading') {
     return (
       <div className="app">
-        <AppBar session={null} />
-        <div className="loading-pane" role="status" aria-live="polite">
+        {!collector && <AppBar session={null} />}
+        <div className="loading-pane"  role="status" aria-live="polite">
           <span className="loading-mark"><IdentityReveal /></span>
-          <span>Loading reviewer workspace…</span>
+          <span>{collector ? 'Opening observations…' : 'Loading reviewer workspace…'}</span>
         </div>
       </div>
     );
@@ -243,20 +255,15 @@ export default function AuthGate({ children, allowCollector = false }: { childre
 
   if (state.kind === 'signed-out') {
     return (
-      <div className="app">
-        <AppBar session={null} />
-        <div className="auth-wrap">
-          <div className="auth-card">
-            <p className="auth-kicker">
-              <Icon name="shield" size={13} strokeWidth={2} />
-              Scientific review workspace
-            </p>
-            <h1>{registering ? 'Create your account' : 'Reviewer sign-in'}</h1>
-            <p className="muted">
-              Review submitted watershed observations, validation results, and revision history. Access is limited to
-              approved reviewers. New accounts start with collector access; supervisor access requires administrator approval.
-            </p>
-
+      <main className="ww-entry">
+        <section>
+          <a href="https://watershedwatch.app" className="ww-name">
+            <picture><source srcSet="/brand/pww-mark-on-dark.svg" media="(prefers-color-scheme: dark)" /><img src="/brand/pww-mark-master.svg" width="31" height="36" alt="" /></picture>
+            Watershed Watch
+          </a>
+          <div className="ww-signin">
+            <h1>{registering ? 'Create an account' : collector ? 'Field observations' : 'Quality review'}</h1>
+            <p>{registering ? 'Verify your email to start collecting. Lab access is granted separately.' : collector ? 'Sign in with your field app account to continue a visit, add lab results or start a new observation.' : 'Sign in to review field and laboratory results. Only approved reviewers can make decisions.'}</p>
             {formError ? (
               <Notice kind="error" role="alert">
                 {formError}
@@ -292,24 +299,29 @@ export default function AuthGate({ children, allowCollector = false }: { childre
               </button>
             </form>
 
-            <button type="button" className="btn" disabled={signingIn} onClick={() => { setRegistering(value => !value); setFormError(null); }}>
-              {registering ? 'Already registered? Sign in' : 'Create a collector account'}
-            </button>
-
-            <button type="button" className="btn" disabled={sendingReset || signingIn || !email.trim()} onClick={() => void handlePasswordReset()}>
-              {sendingReset ? 'Sending reset link…' : 'Set or reset password'}
-            </button>
+            <div className="ww-authlinks">
+              <button type="button" disabled={signingIn} onClick={() => { setRegistering(value => !value); setFormError(null); }}>
+                {registering ? 'Back to sign in' : 'Create account'}
+              </button>
+              {!registering && <button type="button" disabled={sendingReset || signingIn} onClick={() => email.trim() ? void handlePasswordReset() : setFormError('Enter your email above to reset your password.')}>
+                {sendingReset ? 'Sending link…' : 'Forgot password?'}
+              </button>}
+            </div>
             {resetMessage && <p role="status">{resetMessage}</p>}
-
-            <p className="auth-foot">
-              <Icon name="info" size={14} />
-              <span>
-                Use the same account as your collector app. <a href="/help">How reviewing works</a>
-              </span>
-            </p>
+            {!registering && <>
+              <div className="ww-method">or continue with</div>
+              <div className="ww-providers">
+                <button className="btn" type="button" disabled={signingIn} onClick={() => void providerLogin('google')}>Google</button>
+                <button className="btn" type="button" disabled={signingIn} onClick={() => void providerLogin('apple')}>Apple</button>
+              </div>
+            </>}
           </div>
-        </div>
-      </div>
+          <footer><a href={collector ? '/review' : '/collect'}>{collector ? 'Reviewer sign-in' : 'Open collector'}</a><a href="https://watershedwatch.app/support">Help</a><a href="https://watershedwatch.app/privacy">Privacy</a></footer>
+        </section>
+        <picture className="ww-entry-photo">
+          <img fetchPriority="high" decoding="async" alt={collector ? 'Two researchers measuring streamflow in central Pennsylvania' : 'A wooded Pennsylvania stream'} src={'https://watershedwatch.app/media/field/' + (collector ? 'wading-measurement' : 'forested-riffle') + '-1600.avif'} />
+        </picture>
+      </main>
     );
   }
 
@@ -327,6 +339,7 @@ export default function AuthGate({ children, allowCollector = false }: { childre
   // Pages that also admit collectors see the effective role: a stale or suspended reviewer claim
   // never makes a collector page behave like the reviewer workspace.
   const session: ReviewerSession = { user: state.user, role: state.kind === 'ready' ? state.role : 'COLLECTOR' };
+  if (collector) return <SessionContext.Provider value={session} key={session.user.uid}>{children}</SessionContext.Provider>;
   return (
     <SessionContext.Provider value={session}>
       <div className="app">

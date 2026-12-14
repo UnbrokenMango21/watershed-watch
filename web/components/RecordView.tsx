@@ -195,7 +195,7 @@ function MeasurementsTable({ measurements, context, collectedAt }: { measurement
     );
   }
   return (
-    <div className="table-scroll">
+    <div className="table-scroll" role="region" aria-label="Measurement values" tabIndex={0}>
       <table className="dtable stack-table">
         <caption className="sr-only">
           Measurements on this revision, showing the value exactly as entered beside the canonical value stored for
@@ -770,7 +770,7 @@ export default function RecordView({ detail, user }: { detail: SubmissionDetail;
             flush
             note={revisions.length > 0 ? `${revisions.length} revision${revisions.length === 1 ? '' : 's'}` : undefined}
           >
-            <div className="table-scroll">
+            <div className="table-scroll" role="region" aria-label="Revision history" tabIndex={0}>
               <table className="dtable stack-table">
                 <caption className="sr-only">Oldest first.</caption>
                 <thead>
@@ -855,7 +855,7 @@ export default function RecordView({ detail, user }: { detail: SubmissionDetail;
             expectedRevisionId={submission.current_revision_id ?? null}
             revisionNo={submission.current_revision_no ?? null}
             reviewable={submission.status === 'PENDING_REVIEW'}
-            ownSubmission={submission.collector_user_id === user.uid}
+            ownSubmission={submission.collector_user_id === user.uid || submission.science_editors?.includes(user.uid)}
             currentStatus={submission.status}
           />
           <DiscussionPanel submissionId={submission.submission_id} revisionId={submission.current_revision_id} collectorUid={submission.collector_user_id} />
@@ -987,7 +987,7 @@ export default function RecordView({ detail, user }: { detail: SubmissionDetail;
             </p>
           ) : (
             <>
-              <div className="table-scroll">
+              <div className="table-scroll" role="region" aria-label="Attachments" tabIndex={0}>
                 <table className="stack-table">
                   <thead>
                     <tr>

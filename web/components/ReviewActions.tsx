@@ -184,7 +184,7 @@ export default function ReviewActions({
 
         {ownSubmission && pendingReview ? (
           <Notice kind="warning">
-            You collected this observation, so another reviewer must decide it.
+            You collected or edited this observation. Another reviewer must decide it.
           </Notice>
         ) : !pendingReview ? (
           <Notice kind="warning">

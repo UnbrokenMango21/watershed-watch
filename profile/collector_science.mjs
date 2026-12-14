@@ -11,8 +11,8 @@ const { rules } = config;
 const catalog = JSON.parse(readFileSync(new URL('../config/production_measurement_catalog.json', import.meta.url)));
 const protocol = JSON.parse(readFileSync(new URL('../config/collection_protocol.json', import.meta.url)));
 const params = catalog.measurements.filter(m => m.serializationTarget === 'measurement').map(m => ({
-  code: m.parameterCode, name: m.displayName, unit: m.canonicalUnit, units: Object.keys(enteredUnitScale[m.parameterCode]),
-  lab: rules.analysisProvenance.labDependentParameters.includes(m.parameterCode) || m.parameterCode === 'SEDIMENT_MG_L',
+  code: m.parameterCode, name: m.parameterCode === 'DISCHARGE_M3_S' ? 'Discharge' : m.displayName, unit: m.canonicalUnit, units: Object.keys(enteredUnitScale[m.parameterCode]),
+  lab: rules.analysisProvenance.labDependentParameters.includes(m.parameterCode),
   retired: m.support === 'RETIRED',
 }));
 export const formConfig = {
@@ -144,7 +144,7 @@ export function editScience({ base, readings, changes, site, now, submitting = f
     if (rev.collection_stage === 'LAB_PENDING') fail('Resolve the pending laboratory work before submission.');
     if (rev.revision_no > 1 && !text(rev.revision_note, 1000)) fail('Explain what changed in this revision.');
     const sediment = byCode.get('SEDIMENT_MG_L');
-    if (sediment && (!sediment.analyzed_at || !sediment.analysis_stage || (sediment.analysis_stage === 'FIELD' && !sediment.field_exception_reason))) fail('Record the sediment analysis time and method, including any field exception.');
+    if (sediment && (!sediment.method_name || !sediment.analyzed_at || !sediment.analysis_stage || (sediment.analysis_stage === 'FIELD' && !sediment.field_exception_reason))) fail('Record the sediment analysis time and method, including any field exception.');
     rev.collection_stage = 'READY_FOR_REVIEW';
     rev.submitted_at = now;
     rev.revision_status = 'SUBMITTED';

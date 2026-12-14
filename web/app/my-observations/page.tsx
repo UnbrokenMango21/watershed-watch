@@ -26,7 +26,7 @@ function MyObservations() {
   const selected = records?.find(record => record.submission_id === selectedId);
   return <main className="record-inner" style={{ maxWidth: 1000, margin: '0 auto', overflow: 'auto' }}>
     <h1>My observations</h1>
-    <p className="muted">Follow the same sampling records and review conversations as your collector app. Enter scientific corrections in a new revision in the collector app.</p>
+    <p className="muted">Read feedback and reply to reviewers here. Open the observation to add results or make a correction.</p>
     <p><a href="/review">Supervisor workspace and access requests</a> · <a href="/site-locations">Propose a site location</a></p>
     {error && <Notice kind="error" role="alert">{error}</Notice>}
     {records === null && !error && <p role="status">Loading observations…</p>}
@@ -37,6 +37,7 @@ function MyObservations() {
     </select></label>
     {selected && <>
       <StatusBadge status={selected.status} />
+      <p><a href={'/collect#'+encodeURIComponent(selected.submission_id)}>Open in collector</a></p>
       <p>{siteNames[selected.site_id] ?? 'Monitoring site'} (<code>{selected.site_id}</code>) · Revision {selected.current_revision_no}</p>
       {selected.review_comment && <Notice kind="info">{selected.review_comment}</Notice>}
       <DiscussionPanel key={selected.submission_id} submissionId={selected.submission_id} revisionId={selected.current_revision_id} collectorUid={user.uid} />

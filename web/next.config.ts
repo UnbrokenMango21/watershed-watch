@@ -9,7 +9,7 @@ const csp = [
   "script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval' https://js.arcgis.com https://apis.google.com blob:",
   "worker-src 'self' blob:",
   "connect-src 'self' https://*.googleapis.com https://*.cloudfunctions.net https://*.run.app https://*.firebaseapp.com https://js.arcgis.com https://*.arcgis.com https://*.arcgisonline.com",
-  "img-src 'self' data: blob: https://firebasestorage.googleapis.com https://*.googleusercontent.com https://js.arcgis.com https://*.arcgis.com https://*.arcgisonline.com",
+  "img-src 'self' https://watershedwatch.app data: blob: https://firebasestorage.googleapis.com https://*.googleusercontent.com https://js.arcgis.com https://*.arcgis.com https://*.arcgisonline.com",
   "style-src 'self' 'unsafe-inline' https://js.arcgis.com",
   "font-src 'self' data: https://js.arcgis.com",
   "frame-src 'self' https://*.firebaseapp.com https://*.watershedwatch.app",
@@ -20,8 +20,12 @@ const csp = [
   "upgrade-insecure-requests",
 ].join("; ");
 
+const localTesting = process.env.NEXT_PUBLIC_USE_FIREBASE_EMULATORS === 'true' &&
+  process.env.NEXT_PUBLIC_FIREBASE_PROJECT_ID?.startsWith('demo-');
 const securityHeaders = [
-  { key: "Content-Security-Policy", value: csp },
+  { key: "Content-Security-Policy", value: localTesting
+    ? csp.replace("connect-src 'self'", "connect-src 'self' http://127.0.0.1:* ws://127.0.0.1:*").replace('upgrade-insecure-requests', '')
+    : csp },
   { key: "Strict-Transport-Security", value: "max-age=63072000; includeSubDomains" },
   { key: "X-Content-Type-Options", value: "nosniff" },
   { key: "Referrer-Policy", value: "strict-origin-when-cross-origin" },

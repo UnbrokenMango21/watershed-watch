@@ -29,6 +29,7 @@ export type ActorType = 'COLLECTOR' | 'VALIDATION_SERVICE' | 'QC_REVIEWER' | 'PU
 export type Nullable<T> = T | null | undefined;
 
 export interface SubmissionDoc {
+  science_editors?: string[];
   submission_id: string;
   event_id: string;
   collector_user_id: string;
