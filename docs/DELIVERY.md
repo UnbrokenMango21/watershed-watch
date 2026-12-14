@@ -1,0 +1,25 @@
+# Collector delivery record
+
+This is the active handoff. Read [engineering instructions](../AGENTS.md) before editing. Keep dated evidence here and operating instructions in [the runbook](RUNBOOK.md). Never include private workbook cells, people, access lists, credentials or raw logs here.
+
+## December 14, 2026 • baseline
+
+- GitHub renamed the repository. Both origins returned the same head, `88cc768`. The primary checkout was on a November integration branch with a narrow fetch refspec. A separate deployment checkout had local environment changes and a missing dependency link. Preserved those, IDE edits, font line endings, stashes and all existing checkouts. Reviewed and merged [#81](https://github.com/UnbrokenMango21/watershed-watch/pull/81) after 16 successful checks. Base for this work is `893458c`.
+- Checked all three local Claude project directories for relevant JSONL and memory. The matching project recorded login only. No separate current transcript or handoff text was available. Recovered context from the prior delivery, research notes, saved engineering status, agent ledger, worktrees, commits, issues and pull requests. [#67](https://github.com/UnbrokenMango21/watershed-watch/pull/67) closed unmerged. GPS work landed separately in #80. Compare the older offline, location and acknowledgement fixes.
+- Live readback confirmed both App Hosting surfaces, 12 active functions, matching Firestore rules, deletion protection and weekly backups including a ready December 13 snapshot. No restore drill demonstrated. Public monitor passed the exact allowlists and returned 5 sites, 103 observations, 968 measurements and 5 latest rows. Browser check reached the map and sign-in. The prior delivery's empty-state report is historical.
+- Mobile apps already synchronize **saved field collections** using the same submission and revision IDs. Local autosave alone stays on the phone. The web observations route only displayed status and messages. Reuse the private web deployment, account gates and collection contract. Prefer a verified path there while a separate collector hostname lacks DNS and Auth configuration.
+- The newer combined format adds sediment in mg/L and a metadata sheet. Use it for reconciliation. The older sheet is a format reference. Dates have day precision. Do not infer analysis times, replace blanks with zero, infer nutrient basis, or treat spreadsheet approval as a QC decision. Hold uncertain sites, duplicate keys and questionable readings for people. Record reconciliation details only in private evidence.
+
+## Execution sequence
+
+1. Reconcile research files against live data read-only. Preserve discrepancies privately.
+2. Extend server authoring and import with lab access, stale-write checks, immutable revisions, validation and reviewer separation. Exercise native drafts, unauthorized access and concurrent edits on emulators.
+3. Build the desktop collector and mobile handoff. Test live updates, delayed chemistry, discharge, sediment, spreadsheet comparison, keyboard use and responsive layouts.
+4. Test QC and approved publication with isolated fixtures. Recheck the public map, charts, exports and privacy gates.
+5. Publish through review and targeted deployment. Compare deployed services, record exact results, refresh diagrams and package handoffs.
+
+## Decisions
+
+- A collector account does not by itself grant access to other collectors' science. Maintain an explicit server-owned lab permission independent of reviewer membership.
+- Saving a draft never advances an observation to review. Preserve immutable versions and require a different person to approve edited work.
+- Avoid a whole-project deployment from an old checkout. The committed publisher switch defaults off but the live publisher exists. Preserve it and its secret bindings.

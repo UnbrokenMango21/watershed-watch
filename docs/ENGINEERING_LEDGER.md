@@ -1,3 +1,7 @@
+## Current ownership
+
+2026-12-14 • Codex owns collector integration, mobile handoff, verification, documentation and release on codex/collector-portal (Collector Portal, base 893458c). [Delivery record](../docs/DELIVERY.md). Earlier session ownership below is historical.
+
 # Engineering Ledger
 
 Shared ownership record for concurrent work by Claude and Codex. Read this before starting, update it when you start or finish a workstream. Opened 2026-11-28.

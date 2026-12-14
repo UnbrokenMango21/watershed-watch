@@ -1,3 +1,7 @@
+## Active assignment
+
+2026-12-14 • Codex owns collector integration, mobile handoff, verification, documentation and release on codex/collector-portal (Collector Portal, base 893458c). [Delivery record](../docs/DELIVERY.md). Earlier session ownership below is historical.
+
 # Agent Task Ledger
 
 ChatGPT/Codex is the release orchestrator. GitHub is permanent engineering truth.
