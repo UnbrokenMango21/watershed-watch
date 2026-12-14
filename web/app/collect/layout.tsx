@@ -5,4 +5,6 @@ export const metadata: Metadata = {
   title: 'Field observations | Watershed Watch',
   description: 'Private field observations and laboratory results for the Watershed Watch team.',
 };
-export default function CollectorLayout({ children }: { children: ReactNode }) { return children; }
+export default function CollectorLayout({ children }: { children: ReactNode }) {
+  return children;
+}
