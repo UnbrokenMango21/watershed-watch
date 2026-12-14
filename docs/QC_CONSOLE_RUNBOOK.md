@@ -215,9 +215,9 @@ The live dev backend is:
 - region: `us-central1`
 - runtime: Node.js 22
 - root: `web`
-- URL: `https://qc-console-dev--central-pa-watershed-dev.us-central1.hosted.app`
-- repository: `UnbrokenMango21/watershed-water-quality-dashboard`
-- live branch: `codex/qc-console-production-v1`
+- URL: `https://review.watershedwatch.app` (the built-in `qc-console-dev--central-pa-watershed-dev.us-central1.hosted.app` address serves the same backend; `scripts/ops/redirect_default_domains.mjs` points it at the real domain)
+- repository: `UnbrokenMango21/watershed-watch`
+- deploys: from `main`, with the deploy script described in [RUNBOOK.md](RUNBOOK.md)
 - runtime service account: `firebase-app-hosting-compute@central-pa-watershed-dev.iam.gserviceaccount.com`
 
 Initial connected verification used build and rollout `build-2026-08-14-006` at

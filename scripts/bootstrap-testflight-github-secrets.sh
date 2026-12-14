@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-REPO="UnbrokenMango21/watershed-water-quality-dashboard"
+REPO="UnbrokenMango21/watershed-watch"
 INDIVIDUAL_KEY_ID_TO_REJECT="IPDY81DL8P2Z"
 KNOWN_APP_MANAGER_KEY_ID_TO_REJECT="3FKRFL73Y8"
 

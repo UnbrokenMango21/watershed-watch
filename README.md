@@ -46,12 +46,17 @@ flowchart LR
 5. **Publish.** Only approved visits go public, and only their public details. Names, notes and private site locations stay inside the project.
 6. **Explore.** Anyone can open the [dashboard](https://watershedwatch.app/dashboard), find a site on the map, follow its readings over time and download them. No account is needed.
 
-## Where things stand (November 2026)
+## Where things stand (December 2026)
 
 - **October 2026:** the field form was updated to the lab supervisor's latest requirements.
-- **November 2026:** the iPhone app is in TestFlight testing and the Android app is on Google Play internal testing. Neither is publicly listed yet.
+- **November 2026:** the iPhone app went into TestFlight testing and the Android app onto Google Play internal testing. Neither is publicly listed yet.
 - **30 November 2026:** the first real data went public: 103 lab visits from February to September 2025 at five monitoring sites, each one reviewed before publishing. Sites appear publicly as "Sampling Site 1" to "Sampling Site 5".
-- **Next:** more field visits through the apps, a spreadsheet upload page for reviewers, and public app store listings.
+- **Early December 2026:**
+  - The dashboard got one large chart with a picker, a table view, CSV downloads and a "Listen" mode.
+  - Reviewers can now upload the lab spreadsheet directly, see each site's past readings beside a new value, compare corrected versions side by side, and plan visits on a sampling calendar.
+  - New sites get their county and watershed from USGS and Census map data.
+  - The iPhone app (build 20) keeps the best GPS fix and selects the site you're standing at. The same change is merged for Android and goes out with its next build.
+- **Next:** feedback from the beta round with the lab, field photos, and public app store listings.
 
 ## Public website
 
@@ -91,7 +96,7 @@ The public site is the Next.js app in `public-dashboard/`. Structure, components
 | [`tests`](tests) | Contract, rules, validation, review, publication, profile and brand tests |
 | [`brand`](brand) | Watershed Watch logo kit and motion sources |
 | [`scripts`](scripts) | `dev.sh` command wrapper, the supervisor workbook import, and provisioning, verification and seeding tools |
-| [`.github/workflows`](.github/workflows) | CI, CodeQL, dashboard visual QA and TestFlight release workflows |
+| [`.github/workflows`](.github/workflows) | CI (web, backend, iOS, Android), CodeQL, dashboard visual QA, the public safety check, TestFlight releases and the (switched-off) automatic deploy |
 | [`docs`](docs/README.md) | Architecture, runbooks, design system, roadmap and dated records |
 | [`project-control`](project-control) | Release gates, test matrix and evidence index |
 | [`submission`](submission) | Curated semester hand-in material and the archived brand package |
@@ -125,6 +130,7 @@ bash scripts/dev.sh ios-ui       # iOS UI workflow against local emulators
 - [Architecture](docs/ARCHITECTURE.md) and [publication contract](docs/PHASE12_ARCGIS_PUBLICATION.md)
 - [Public website](docs/website/WEBSITE.md) and [field photographs](docs/website/PHOTO_ASSETS.md)
 - [Design system](docs/DESIGN_SYSTEM.md)
+- [Runbook](docs/RUNBOOK.md): the monthly checklist, deploys, releases, people, sites and what to do when something breaks
 - [QC Console runbook](docs/QC_CONSOLE_RUNBOOK.md) and [reviewer guide](docs/QC_REVIEWER_GUIDE.md)
 - [Engineering cockpit](docs/ENGINEERING_COCKPIT.md) and [agent instructions](AGENTS.md)
 - [Release gates](project-control/RELEASE_GATES.md) and [roadmap](docs/ROADMAP.md)

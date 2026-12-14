@@ -1,15 +1,15 @@
-# Project Links and Identifiers
+# Project links and identifiers
 
-- Repository: `UnbrokenMango21/watershed-water-quality-dashboard`
-- Integration branch: `integration/pa-watershed-watch-2026-09`
-- Finalization: [PR #35](https://github.com/UnbrokenMango21/watershed-water-quality-dashboard/pull/35)
-- Integration into `main`: [PR #34](https://github.com/UnbrokenMango21/watershed-water-quality-dashboard/pull/34)
-- [Development dashboard](https://public-dashboard-dev--central-pa-watershed-dev.us-central1.hosted.app/) (connected to approved public views; currently no approved observations; not the final published release)
-- [Current verification](../docs/VERIFICATION_REPORT.md) and [release checklist](../project-control/RELEASE_GATES.md)
-- iOS: `0.1.0 (13)`
-- Firebase: `central-pa-watershed-dev`
-- Authoritative ArcGIS: `b5c738cc413f4f44b213885b8500c10d`
-- Public sites: `a969e961c152463080b410e040879ca6`
-- Public observations: `4609ca6693ef42afbf52f0f95c42f5ed`
-- Public measurements: `1094591a993449b59031e9eab25d934a`
-- Public latest: `a84f9c8ea7ef4f1898cf2ffe190f02d5`
+Updated 2026-12-13.
+
+- Website: https://watershedwatch.app
+- Public dashboard: https://watershedwatch.app/dashboard
+- Review console (team only): https://review.watershedwatch.app
+- Support: https://watershedwatch.app/support
+- Repository: https://github.com/UnbrokenMango21/watershed-watch (renamed from `watershed-water-quality-dashboard`; old links redirect)
+- Firebase project: `central-pa-watershed-dev` (App Hosting backends `public-dashboard-dev` and `qc-console-dev`, us-central1)
+- iPhone: App Store Connect app 6800149959, bundle `org.centralpawatershed.mobile`, 1.0.0 (20) in TestFlight
+- Android: package `org.watershed.pawatershedwatch`, Google Play internal testing
+- Authoritative ArcGIS item: `b5c738cc413f4f44b213885b8500c10d`
+- Public views: sites `a969e961c152463080b410e040879ca6`, observations `4609ca6693ef42afbf52f0f95c42f5ed`, measurements `1094591a993449b59031e9eab25d934a`, latest `a84f9c8ea7ef4f1898cf2ffe190f02d5`
+- Current status and what is left: [docs/ROADMAP.md](../docs/ROADMAP.md); how to run it: [docs/RUNBOOK.md](../docs/RUNBOOK.md)

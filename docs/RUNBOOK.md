@@ -14,7 +14,7 @@ Where things live:
 | Published readings | ArcGIS Online public views `Central_PA_Watershed_Public_{Sites,Observations,Measurements,Latest}` |
 | iPhone app | App Store Connect app 6800149959, bundle `org.centralpawatershed.mobile`, TestFlight |
 | Android app | Google Play package `org.watershed.pawatershedwatch`, internal testing |
-| Code | This repository. `main` is what should be live. |
+| Code | GitHub `UnbrokenMango21/watershed-watch` (renamed from `watershed-water-quality-dashboard` in December 2026; old links redirect). `main` is what should be live. |
 
 ## Every month (about two hours)
 
@@ -41,7 +41,7 @@ It deploys both App Hosting backends and the `importWorkbook`, `decideSiteCoordi
 
 ```sh
 PROJECT=central-pa-watershed-dev
-REPO=UnbrokenMango21/watershed-water-quality-dashboard
+REPO=UnbrokenMango21/watershed-watch
 NUMBER=$(gcloud projects describe $PROJECT --format='value(projectNumber)')
 gcloud iam service-accounts create github-deploy --project $PROJECT --display-name "GitHub deploy"
 SA=github-deploy@$PROJECT.iam.gserviceaccount.com
@@ -61,9 +61,15 @@ gh variable set GCP_DEPLOY_SERVICE_ACCOUNT --body $SA
 
 Then run the workflow once by hand (Actions → Deploy → Run workflow) and watch it finish. If a role turns out to be missing, the log names it. To switch automatic deploys off again, delete the two variables.
 
-## Backups (Owner approval)
+## Backups
 
-Firestore has managed daily backups. One command turns them on, kept for two weeks:
+Weekly Firestore backups (Sundays, kept 30 days) and deletion protection were turned on in September 2026 (issue #37). Check that the schedule still exists:
+
+```sh
+gcloud firestore backups schedules list --project central-pa-watershed-dev --database '(default)'
+```
+
+To back up daily instead (Owner approval):
 
 ```sh
 gcloud firestore backups schedules create --project central-pa-watershed-dev --database '(default)' --recurrence daily --retention 14d
@@ -77,6 +83,18 @@ gcloud firestore databases restore --project central-pa-watershed-dev --source-b
 # Look at restore-check in the Firebase console, then delete it:
 gcloud firestore databases delete --project central-pa-watershed-dev --database restore-check
 ```
+
+## Web addresses
+
+The real addresses are `watershedwatch.app` (website and dashboard) and `review.watershedwatch.app` (review console); `www.watershedwatch.app` redirects to the first. Firebase App Hosting also keeps a built-in address for each backend (`public-dashboard-dev--central-pa-watershed-dev.us-central1.hosted.app` and `qc-console-dev--central-pa-watershed-dev.us-central1.hosted.app`). They are the same live site, not old copies, and Firebase does not let you remove them. To send them to the real domains with a permanent redirect (Owner approval):
+
+```sh
+node scripts/ops/firebase_user_adc.mjs
+GOOGLE_APPLICATION_CREDENTIALS=~/.config/ww-adc.json node scripts/ops/redirect_default_domains.mjs           # preview
+GOOGLE_APPLICATION_CREDENTIALS=~/.config/ww-adc.json node scripts/ops/redirect_default_domains.mjs --apply   # change
+```
+
+`--undo` serves the backends on their built-in addresses again.
 
 ## Releasing the iPhone app
 
