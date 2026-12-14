@@ -1,0 +1,211 @@
+import { createHash, randomUUID } from 'node:crypto';
+import { GeoPoint } from 'firebase-admin/firestore';
+import { currentAccount } from './access.mjs';
+import { editScience, editable, eastern, formConfig, fail, only, text } from './collector_science.mjs';
+import { collectorImport } from './collector_import.mjs';
+
+const allowedStates = new Set(['DRAFT', 'NEEDS_CORRECTION', 'PUBLISHED']);
+const denied = () => fail('This observation is unavailable to this account.', 'permission-denied');
+const conflict = () => fail('This visit changed on another device. Reload it before saving.', 'aborted');
+function id(value) {
+  if (!value || typeof value !== 'string' || value.length > 160 || /[/\u0000-\u001f]/.test(value) || /^\.{1,2}$/.test(value)) fail('Invalid identifier.');
+  return value;
+}
+async function permissions(tx, db, account) {
+  const p = (await tx.get(db.collection('users').doc(account.uid))).data();
+  if (!p || p.active !== true || !p.role) fail('Complete your verified collector profile or contact your administrator.', 'permission-denied');
+  const admin = p.role === 'ADMIN' && account.customClaims?.role === 'ADMIN'
+    && (!p.access_version || p.access_version === account.customClaims?.access_version);
+  return { admin, lab: admin || (p.lab_access === true && account.emailVerified === true) };
+}
+function authorize(parent, uid, access) {
+  if (!parent || (!access.lab && parent.collector_user_id !== uid)) denied();
+}
+async function siteFor(tx, db, siteId) {
+  const site = (await tx.get(db.collection('siteCatalog').doc(id(siteId)))).data();
+  if (!site?.active || /^(TEST|SYN)(?:[-_]|$)/i.test(site.site_code ?? '') || /^site-(test|synthetic)/i.test(siteId)) fail('Choose a confirmed, active monitoring site.');
+  return { ...site, site_id: siteId };
+}
+
+// A spreadsheet date cannot distinguish two visits. Escalate any same-site, same-day match.
+// Read the day range in the transaction so simultaneous clients cannot both create one visit.
+export async function findVisit(tx, db, siteId, date, excluding = '') {
+  const day = eastern(date).slice(0, 10);
+  const from = new Date(day + 'T04:00:00Z');
+  const until = new Date(+from + 25 * 3600_000);
+  const snaps = await tx.get(db.collection('submissions').where('latest_collected_at', '>=', from).where('latest_collected_at', '<', until));
+  return snaps.docs.filter(s => s.id !== excluding && s.get('site_id') === siteId && eastern(s.get('latest_collected_at')).startsWith(day));
+}
+
+async function readVisit(tx, ref, uid, access) {
+  const snap = await tx.get(ref);
+  const parent = snap.data();
+  authorize(parent, uid, access);
+  const revisions = await tx.get(ref.collection('revisions'));
+  const draft = revisions.docs.filter(d => d.get('revision_status') === 'DRAFT'
+    && (d.id === parent.current_revision_id || d.get('revision_no') === parent.current_revision_no + 1));
+  if (draft.length > 1) fail('Multiple draft revisions need a curator to reconcile them.', 'failed-precondition');
+  const selected = parent.desktop_revision_id ?? draft[0]?.id ?? parent.current_revision_id;
+  const current = revisions.docs.find(r => r.id === selected);
+  if (!current) fail('The field device is still syncing. Refresh when it finishes.', 'unavailable');
+  const rows = await tx.get(current.ref.collection('measurements'));
+  const hash = createHash('sha256');
+  for (const doc of [snap, ...revisions.docs, ...rows.docs]) {
+    hash.update(JSON.stringify([doc.ref.path, doc.updateTime.seconds, doc.updateTime.nanoseconds]));
+  }
+  const rev = current.data();
+  if (rev.submission_id !== ref.id || rev.site_id !== parent.site_id || rev.event_id !== parent.event_id
+      || rev.collector_user_id !== parent.collector_user_id || rev.revision_id !== current.id) fail('Record links require administrator review.');
+  return { parent, rev, readings: rows.docs.map(m => ({ ...m.data(), measurement_id: m.id })),
+    current, rows, revisions, version: hash.digest('hex') };
+}
+
+function location(rev) {
+  return rev.latitude == null || rev.longitude == null ? null : new GeoPoint(rev.latitude, rev.longitude);
+}
+function audit(tx, ref, uid, rev, from, to, now, event, fields) {
+  const log = ref.collection('audit').doc();
+  tx.create(log, { audit_id: log.id, actor_type: 'COLLECTOR', actor_id: uid, revision_id: rev.revision_id,
+    previous_state: from, new_state: to, event_type: event, occurred_at: now, reason: rev.revision_note ?? null,
+    metadata: { fields } });
+}
+function createDraft(tx, db, uid, rev, readings, now, source) {
+  const ref = db.collection('submissions').doc(rev.submission_id);
+  const r = ref.collection('revisions').doc(rev.revision_id);
+  tx.create(ref, {
+    submission_id: ref.id, event_id: rev.event_id, collector_user_id: uid, site_id: rev.site_id,
+    status: 'DRAFT', current_revision_id: r.id, current_revision_no: 1, desktop_revision_id: r.id,
+    latest_collected_at: rev.collected_at, created_at: now, updated_at: now, submitted_at: null,
+    mobile_app_version: rev.mobile_app_version, schema_version: rev.schema_version, science_editors: [uid],
+    collector_stage: rev.collection_stage, ...(source ? { import_source: source } : {}),
+  });
+  tx.create(r, { ...rev, location: location(rev), revision_status: 'DRAFT', submitted_at: null });
+  for (const m of readings) tx.create(r.collection('measurements').doc(m.measurement_id), { ...m, entered_at: now });
+  audit(tx, ref, uid, rev, null, 'DRAFT', now, source ? 'WORKBOOK_DRAFT' : 'DESKTOP_DRAFT', []);
+  return ref.id;
+}
+
+async function openVisit(tx, record) {
+  const { parent, rev, readings, version, revisions } = record;
+  const history = await Promise.all(revisions.docs.filter(r => r.get('revision_status') === 'SUBMITTED').map(async snap => {
+    const r = snap.data();
+    const ms = snap.id === rev.revision_id ? readings : (await tx.get(snap.ref.collection('measurements'))).docs.map(m => m.data());
+    return { number: r.revision_no, submitted: eastern(r.submitted_at), data: editable(r, ms) };
+  }));
+  const flags = await tx.get(record.current.ref.collection('validationFlags'));
+  return {
+    id: parent.submission_id, siteId: parent.site_id, status: parent.status, number: rev.revision_no, schema: rev.schema_version,
+    draft: rev.revision_status === 'DRAFT', locked: Boolean(parent.desktop_revision_id),
+    canEdit: allowedStates.has(parent.status) && ['0.2.0','0.3.0'].includes(rev.schema_version),
+    version, data: editable(rev, readings), history: history.sort((a,b) => b.number - a.number),
+    feedback: parent.review_comment ?? '', flags: flags.docs.map(d => d.get('message')).filter(Boolean),
+    source: parent.import_source ? { sheet: parent.import_source.sheet, row: parent.import_source.row, file: parent.import_source.file_name } : null,
+  };
+}
+
+async function saveVisit({ tx, db, account, data, access, now }) {
+  const uid = account.uid;
+  const ref = db.collection('submissions').doc(id(data.id));
+  const old = await readVisit(tx, ref, uid, access);
+  const { parent, rev, readings, current, rows } = old;
+  if (old.version !== data.version) conflict();
+  if (!allowedStates.has(parent.status)) fail('This visit is already in review or closed.', 'failed-precondition');
+  const site = await siteFor(tx, db, parent.site_id);
+  const submitting = data.action === 'submit';
+  const correction = rev.revision_status === 'SUBMITTED';
+  if (submitting && (correction || parent.desktop_revision_id !== current.id)) fail('Save this draft on the web before submitting.');
+  if (!correction && rev.revision_status !== 'DRAFT') conflict();
+  if (correction && !['NEEDS_CORRECTION','PUBLISHED'].includes(parent.status)) conflict();
+  const base = { ...rev };
+  if (correction) {
+    delete base.validation;
+    Object.assign(base, { revision_id: randomUUID(), revision_no: parent.current_revision_no + 1,
+      revision_status: 'DRAFT', created_at: now, submitted_at: null, revision_note: null, collection_stage: 'DRAFT' });
+  }
+  const changes = submitting ? {} : data.changes;
+  const { revision, measurements } = editScience({ base, readings, changes, site, now, submitting });
+  if (revision.revision_no !== (parent.status === 'DRAFT' ? 1 : parent.current_revision_no + 1)) conflict();
+  if (eastern(revision.collected_at).slice(0,10) !== eastern(parent.latest_collected_at).slice(0,10)
+      && (await findVisit(tx,db,site.site_id,revision.collected_at,ref.id)).length) fail('A visit already exists at this site on that day.');
+  const r = ref.collection('revisions').doc(revision.revision_id);
+  const doc = { ...revision, location: location(revision), mobile_app_version: 'collector-web-1' };
+  if (correction) tx.create(r, doc);
+  else tx.set(r, doc);
+  if (!correction && !submitting) {
+    // Keep a private before-image for recovery of an explicitly cleared draft value.
+    tx.create(ref.collection('draftHistory').doc(old.version), { revision: rev, readings, saved_at: now, actor: uid });
+    for (const previous of rows.docs) {
+      if (!measurements.some(m => m.measurement_id === previous.id)) tx.delete(previous.ref);
+    }
+  }
+  if (!submitting) for (const m of measurements) tx.set(r.collection('measurements').doc(id(m.measurement_id)), m);
+  const status = submitting ? (revision.revision_no === 1 ? 'SUBMITTED' : 'RESUBMITTED') : parent.status;
+  const patch = {
+    status, updated_at: now, collector_stage: revision.collection_stage, desktop_revision_id: submitting ? null : r.id,
+    science_editors: [...new Set([...(parent.science_editors ?? []), uid])],
+    ...((submitting || parent.status === 'DRAFT') ? { latest_collected_at: revision.collected_at } : {}),
+  };
+  if (submitting) Object.assign(patch, {
+    current_revision_id: r.id, current_revision_no: revision.revision_no, submitted_at: now, mobile_app_version: doc.mobile_app_version,
+    reviewed_at: null, reviewed_revision_id: null, reviewer_user_id: null, review_decision: null, review_comment: null,
+    published_at: null, overall_quality_score: null, anomaly_score: null, warning_flag_count: null, error_flag_count: null, info_flag_count: null,
+    ...(parent.status === 'PUBLISHED' ? { prior_publication: parent.prior_publication ?? parent.current_revision_id } : {}),
+  });
+  tx.update(ref, patch);
+  audit(tx, ref, uid, revision, parent.status, status, now, submitting ? 'DESKTOP_SUBMITTED' : 'DESKTOP_SAVED',
+    [...Object.keys(changes), ...Object.keys(changes.readings ?? {})]);
+  return { id: ref.id, status };
+}
+
+export async function collectorWorkspace({ db, auth, uid, data, now = new Date() }) {
+  const account = await currentAccount(auth, uid);
+  if (!data || typeof data.action !== 'string') fail('Choose an action.');
+  const accessFor = tx => permissions(tx, db, account);
+  if (data.action === 'import') {
+    if (!(await db.runTransaction(accessFor)).lab) denied();
+    return collectorImport({ db, uid, data, now, accessFor, createDraft, findVisit, siteFor });
+  }
+  if (data.action === 'membership') {
+    only(data, ['action','target','grant']);
+    if (typeof data.grant !== 'boolean' || data.target === uid) denied();
+    if (!(await db.runTransaction(accessFor)).admin) denied();
+    const target = id(data.target);
+    if (data.grant && !(await currentAccount(auth,target)).emailVerified) fail('Verify the account email first.');
+    return db.runTransaction(async tx => {
+      if (!(await accessFor(tx)).admin) denied();
+      const ref = db.collection('users').doc(target);
+      const profile = (await tx.get(ref)).data();
+      if (!profile || profile.role === 'ADMIN' || (data.grant && !profile.active)) denied();
+      tx.update(ref, { lab_access: data.grant, updated_at: now });
+      tx.create(db.collection('identityAudit').doc(), { event: data.grant ? 'LAB_GRANTED' : 'LAB_REVOKED', actor_uid: uid, target_uid: target, occurred_at: now });
+      return { granted: data.grant };
+    });
+  }
+  return db.runTransaction(async tx => {
+    const access = await accessFor(tx);
+    switch (data.action) {
+      case 'config': return { ...formConfig, ...access };
+      case 'open':
+        only(data, ['action','id']);
+        return openVisit(tx, await readVisit(tx, db.collection('submissions').doc(id(data.id)), uid, access));
+      case 'create': {
+        only(data, ['action','siteId','changes']);
+        const site = await siteFor(tx, db, data.siteId);
+        const base = {
+          submission_id: randomUUID(), revision_id: randomUUID(), revision_no: 1, event_id: randomUUID(),
+          site_id: site.site_id, collector_user_id: uid, created_at: now, schema_version: '0.3.0',
+          mobile_app_version: 'collector-web-1', collection_stage: 'DRAFT',
+        };
+        const { revision, measurements } = editScience({ base, readings: [], changes: data.changes, site, now });
+        const existing = await findVisit(tx, db, site.site_id, revision.collected_at);
+        if (existing.length) fail('A visit already exists for this site and day. Open it from Observations or contact the lab.', 'already-exists');
+        return { id: createDraft(tx, db, uid, revision, measurements, now) };
+      }
+      case 'save':
+      case 'submit':
+        only(data, data.action === 'save' ? ['action','id','version','changes'] : ['action','id','version']);
+        return saveVisit({ tx, db, data, access, now, account });
+      default: fail('Unknown collector action.');
+    }
+  });
+}

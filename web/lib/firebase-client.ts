@@ -70,6 +70,13 @@ export async function importAction<T>(data: object): Promise<T> {
   return result.data;
 }
 
+export async function collectorAction<T>(data: object): Promise<T> {
+  const app = clientApp();
+  connectLocalEmulators(app);
+  const response = await httpsCallable<object,T>(getFunctions(app, 'us-east4'), 'collectorWorkspace', { timeout: 185000 })(data);
+  return response.data;
+}
+
 export async function accountAction<T>(name: 'initializeMyAccount' | 'requestMyReviewerAccess' | 'decideReviewerMembership' | 'sendSubmissionMessage' | 'proposeSiteCoordinates' | 'decideSiteCoordinates' | 'lookupSiteGeography', data: object): Promise<T> {
   const app = clientApp();
   connectLocalEmulators(app);

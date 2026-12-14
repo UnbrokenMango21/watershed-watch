@@ -46,3 +46,15 @@ test('authoritative dataset IDs are discovered by name rather than assumed numer
   const arcgis = new ArcGISRestClient({ featureServiceUrl:'https://example.test/FeatureServer', clientId:'id', clientSecret:'secret', fetchImpl });
   assert.deepEqual(await arcgis.ensureLayerIds(), { sites:7, observations:9, measurements:3, latest:11 });
 });
+
+test('an approved date correction counts once and recomputes latest without deleting history', async () => {
+  const fake = fakeArcGIS(), api = client(fake);
+  const first = bundle('first','2026-08-16T10:00:00Z'), other = bundle('other','2026-08-15T10:00:00Z');
+  const amended = bundle('amendment','2026-08-14T10:00:00Z');
+  amended.observationFeature.attributes.source_submission_id = first.observationFeature.attributes.source_submission_id;
+  amended.observationFeature.attributes.revision_no = 2;
+  for (const record of [first, other, amended]) await api.ensureObservation(record.observationFeature);
+  assert.equal((await api.refreshLatestForSite(first.siteFeature,buildLatestFeature)).sampleCount,2);
+  assert.equal(fake.layers.get(1).length,3);
+  assert.equal(fake.layers.get(2)[0].attributes.source_revision_id,'other');
+});

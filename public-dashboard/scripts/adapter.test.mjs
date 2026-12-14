@@ -308,3 +308,19 @@ test('chart sound: higher readings play higher, long gaps rest, one shared scale
   assert.equal(duration, 0.62);
   assert.equal(toneSteps([{ t: 0, value: 3 }], 3, 3).steps[0].frequency, 523.25, 'a flat scale plays the middle note');
 });
+
+test('approved amendments replace a chart point and an export row without changing the public field list', async () => {
+  const f = fixture();
+  const family = 'a'.repeat(32);
+  const oldId = family + 'b'.repeat(32), newId = family + '.' + 'c'.repeat(31);
+  f.rows.observations[0].observation_id = oldId;
+  f.rows.measurements[0].observation_id = oldId;
+  f.rows.observations.push({...f.rows.observations[0],OBJECTID:2,observation_id:newId,approved_at:time+172800000});
+  f.rows.measurements.push({...f.rows.measurements[0],OBJECTID:2,observation_id:newId,value:12.2});
+  f.rows.measurements.push({...f.rows.measurements[0],OBJECTID:3,observation_id:newId,parameter_code:'SEDIMENT_MG_L',unit_code:'mg/L',value:0});
+  const records = await f.source.listObservations();
+  assert.equal(records.length,1);
+  assert.equal(records[0].measurements.sediment.value,0);
+  assert.deepEqual((await f.source.getObservationSeries(record.site_id,'waterTemperature')).map(x=>x.value),[12.2]);
+  assert.equal((await f.source.getObservationSeries(record.site_id,'sediment'))[0].value,0);
+});

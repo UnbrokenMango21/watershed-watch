@@ -14,6 +14,7 @@ export const parameterFields: Record<DashboardParameter, { code: string; field: 
   phosphate: { code: "PHOSPHATE_MG_L", field: "phosphate_mg_l", unit: "mg/L as P", label: "mg/L as P" },
   discharge: { code: "DISCHARGE_M3_S", field: "discharge_m3_s", unit: "m3/s", label: "m³/s" },
   // Depth uses the existing approved generic measurement table, never a new public wide field.
+  sediment: { code: "SEDIMENT_MG_L", field: null, unit: "mg/L", label: "mg/L" },
   waterDepth: { code: "WATER_DEPTH_M", field: null, unit: "m", label: "m" },
 };
 
@@ -54,6 +55,20 @@ function iso(value: unknown): string {
 const sql = (value: string) => `'${text(value).replaceAll("'", "''")}'`;
 
 /** Anonymous, allowlisted hosted views only. There is deliberately no Firestore or token path. */
+// Source views retain approved history. Select the latest approval in each
+// opaque family *before* date filtering, so a corrected date cannot revive an old value.
+function currentVisits(observations: Attributes[]): Set<string> {
+  const visits = new Map<string, { id: string; site: string; at: string }>();
+  for (const a of observations) {
+    const id = text(a.observation_id), site = text(a.site_id), at = iso(a.approved_at);
+    const family = /^[a-f0-9]{32}(?:[a-f0-9]{32}|[.][a-f0-9]{31})$/.test(id) ? id.slice(0,32) : id;
+    const prior = visits.get(family);
+    if (prior && (prior.site !== site || prior.at === at || prior.id === id)) throw new Error("Ambiguous public revision history.");
+    if (!prior || prior.at < at) visits.set(family, { id, site, at });
+  }
+  return new Set([...visits.values()].map(row => row.id));
+}
+
 export class ArcgisDashboardDataSource implements DashboardDataSource {
   private metadata = new Map<Dataset, Promise<Metadata>>();
   private sources: ArcgisSources;
@@ -212,7 +227,8 @@ export class ArcgisDashboardDataSource implements DashboardDataSource {
       const measurement: DashboardMeasurement = { parameter: definition.parameter, value: number(a.value), unit: definition.label, observedAt };
       record.measurements[definition.parameter] = measurement;
     }
-    return [...records.values()].sort((a, b) => a.observedAt.localeCompare(b.observedAt) || a.observationId.localeCompare(b.observationId));
+    const current = currentVisits(observations);
+    return [...records.values()].filter(r => current.has(r.observationId)).sort((a, b) => a.observedAt.localeCompare(b.observedAt) || a.observationId.localeCompare(b.observationId));
   }
 
   async getObservationSeries(siteId: string, parameter: DashboardParameter, startIso?: string, endIso?: string): Promise<DashboardObservationSeriesPoint[]> {
@@ -222,7 +238,7 @@ export class ArcgisDashboardDataSource implements DashboardDataSource {
     if (Number.isNaN(start) || Number.isNaN(end) || start > end) throw new Error("Invalid date range.");
     const dates = (field: string) => `${Number.isFinite(start) ? ` AND ${field}>=TIMESTAMP '${new Date(start).toISOString().slice(0, 23).replace("T", " ")}'` : ""}${Number.isFinite(end) ? ` AND ${field}<=TIMESTAMP '${new Date(end).toISOString().slice(0, 23).replace("T", " ")}'` : ""}`;
     const [observations, measurements] = await Promise.all([
-      this.query("observations", `site_id=${sql(siteId)}${dates("collected_at")}`),
+      this.query("observations", `site_id=${sql(siteId)}`),
       this.query("measurements", `site_id=${sql(siteId)} AND parameter_code=${sql(p.code)}${dates("collected_at")}`),
     ]);
     const approved = new Map<string, string>();
@@ -233,6 +249,7 @@ export class ArcgisDashboardDataSource implements DashboardDataSource {
       iso(a.approved_at);
       approved.set(id, iso(a.collected_at));
     }
+    const current = currentVisits(observations);
     const seen = new Set<string>();
     return measurements.map((a) => {
       const observationId = text(a.observation_id), observedAt = iso(a.collected_at);
@@ -243,7 +260,7 @@ export class ArcgisDashboardDataSource implements DashboardDataSource {
       if (a.unit_code !== p.unit) throw new Error("A measurement has an unexpected unit; no silent conversion was applied.");
       seen.add(observationId);
       return { observationId, observedAt, parameter, value: number(a.value), unit: p.label };
-    }).filter((point) => Date.parse(point.observedAt) >= start && Date.parse(point.observedAt) <= end)
+    }).filter((point) => current.has(point.observationId) && Date.parse(point.observedAt) >= start && Date.parse(point.observedAt) <= end)
       .sort((a, b) => a.observedAt.localeCompare(b.observedAt) || a.observationId.localeCompare(b.observationId));
   }
 }

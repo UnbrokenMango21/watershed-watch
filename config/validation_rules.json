@@ -1,5 +1,5 @@
 {
-  "validationRulesVersion": "1.4.0",
+  "validationRulesVersion": "1.5.0",
   "profileId": "central_pa_freshwater_stream_v1",
   "principle": "Detect questionable data without suppressing legitimate environmental anomalies.",
   "classes": {
@@ -41,6 +41,7 @@
     "conversionToleranceF": 0.36
   },
   "parameters": {
+    "SEDIMENT_MG_L": {"unit":"mg/L","hardMin":0},
     "WATER_DEPTH_M": {"unit": "m", "minimum": 0, "meaning": "Water column depth, not discharge or flow rate. No program-specific upper limit confirmed."},
     "PH": {
       "unit": "pH",

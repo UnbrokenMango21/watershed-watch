@@ -9,6 +9,7 @@ export function cellValue(v) {
   if (v == null) return null;
   if (v instanceof Date) return v;
   if (typeof v === 'object') {
+    if ('error' in v || ('formula' in v && v.result == null)) throw new Error('Resolve Excel errors and recalculate formulas before importing.');
     if ('result' in v) return cellValue(v.result);
     if ('richText' in v) return v.richText.map((t) => t.text).join('');
     if ('text' in v) return v.text;
@@ -39,12 +40,20 @@ export async function rowsFromBuffer(buffer, fileName, sheetName) {
   await wb.xlsx.load(buffer);
   const ws = sheetName ? wb.getWorksheet(sheetName) : wb.worksheets[0];
   if (!ws) throw new Error(`Sheet "${sheetName}" not found`);
+  if (ws.rowCount > 10001 || ws.columnCount > 100) throw new Error('Limit the sheet to 10,000 data rows and 100 columns.');
+  const notes = wb.worksheets.find(s => /^(read[ _-]?me|metadata)$/i.test(s.name));
+  const metadata = [];
+  if (notes) {
+    if (notes.rowCount > 500 || notes.columnCount > 50) throw new Error('Metadata sheet is too large.');
+    notes.eachRow(r => metadata.push(r.values.slice(1).map(cellValue).join(' ').trim()));
+    if (metadata.join('').length > 60000) throw new Error('Metadata text is too long.');
+  }
   const rows = [];
   ws.eachRow({ includeEmpty: true }, (row, n) => {
     const vals = []; for (let c = 1; c <= ws.columnCount; c += 1) vals.push(cellValue(row.getCell(c).value));
     rows[n - 1] = vals;
   });
-  return { sheet: ws.name, sheets: wb.worksheets.map((w) => w.name), rows: rows.map((r) => r ?? []) };
+  return { metadata, sheet: ws.name, sheets: wb.worksheets.map((w) => w.name), rows: rows.map((r) => r ?? []) };
 }
 
 /**

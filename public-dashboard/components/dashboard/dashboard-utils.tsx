@@ -24,6 +24,7 @@ export const parameterDefinitions: Array<{
   { key: "sulfate", label: "Sulfate", shortLabel: "Sulfate", glyph: "SO₄", decimals: 2 },
   { key: "phosphate", label: "Phosphate (as P)", shortLabel: "Phosphate", glyph: "P", decimals: 2 },
   { key: "discharge", label: "Discharge / Flow", shortLabel: "Discharge", glyph: "Q", decimals: 3 },
+  { key: "sediment", label: "Sediment", shortLabel: "Sediment", glyph: "mg/L", decimals: 3, seriesOnly: true },
   { key: "waterDepth", label: "Water Depth", shortLabel: "Water Depth", glyph: "m", decimals: 3, seriesOnly: true },
 ];
 

@@ -23,3 +23,10 @@ This is the active handoff. Read [engineering instructions](../AGENTS.md) before
 - A collector account does not by itself grant access to other collectors' science. Maintain an explicit server-owned lab permission independent of reviewer membership.
 - Saving a draft never advances an observation to review. Preserve immutable versions and require a different person to approve edited work.
 - Avoid a whole-project deployment from an old checkout. The committed publisher switch defaults off but the live publisher exists. Preserve it and its secret bindings.
+
+## Backend integration
+
+- Added the collector callable with active profile checks, separate lab grants, transaction versions derived from parent, revision and measurement update times, and a desktop draft marker to fence stale phone writes. Author and editor IDs exclude self-review. Explicit submission is an update to the existing parent so the existing validation trigger runs.
+- Added sediment to the generic measurement path without widening public views. Keep each approved revision immutable in ArcGIS. Approved corrections have an opaque visit prefix. Latest conditions, charts and exports count the current approval once. Deployment order matters. Update the public reader and publisher before allowing corrections.
+- Read-only private comparison matched every published visit by site and date, including changed historical values. No research writes or administrative grants. New import mode re-parses selected rows into private drafts, holds duplicates and preserves source metadata. Missing lab times stay unresolved.
+- Local baseline passed 119 contracts, 27 publication tests and 2 provisioning tests. Existing emulator suites passed 58 Firestore, 6 Storage, 7 validation, 18 review, 1 trigger and 30 profile tests. The first expanded run found two installed Firestore SDK copies in the test harness. Moving the collector tests to the root SDK fixed the GeoPoint mismatch. Rerun passed 21 review and 59 rules tests including conflict, authorization, review and simulated publication.

@@ -20,7 +20,8 @@ const clamp = (v, lo = 0, hi = 100) => Math.max(lo, Math.min(hi, v));
 const mean = (arr) => arr.length ? arr.reduce((a, b) => a + b, 0) / arr.length : null;
 
 // Stable mobile unit IDs and their exact scale into the parameter's canonical unit.
-const enteredUnitScale = {
+export const enteredUnitScale = {
+  SEDIMENT_MG_L: { 'mg-l': 1 },
   PH: { 'ph-standard': 1 },
   DO_MG_L: { 'mg-o2-l': 1, 'umol-o2-l': 0.0319988 },
   DO_PERCENT: { percent: 1 },

@@ -50,3 +50,13 @@ test('stores a date without time at noon Eastern', () => {
   assert.equal(calendarDateNoon(new Date('2025-02-25T00:00:00Z')).toISOString(), '2025-02-25T17:00:00.000Z');
   assert.equal(calendarDateNoon(new Date('2025-07-01T00:00:00Z')).toISOString(), '2025-07-01T16:00:00.000Z');
 });
+
+test('combined sediment header, missing markers and date-only laboratory provenance', () => {
+  const plan = buildImportPlan({...base, rows:[[...header,'Sediment (mg/L)'],[9,'Fixture Run','approved',40.8,-77.9,'2025-03-11','Foggy/No Sun',50,null,'-','n.a.','No data',0]]});
+  assert.deepEqual(plan.errors,[]);
+  const [m] = plan.records[0].measurements;
+  assert.equal(m.parameter_code,'SEDIMENT_MG_L');
+  assert.equal(m.value,0);
+  assert.equal(m.analyzed_at,null);
+  assert.equal(plan.records[0].revision.time_known,false);
+});

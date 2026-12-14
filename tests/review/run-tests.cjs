@@ -4,6 +4,7 @@
   try {
     await import('./review_action.test.mjs');
     await import('./lifecycle.test.mjs');
+    await import('../collector/workflow.test.mjs');
   } catch (error) {
     console.error(error);
     process.exitCode = 1;

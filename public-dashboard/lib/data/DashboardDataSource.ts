@@ -11,7 +11,8 @@ export type DashboardParameter =
   | "nitrate"
   | "phosphate"
   | "discharge"
-  | "waterDepth";
+  | "waterDepth"
+  | "sediment";
 
 export interface DashboardSite {
   id: string;

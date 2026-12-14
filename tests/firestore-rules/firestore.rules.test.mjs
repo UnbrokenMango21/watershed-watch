@@ -882,3 +882,22 @@ test('ORP is retired for new 0.3.0 observations but kept for readings carried fo
   await seed(`submissions/${submissionId}/revisions/${revisionId}`, draftRevision());
   await assertSucceeds(setDoc(doc(db, path), orp), '0.2.0 revisions keep ORP');
 });
+
+test('explicit verified lab membership reads science only and desktop adoption fences stale mobile writes', async () => {
+  const path = 'submissions/' + submissionId;
+  await seed(path,draftSubmission({ desktop_revision_id:revisionId }));
+  await seed(path+'/revisions/'+revisionId,draftRevision());
+  await seed('users/lab',{active:true,lab_access:true,role:'COLLECTOR'});
+  const lab = env.authenticatedContext('lab',{email_verified:true}).firestore();
+  const phone = env.authenticatedContext('collector-a').firestore();
+  await assertSucceeds(getDoc(doc(lab,path)));
+  await assertSucceeds(getDoc(doc(lab,path+'/revisions/'+revisionId)));
+  await assertFails(getDoc(doc(lab,path+'/internalNotes/secret')));
+  await assertFails(updateDoc(doc(lab,path),{status:'APPROVED'}));
+  await assertFails(updateDoc(doc(phone,path),{updated_at:serverTimestamp()}));
+  await assertFails(deleteDoc(doc(phone,path+'/revisions/'+revisionId)));
+  await assertFails(setDoc(doc(phone,path+'/revisions/'+revisionId+'/measurements/m-1'),measurement()));
+  await assertFails(getDoc(doc(env.authenticatedContext('lab',{email_verified:false}).firestore(),path)));
+  await seed('users/lab',{active:false,lab_access:true,role:'COLLECTOR'});
+  await assertFails(getDoc(doc(lab,path)));
+});

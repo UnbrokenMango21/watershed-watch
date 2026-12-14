@@ -46,6 +46,7 @@ export const COLUMN_SPECS = [
   { key: 'SULFATE_MG_L', match: ['sulphate mg l', 'sulfate mg l', 'sulphate', 'sulfate'], kind: 'measurement', parameter: 'SULFATE_MG_L', display: 'Sulfate', unit: 'mg/L', entered: 'mg-l', stage: 'LAB' },
   { key: 'NITRATE_MG_L', match: ['nitrate mg l', 'nitrate'], kind: 'measurement', parameter: 'NITRATE_MG_L', display: 'Nitrate', unit: 'mg/L as N', basisDependent: 'nitrate', stage: 'LAB' },
   { key: 'PHOSPHATE_MG_L', match: ['phosphate mg l', 'phosphate'], kind: 'measurement', parameter: 'PHOSPHATE_MG_L', display: 'Phosphate', unit: 'mg/L as P', basisDependent: 'phosphate', stage: 'LAB' },
+  { key: 'SEDIMENT_MG_L', match: ['sediment mg l', 'sediment mgl'], kind: 'measurement', parameter: 'SEDIMENT_MG_L', display: 'Sediment', unit: 'mg/L', entered: 'mg-l', stage: 'LAB' },
   { key: 'DISCHARGE_M3_S', match: ['q m3 s', 'q', 'discharge', 'flow m3 s'], kind: 'measurement', parameter: 'DISCHARGE_M3_S', display: 'Discharge / Flow', unit: 'm3/s', entered: 'm3-s', stage: 'FIELD' },
 ];
 
@@ -64,10 +65,12 @@ export const WEATHER_MAP = {
   rain: 'Other',
   rainy: 'Other',
   foggy: 'Other',
+  'foggy/no sun': 'Other',
+  frozen: 'Other',
   snow: 'Snow',
 };
 
-const MISSING = new Set(['', 'na', 'n/a', 'no data', 'nd', '-', '--']);
+const MISSING = new Set(['', 'na', 'n/a', 'n.a.', 'no data', 'nd', '-', '--']);
 const BELOW_DETECTION = new Set(['bdl', '<dl', 'below detection limit', '<mdl']);
 
 export function normalizeHeader(value) {
@@ -114,7 +117,7 @@ export function parseCell(raw) {
   const lower = text.toLowerCase();
   if (MISSING.has(lower)) return { state: 'missing', raw: text || null };
   if (BELOW_DETECTION.has(lower)) return { state: 'below_detection', raw: text };
-  const n = Number(text.replace(/,/g, ''));
+  const n = /^[+-]?(?:(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?$/i.test(text) ? Number(text.replace(/,/g, '')) : NaN;
   if (text !== '' && Number.isFinite(n)) return { state: 'value', value: n };
   return { state: 'invalid', raw: text };
 }
@@ -160,7 +163,7 @@ function siteKey(value) {
  * @param {string} args.importerUid
  * @param {Date} args.now
  */
-export function buildImportPlan({ rows, sheetName = 'Sheet1', fileName, fileSha256, sites, basis, belowDetection = new Map(), importerUid, now = new Date() }) {
+export function buildImportPlan({ rows, sheetName = 'Sheet1', fileName, fileSha256, sites, basis, belowDetection = new Map(), importerUid, now = new Date(), staging = false }) {
   const errors = [];
   const warnings = [];
   const records = [];
@@ -208,6 +211,7 @@ export function buildImportPlan({ rows, sheetName = 'Sheet1', fileName, fileSha2
     let date = dateCell.state === 'date' ? dateCell.value : null;
     if (!date && dateCell.state === 'value') rowErrors.push('Date is a number, not a date. Format the column as a date.');
     if (!date && typeof get.date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(get.date.trim())) date = new Date(`${get.date.trim()}T00:00:00Z`);
+    if (date && (!Number.isFinite(+date) || (typeof get.date === 'string' && date.toISOString().slice(0, 10) !== get.date.trim()))) date = null;
     if (!date) rowErrors.push(`Date "${get.date ?? ''}" could not be read.`);
     if (date && date > now) rowErrors.push('Date is in the future.');
 
@@ -216,7 +220,7 @@ export function buildImportPlan({ rows, sheetName = 'Sheet1', fileName, fileSha2
     if (weatherRaw && !weather) rowErrors.push(`Weather "${weatherRaw}" has no agreed mapping.`);
 
     const status = String(get.review_status ?? '').trim().toLowerCase();
-    if (status && status !== 'approved') rowErrors.push(`Review status "${get.review_status}" is not "approved"; only reviewed rows are imported.`);
+    if (!staging && status && status !== 'approved') rowErrors.push(`Review status "${get.review_status}" is not "approved"; only reviewed rows are imported.`);
 
     const dayKey = date ? date.toISOString().slice(0, 10) : null;
     const dup = site && dayKey ? `${site.site_id}|${dayKey}` : null;
@@ -240,7 +244,7 @@ export function buildImportPlan({ rows, sheetName = 'Sheet1', fileName, fileSha2
         continue;
       }
       if (cell.state !== 'value') continue;
-      if (cell.value < 0) { rowErrors.push(`${spec.display} ${cell.value} is negative.`); continue; }
+      if (cell.value < 0 && spec.parameter !== 'ORP_MV') { rowErrors.push(`${spec.display} ${cell.value} is negative.`); continue; }
       const entered = spec.basisDependent ? basis?.[spec.basisDependent] : spec.entered;
       const value = spec.basisDependent ? cell.value * (SCALE[entered] ?? NaN) : cell.value;
       const lab = spec.stage === 'LAB';
@@ -258,10 +262,10 @@ export function buildImportPlan({ rows, sheetName = 'Sheet1', fileName, fileSha2
         // A qualifier would mark the value as needing interpretation and block publication.
         qualifier: null,
         notes: lab
-          ? `Analysis date not recorded in the workbook; collection date used.${spec.basisDependent ? ` Workbook value reported as ${entered === 'mg-no3-l' ? 'NO3' : entered === 'mg-po4-l' ? 'PO4' : entered === 'mg-n-l' ? 'N' : 'P'}; stored as ${spec.unit}.` : ''}`
+          ? `Analysis time absent from the workbook. Confirm in the lab record.${spec.basisDependent ? ` Workbook value reported as ${entered === 'mg-no3-l' ? 'NO3' : entered === 'mg-po4-l' ? 'PO4' : entered === 'mg-n-l' ? 'N' : 'P'}; stored as ${spec.unit}.` : ''}`
           : null,
         analysis_stage: lab ? 'LAB' : null,
-        analyzed_at: lab && date ? calendarDateNoon(date) : null,
+        analyzed_at: null,
         field_exception_reason: null,
       });
     }
@@ -277,7 +281,7 @@ export function buildImportPlan({ rows, sheetName = 'Sheet1', fileName, fileSha2
     const eventId = stableId('workbook-import-event', site.site_id, dayKey);
     const noteParts = [
       `Imported from ${fileName} (${sheetName} row ${rowNumber}, sha256 ${fileSha256.slice(0, 12)}).`,
-      'Supervisor workbook review status: approved.',
+      status ? 'Source review label: ' + status.slice(0, 80) + '. Independent review required.' : null,
       weatherRaw ? `Workbook weather: ${weatherRaw}.` : null,
       air.state === 'value' ? `Workbook air temperature: ${air.value} °F.` : null,
       bdlNotes.length ? `Below detection limit: ${bdlNotes.join(', ')}.` : null,
@@ -353,7 +357,7 @@ export function buildImportPlan({ rows, sheetName = 'Sheet1', fileName, fileSha2
   const perSite = {};
   for (const r of records) perSite[r.siteId] = (perSite[r.siteId] ?? 0) + 1;
   return {
-    records: errors.length ? [] : records,
+    records: errors.length && !staging ? [] : records,
     errors,
     warnings,
     summary: {

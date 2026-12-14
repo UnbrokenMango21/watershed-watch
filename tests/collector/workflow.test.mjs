@@ -1,0 +1,108 @@
+import test, { after, before } from 'node:test';
+import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
+import { initializeApp, deleteApp } from 'firebase-admin/app';
+import { getFirestore, Timestamp } from 'firebase-admin/firestore';
+import { collectorWorkspace } from '../../profile/collector.mjs';
+import { localDate } from '../../profile/collector_science.mjs';
+import { runValidationForSubmission } from '../../validation/orchestrator.mjs';
+import { applyReviewDecision } from '../../web/lib/reviewSubmission.mjs';
+import { publishApprovedSubmission } from '../../publication/orchestrator.mjs';
+
+if (!/^(127\.0\.0\.1|localhost):\d+$/.test(process.env.FIRESTORE_EMULATOR_HOST ?? '')) throw Error('Local emulator required');
+const app = initializeApp({ projectId: process.env.GCLOUD_PROJECT || 'central-pa-watershed-dev' }, 'collector-' + randomUUID());
+const db = getFirestore(app);
+const auth = { getUser: async uid => ({ uid, emailVerified: true, email: uid+'@example.org', customClaims: { role: uid === 'manager' ? 'ADMIN' : 'COLLECTOR' } }) };
+const siteId = randomUUID(), now = new Date('2026-09-01T20:30Z');
+const call = (uid,data) => collectorWorkspace({ db,auth,uid,data,now });
+const site = { site_id: siteId, site_name_display:'Research Creek', site_name_public:'Study site', site_code:'W01', active:true,
+  publication_approved:true, latitude:40.8, longitude:-77.8, site_tolerance_m:35, updated_at:now };
+const changes = { collected:'2026-08-20T10:15', latitude:40.8, longitude:-77.8, gps_accuracy_m:10, data_collected_by:'Field team',
+  test_type:'Mixed In-situ + Lab', weather_condition:'Cloudy', water_clarity:'Clear', precipitation:'None', flow_condition:'Normal',
+  method_name:'Field meter', collection_stage:'LAB_PENDING', readings:{ PH:{value:7,unit:'ph-standard'} } };
+before(async () => {
+  await db.collection('siteCatalog').doc(siteId).set(site);
+  for (const uid of ['field','lab','outsider','manager']) await db.collection('users').doc(uid).set({ active:true, role:uid==='manager'?'ADMIN':'COLLECTOR', lab_access:uid==='lab' });
+});
+after(async () => { await deleteApp(app); });
+
+test('Eastern date precision and daylight saving checks', () => {
+  assert.equal(localDate('2026-07-10').toISOString(), '2026-07-10T16:00:00.000Z');
+  assert.throws(() => localDate('2026-02-30'));
+  assert.throws(() => localDate('2026-03-08T02:15'));
+  assert.throws(() => localDate('2026-11-01T01:15'));
+});
+
+test('collector → shared lab → validation → independent review → isolated publisher, including correction', async () => {
+  const { id } = await call('field',{action:'create',siteId,changes});
+  const ref = db.collection('submissions').doc(id);
+  const open = () => call('lab',{action:'open',id});
+  const submit = async () => call('lab',{action:'submit',id,version:(await open()).version});
+  await assert.rejects(call('outsider',{action:'open',id}),/unavailable/);
+  await assert.rejects(call('outsider',{action:'membership',target:'lab',grant:true}),/unavailable/);
+  await assert.rejects(call('field',{action:'create',siteId,changes}),/already exists/);
+  await assert.rejects(submit(),/pending/);
+  const original = await open();
+  const save = (version,changes) => call('lab',{action:'save',id,version,changes});
+  await assert.rejects(save(original.version,{status:'APPROVED'}),/Unsupported/);
+  await save(original.version,{collection_stage:'LAB_COMPLETED',readings:{
+    DISCHARGE_M3_S:{value:500,unit:'l-s',method:'Velocity area'},
+    SEDIMENT_MG_L:{value:0,unit:'mg-l',method:'Gravimetric',stage:'LAB',analyzed:'2026-08-21T11:00'},
+    NITRATE_MG_L:{value:6.2,unit:'mg-no3-l',method:'Ion chromatography',stage:'LAB',analyzed:'2026-08-21T11:30'},
+  }});
+  await assert.rejects(save(original.version,{}),/changed/);
+  await submit();
+  const validate = () => runValidationForSubmission({db,Timestamp,submissionId:id,now});
+  assert.equal((await validate()).final_status,'PENDING_REVIEW');
+  const first = (await ref.get()).get('current_revision_id');
+  const decide = (expectedRevisionId,reviewerUid,decision) => applyReviewDecision({db,Timestamp,submissionId:id,expectedRevisionId,
+    reviewerUid,reviewerRole:'QC_REVIEWER',decision,reason:'Check against notes',now});
+  await assert.rejects(decide(first,'lab','APPROVE'),/Another reviewer/);
+  await assert.rejects(decide(first,'field','APPROVE'),/Another reviewer/);
+  const published = [];
+  const publisher = revisionId => publishApprovedSubmission({ db,Timestamp,submissionId:id,approvedRevisionId:revisionId,arcgis:{
+    ensureSite:async()=>({}),ensureObservation:async row=>{published.push(row);return {created:true,objectId:1};},
+    ensureMeasurements:async (_,ms)=>{assert.equal(ms.find(m=>m.attributes.parameter_code==='SEDIMENT_MG_L').attributes.value,0);},
+    refreshLatestForSite:async()=>({objectId:1}),
+  }});
+  await assert.rejects(publisher(first));
+  assert.equal(published.length,0);
+  await decide(first,'reviewer','NEEDS_CORRECTION');
+  const correct = async value => {
+    await save((await open()).version,{revision_note:'Notebook correction',readings:{PH:{value,unit:'ph-standard'}}});
+    await submit();
+    assert.equal((await validate()).final_status,'PENDING_REVIEW');
+    return (await ref.get()).get('current_revision_id');
+  };
+  const second = await correct(7.2);
+  assert.notEqual(first,second);
+  await assert.rejects(decide(first,'reviewer','APPROVE'));
+  await decide(second,'reviewer','APPROVE');
+  assert.equal((await publisher(second)).status,'PUBLISHED');
+  assert.equal(published[0].attributes.discharge_m3_s,0.5);
+  const third = await correct(7.3);
+  await decide(third,'reviewer','APPROVE');
+  await publisher(third);
+  assert.equal(published[0].attributes.observation_id.slice(0,32),published[1].attributes.observation_id.slice(0,32));
+  assert.deepEqual((await open()).history.map(x=>x.data.readings.PH.value),[7.3,7.2,7]);
+  assert.equal((await ref.get()).get('collector_user_id'),'field');
+});
+
+test('draft staging blocks a replay, holds unmatched sites and ignores source approval labels',async()=>{
+  const csv = 'SiteID,SiteName,Date,Review Status,Temp_C,Sediment (mg/L)\n1,Research Creek,2026-02-01,approved,10,0\n2,Unmapped,2026-02-01,approved,15,2\n1,Research Creek,2026-02-03,approved,10,-1';
+  const payload = { action:'import',fileBase64:Buffer.from(csv).toString('base64'),fileName:'example.csv',mode:'inspect' };
+  await assert.rejects(call('field',payload),/unavailable/);
+  const result = await call('lab',payload);
+  const check = {...payload,sha:result.sha,siteMap:{'1|research creek':siteId},basis:{nitrate:'mg-n-l',phosphate:'mg-p-l'},mode:'preview'};
+  const preview = await call('lab',check);
+  assert.equal(preview.issues.length,2);
+  assert.equal(preview.records.length,1);
+  const stage = {...check,mode:'stage',selected:[2]};
+  const {ids} = await call('lab',stage);
+  const visit = await call('lab',{action:'open',id:ids[0]});
+  assert.equal(visit.status,'DRAFT');
+  assert.equal(visit.data.readings.SEDIMENT_MG_L.value,0);
+  assert.equal(visit.data.readings.SEDIMENT_MG_L.analyzed,'');
+  await assert.rejects(call('lab',stage),/matches an existing/);
+  assert.deepEqual((await call('lab',check)).records[0].matches,ids);
+});

@@ -12,7 +12,7 @@ service cloud.firestore {
     }
 
     function role() {
-      return signedIn() && request.auth.token.role != null
+      return signedIn() && request.auth.token.get('role', null) != null
         ? request.auth.token.role
         : "COLLECTOR";
     }
@@ -73,6 +73,20 @@ service cloud.firestore {
     function ownsSubmission(submissionId) {
       return signedIn()
         && get(submissionPath(submissionId)).data.collector_user_id == uid();
+    }
+
+    // Shared lab access is assigned separately from sign-up and reviewer membership.
+    function labMember() {
+      let profile = /databases/$(database)/documents/users/$(uid());
+      return signedIn() && request.auth.token.get('email_verified', false) == true
+        && exists(profile) && get(profile).data.active == true
+        && get(profile).data.get('lab_access', false) == true;
+    }
+
+    // After a desktop save an old, offline phone must never replace the lab's work.
+    function phoneCanWrite(submissionId) {
+      return ownsSubmission(submissionId)
+        && get(submissionPath(submissionId)).data.get('desktop_revision_id', null) == null;
     }
 
     function canReadSubmission(submissionId) {
@@ -594,10 +608,12 @@ service cloud.firestore {
       allow read: if signedIn()
         && (!exists(submissionPath(submissionId))
           || resource.data.collector_user_id == uid()
+          || labMember()
           || isAdmin()
           || isReviewer());
 
       allow update: if signedIn()
+        && resource.data.get('desktop_revision_id', null) == null
         && resource.data.collector_user_id == uid()
         && request.resource.data.collector_user_id == resource.data.collector_user_id
         && request.resource.data.submission_id == resource.data.submission_id
@@ -616,39 +632,39 @@ service cloud.firestore {
       allow delete: if false;
 
       match /revisions/{revisionId} {
-        allow read: if canReadSubmission(submissionId);
+        allow read: if canReadSubmission(submissionId) || labMember();
 
-        allow create: if ownsSubmission(submissionId)
+        allow create: if phoneCanWrite(submissionId)
           && get(submissionPath(submissionId)).data.status in ["DRAFT", "NEEDS_CORRECTION"]
           && validCollectorRevisionCreate(submissionId, revisionId);
 
-        allow update: if ownsSubmission(submissionId)
+        allow update: if phoneCanWrite(submissionId)
           && resource.data.collector_user_id == uid()
           && resource.data.revision_status == "DRAFT"
           && validCollectorRevisionUpdate();
 
-        allow delete: if ownsSubmission(submissionId)
+        allow delete: if phoneCanWrite(submissionId)
           && resource.data.revision_status == "DRAFT";
 
         match /measurements/{measurementId} {
-          allow read: if canReadSubmission(submissionId);
+          allow read: if canReadSubmission(submissionId) || labMember();
 
-          allow create, update: if ownsSubmission(submissionId)
+          allow create, update: if phoneCanWrite(submissionId)
             && revisionIsDraft(submissionId, revisionId)
             && validMeasurement(submissionId, revisionId, measurementId);
 
-          allow delete: if ownsSubmission(submissionId)
+          allow delete: if phoneCanWrite(submissionId)
             && revisionIsDraft(submissionId, revisionId);
         }
 
         match /attachments/{attachmentId} {
           allow read: if canReadSubmission(submissionId);
 
-          allow create, update: if ownsSubmission(submissionId)
+          allow create, update: if phoneCanWrite(submissionId)
             && revisionIsDraft(submissionId, revisionId)
             && validAttachment(submissionId, revisionId, attachmentId);
 
-          allow delete: if ownsSubmission(submissionId)
+          allow delete: if phoneCanWrite(submissionId)
             && revisionIsDraft(submissionId, revisionId);
         }
 
