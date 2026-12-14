@@ -73,16 +73,22 @@
   .site-detail{padding:12px 16px}.info-popover{width:min(260px,calc(100vw - 42px))}
 }
 
-/* Short desktop screens: the parameter select (all twelve parameters) replaces the five-tab shortcut row
-   so the time series keeps a readable height. */
-@media (max-height:860px) and (min-width:961px){
-  .parameter-tabs{display:none}
-  .trend-panel{grid-template-rows:auto auto minmax(0,1fr)}
+/* Reserve room for the axes and caption even when the controls wrap.
+   On smaller displays the full parameter menu replaces the five shortcuts. */
+@media (min-width: 961px) {
+  .center-column[data-center-view="map"] { grid-template-rows: minmax(0, 1.8fr) minmax(min-content, 1fr); }
+  .trend-panel:not(.trend-panel-context-empty) { min-height: min-content; grid-template-rows: auto auto auto minmax(150px, 1fr); }
+  /* The SVG's intrinsic height changes when the plot resizes. Keep it out of the grid's min-content sizing. */
+  .trend-panel .trend-chart, .trend-panel .chart-wrap { contain: size; }
+  .chart-wrap { min-height: 0; }
+}
+@media (max-height: 940px) and (min-width: 961px), (min-width: 961px) and (max-width: 1300px) {
+  .parameter-tabs { display: none; }
+  .trend-panel:not(.trend-panel-context-empty) { grid-template-rows: auto auto minmax(150px, 1fr); }
 }
 
 @media (max-height:720px) and (min-width:961px){
   .app-bar{min-height:52px;padding-block:6px}.demo-banner{min-height:26px;padding-block:4px}
-  .center-column{grid-template-rows:minmax(0,1.8fr) minmax(230px,1fr)}
   .site-row{min-height:56px;padding-block:7px}.metric-row{min-height:44px;padding-block:4px}
   .detail-heading h2{font-size:17px}.sample-summary{margin-block:8px}.trend-panel{padding-block:8px}.parameter-tab{min-height:32px}
 }

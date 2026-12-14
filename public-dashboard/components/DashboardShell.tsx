@@ -197,7 +197,10 @@ export function DashboardShell({ embedded = false }: { embedded?: boolean } = {}
           {!embedded && (
             <span className="dashboard-brand">
               {/* eslint-disable-next-line @next/next/no-img-element -- static SVG lockup */}
-              <img src="/brand/watershed-watch-horizontal.svg" alt="Watershed Watch" width={147} height={30} />
+              <picture>
+                <source media="(prefers-color-scheme: dark)" srcSet="/brand/watershed-watch-horizontal-dark.svg" />
+                <img src="/brand/watershed-watch-horizontal.svg" alt="Watershed Watch" width={147} height={30} />
+              </picture>
             </span>
           )}
           <h1 className="dashboard-title">Water Quality Dashboard</h1>

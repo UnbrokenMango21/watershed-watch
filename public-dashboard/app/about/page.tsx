@@ -28,7 +28,7 @@ export default function AboutPage() {
       <div className="ww-wrap ww-prose-grid">
         <section aria-labelledby="who">
           <h2 id="who">Who It’s For</h2>
-          <p>Collectors use the phone app. Reviewers use a private console. The dashboard is open to anyone curious about local streams.</p>
+          <p>Collectors record visits in the field and finish them in the <a href="/collect">web collector</a>. An independent reviewer checks each submission. Anyone can explore published readings on the dashboard.</p>
         </section>
 
         <section aria-labelledby="not">

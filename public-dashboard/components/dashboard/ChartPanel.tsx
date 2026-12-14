@@ -29,7 +29,6 @@ export function ChartPanel({ site, sourceConnected, recordsLoading, activeParame
       <section className="trend-panel trend-panel-context-empty" aria-labelledby="trend-heading">
         <div className="trend-toolbar compact-context-toolbar">
           <div className="trend-title-block">
-            <span className="eyebrow">Readings over time</span>
             <div className="trend-title-line"><h2 id="trend-heading">Time Series</h2></div>
           </div>
         </div>
@@ -46,7 +45,6 @@ export function ChartPanel({ site, sourceConnected, recordsLoading, activeParame
     <section className="trend-panel" aria-labelledby="trend-heading">
       <div className="trend-toolbar">
         <div className="trend-title-block">
-          <span className="eyebrow">Readings over time</span>
           <div className="trend-title-line">
             <ChartStepper options={parameterDefinitions} current={definition} labelFor={(parameter) => parameter.label} onChange={(parameter) => onParameter(parameter.key)}>
               <h2 id="trend-heading">{definition.label}</h2>

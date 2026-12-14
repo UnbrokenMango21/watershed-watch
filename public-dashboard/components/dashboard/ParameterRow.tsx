@@ -26,7 +26,7 @@ export function ParameterRow({
       <div className="metric-value">
         {current ? <>{current.value.toFixed(decimals)}{"\u00A0"}<span>{current.unit === "pH" ? "" : current.unit}</span></> : <span className="metric-missing-value">Not recorded</span>}
       </div>
-      <div className="metric-delta" aria-label={deltaLabel}>{deltaText}</div>
+      <div className="metric-delta">{deltaText && <><span aria-hidden="true">{deltaText}</span><span className="sr-only">{deltaLabel}</span></>}</div>
     </div>
   );
 }

@@ -29,8 +29,15 @@ export default function SupportPage() {
           <h2 id="field">At the Stream</h2>
           <p><strong>Location won’t settle.</strong> Step away from tall banks, bridges and tree cover, and give it a few more seconds. The app keeps the best fix it gets and turns green once it’s accurate enough. If you turned on Approximate Location for the app in Settings, switch on Precise Location.</p>
           <p><strong>No signal.</strong> Keep going. Your visit is saved on the phone and sends when you’re back online.</p>
-          <p><strong>Lab results come later.</strong> Mark the visit as waiting for laboratory results. It stays a draft on your phone until you add them, then you submit it.</p>
+          <p><strong>Lab results come later.</strong> Turn on “Laboratory results pending” and choose “Save field collection for later.” Reconnect before opening the visit on your computer.</p>
           <p><strong>Something needs fixing after you submit.</strong> Message the reviewer from the visit. They send it back to you for a correction, and the original stays on record next to the new version.</p>
+        </section>
+
+        <section aria-labelledby="lab">
+          <h2 id="lab">Continue on a Computer</h2>
+          <p>Open <a href="/collect" className="ww-text-link">Collector</a> with the account you used on your phone. Find the visit by site or date. If it is missing, reconnect the phone and check that you saved the field collection for later. An automatic local save alone stays on the device.</p>
+          <p>Save a draft on the web to continue editing it there. Older copies on the phone can no longer overwrite it. Use “Lab and flow” to add results, keeping each original unit and analysis time. Leave missing readings empty.</p>
+          <p>To work on another collector’s visit or import a workbook, ask a project administrator for shared lab access. A shared link still requires permission. A separate reviewer checks completed visits in <a href="/review" className="ww-text-link">Quality review</a>.</p>
         </section>
 
         <section aria-labelledby="readings">
@@ -45,7 +52,7 @@ export default function SupportPage() {
 
         <section aria-labelledby="contact">
           <h2 id="contact">Contact</h2>
-          <p>If you’re on the field team, message the project team the way you usually reach the lab. For anything else, including problems with the website or dashboard, <a href={ISSUES} className="ww-text-link" rel="noopener noreferrer">open an issue on the project’s GitHub page</a>.</p>
+          <p>If you’re on the field team, message the project team the way you usually reach the lab. For anything else, including problems with the website or dashboard, <a href={ISSUES} className="ww-text-link" rel="noopener noreferrer">open an issue on the project’s GitHub page</a>. Keep names, locations, sign-in details and unpublished readings out of public issues.</p>
         </section>
       </div>
     </SitePage>

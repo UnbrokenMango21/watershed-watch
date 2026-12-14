@@ -1,7 +1,8 @@
 /* PA Watershed Watch public dashboard. Colours, radii and type come from the brand tokens in
-   brand-tokens.css (generated from config/brand_tokens.json). The dashboard stays light so the
-   ArcGIS basemap and the page read as one surface. */
+   brand-tokens.css (generated from config/brand_tokens.json). The interface follows the system appearance.
+   ArcGIS cartography and photos retain their original colors. */
 :root {
+  color-scheme: light dark;
   --font-ui: var(--pww-font-sans);
   --font-mono: var(--pww-font-mono);
   --ink: var(--pww-ink);

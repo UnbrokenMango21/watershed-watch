@@ -277,11 +277,12 @@ test('chart statistics use only published values: median, range, count, pairing 
   assert.equal(stepOption(['a', 'b', 'c'], 'c', 1), 'a');
 });
 
-test('ORP is retired from charts and sediment is shown as not collected, never substituted', async () => {
+test('ORP remains retired and the sediment option refers only to its own measurement', async () => {
   const utils = readFileSync(new URL('../components/dashboard/dashboard-utils.tsx', import.meta.url), 'utf8');
   assert.match(utils, /key: "oxidationReductionPotential"[^\n]*retired: true/);
   const options = readFileSync(new URL('../components/dashboard/chart-options.ts', import.meta.url), 'utf8');
-  assert.match(options, /sediment: \{ id: "sediment", label: "Sediment", name: "sediment", parameter: null/);
+  assert.ok(options.includes('sediment: option("sediment", "Sediment", "sediment", 3)'));
+  assert.ok(!options.includes('option("totalSuspendedSolids"'));
   assert.ok(!/oxidationReductionPotential/.test(options));
   const catalog = JSON.parse(readFileSync(new URL('../../config/production_measurement_catalog.json', import.meta.url)));
   assert.equal(catalog.measurements.find((m) => m.uiKey === 'totalSuspendedSolids').support, 'FEATURE_GATED');

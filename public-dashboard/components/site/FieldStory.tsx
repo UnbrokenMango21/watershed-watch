@@ -7,7 +7,7 @@ import { Photo } from "./Photo";
 const steps = [
   {
     title: "Collect Observations",
-    body: "At a monitoring site, a collector records the conditions, the method and whatever they measured in the phone app. It saves on the phone first, so a weak signal never loses a visit.",
+    body: "A collector records conditions and readings at the stream. The phone saves the visit offline. Once it syncs, the lab can add results on a computer.",
     visual: <Photo id="sample-bottle" sizes="(min-width: 960px) 48vw, 100vw" decorative />,
     note: "Filling a sample bottle in the current.",
   },
@@ -19,7 +19,7 @@ const steps = [
   },
   {
     title: "Publish Approved Information",
-    body: "Only the latest approved version of a record is published, and only its public fields. Names, notes and private site details stay inside the project.",
+    body: "The dashboard shows the latest published revision of each visit. Names, notes and private site details stay inside the project.",
     visual: <Image src="/media/interface/qc-real-record.webp" alt="" width={706} height={374} sizes="(min-width: 960px) 40vw, 90vw" className="ww-story-shot" />,
     note: "What reviewers see, and the public name the dashboard uses. The private name is blurred.",
   },

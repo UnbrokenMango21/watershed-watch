@@ -4,7 +4,7 @@
   --ww-max: 1200px;
   --ww-gutter: clamp(20px, 4vw, 64px);
   --ww-header: 68px;
-  --ww-hemlock-deep: #0A4A3C;
+  --ww-hemlock-deep: color-mix(in srgb, var(--pww-primary) 84%, var(--pww-ink) 16%);
   min-height: 100dvh;
   display: flex;
   flex-direction: column;
@@ -169,14 +169,14 @@ html[data-menu-open] { overflow: hidden; }
 .ww-header[data-overlay] { background: transparent; border-bottom-color: transparent; }
 .ww-header[data-overlay] .ww-nav a:not(.ww-button) { color: var(--ww-on-dark); }
 .ww-header[data-overlay] .ww-nav a[aria-current="page"] { text-decoration-color: var(--ww-on-dark); }
-.ww-header[data-overlay] .ww-button { background: var(--ww-on-dark); color: var(--pww-primary) !important; }
+.ww-header[data-overlay] .ww-button { background: var(--ww-on-dark); color: var(--pww-color-hemlock) !important; }
 .ww-header[data-overlay] .ww-menu-toggle { background: var(--ww-night); color: var(--ww-on-dark); border-color: rgb(244 239 230 / 60%); }
 .ww-header[data-overlay] a:focus-visible, .ww-header[data-overlay] button:focus-visible { outline-color: var(--ww-on-dark); }
 
 /* Buttons */
 .ww-button { transition: background-color 160ms var(--ww-ease), color 160ms var(--ww-ease), transform 160ms var(--ww-ease); }
 .ww-button:active { transform: translateY(1px); }
-.ww-button-light { background: var(--ww-on-dark); color: var(--pww-primary) !important; }
+.ww-button-light { background: var(--ww-on-dark); color: var(--pww-color-hemlock) !important; }
 .ww-button-light:hover { background: #FFFFFF; }
 .ww-button-ghost { background: transparent; color: var(--ww-on-dark) !important; box-shadow: inset 0 0 0 1.5px rgb(244 239 230 / 70%); }
 .ww-button-ghost:hover { background: rgb(244 239 230 / 12%); }
