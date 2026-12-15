@@ -372,9 +372,10 @@ html[data-menu-open] { overflow: hidden; }
 .ww-app-frame .app-bar { min-height: 52px; padding-block: 8px; }
 .ww-app-frame .dashboard-title { margin: 0; padding-left: 0; border-left: 0; color: var(--pww-ink); font-size: 15px; font-weight: 600; }
 @media (max-width: 760px) {
-  .ww-app-frame .app-bar { min-height: 0; padding: 0; border: 0; }
+  .ww-app-frame .app-bar { min-height: 48px; padding: 0 16px; border: 0; }
+  .ww-app-standalone .dashboard-brand { display: flex; align-items: center; min-height: 44px; }
   .ww-app-frame .app-bar .dashboard-title { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
-  .ww-app-frame .app-bar .dashboard-availability-note { display: block; padding: 8px 16px; font-size: 13px; text-align: left; }
+  .ww-app-frame .app-bar .dashboard-availability-note { display: block; padding: 4px 0 8px; font-size: 13px; text-align: left; }
 }
 .ww-about-photo { aspect-ratio: 21 / 9; border-radius: var(--pww-radius-md); }
 @media (max-width: 760px) { .ww-about-photo { aspect-ratio: 4 / 3; } }

@@ -69,7 +69,7 @@ export function ChartPanel({ site, sourceConnected, recordsLoading, activeParame
             {parameterDefinitions.map((parameter) => <option key={parameter.key} value={parameter.key}>{parameter.label}</option>)}
           </select>
         </label>
-        {loading || error ? null : <RecordSummary points={allPoints} decimals={definition.decimals} label={definition.label} />}
+        {loading || error ? null : <RecordSummary points={allPoints} decimals={definition.decimals} />}
       </div>
 
       <div className="parameter-tabs" role="group" aria-label="Water quality parameter">
@@ -80,16 +80,16 @@ export function ChartPanel({ site, sourceConnected, recordsLoading, activeParame
         ))}
       </div>
 
-      {loading ? <div className="chart-context-empty" role="status">Loading approved observations…</div> : error ? <div className="chart-context-empty" role="alert"><span>Readings over time could not be loaded.</span><button type="button" onClick={onRetry}>Try again</button></div> : <TrendChart points={points} label={definition.label} decimals={definition.decimals} />}
+      {loading ? <div className="chart-context-empty" role="status">Loading approved observations…</div> : error ? <div className="chart-context-empty" role="alert"><span>Readings over time could not be loaded.</span><button type="button" onClick={onRetry}>Try again</button></div> : <TrendChart points={points} label={definition.label} decimals={definition.decimals} hasHistory={allPoints.length > 0} />}
     </section>
   );
 }
 
 /** Range, median and sample count over the site's whole published record, not just the visible range. */
-function RecordSummary({ points, decimals, label }: { points: DashboardObservationSeriesPoint[]; decimals: number; label: string }) {
+function RecordSummary({ points, decimals }: { points: DashboardObservationSeriesPoint[]; decimals: number }) {
   const summary = summarize(points.map((point) => point.value));
   const unit = points[0]?.unit ?? "";
-  if (!summary) return <p className="record-summary" aria-live="polite">No published {label === "pH" ? "pH" : label.toLowerCase()} measurements at this site.</p>;
+  if (!summary) return null;
   return (
     <p className="record-summary" aria-live="polite">
       <span className="record-summary-scope">Whole record</span>

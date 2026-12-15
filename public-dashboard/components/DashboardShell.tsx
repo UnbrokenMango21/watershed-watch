@@ -195,13 +195,13 @@ export function DashboardShell({ embedded = false }: { embedded?: boolean } = {}
       <header className="app-bar">
         <div className="brand-block">
           {!embedded && (
-            <span className="dashboard-brand">
+            <a className="dashboard-brand" href="/" aria-label="Watershed Watch home">
               {/* eslint-disable-next-line @next/next/no-img-element -- static SVG lockup */}
               <picture>
                 <source media="(prefers-color-scheme: dark)" srcSet="/brand/watershed-watch-horizontal-dark.svg" />
                 <img src="/brand/watershed-watch-horizontal.svg" alt="Watershed Watch" width={147} height={30} />
               </picture>
-            </span>
+            </a>
           )}
           <h1 className="dashboard-title">Water Quality Dashboard</h1>
           <FullScreenToggle />
@@ -269,8 +269,8 @@ export function DashboardShell({ embedded = false }: { embedded?: boolean } = {}
 
         <section className="center-column" data-center-view={centerView}>
           <MapSurface
-            // The map shows the same sites as the filtered list, so a filter never hides a mapped site.
-            sites={filteredSites}
+            sites={sites}
+            visibleSites={filteredSites}
             conditions={conditions}
             selectedSite={selectedSite}
             hoveredSite={hoveredSite}

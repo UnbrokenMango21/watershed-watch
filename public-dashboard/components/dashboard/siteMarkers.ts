@@ -23,3 +23,10 @@ export function siteMarkerAttributes(sites: DashboardSite[], statusFor: (siteId:
     status: statusFor(site.id),
   }));
 }
+
+/** Only locally assigned integer object IDs enter the client layer filter. */
+export function markerFilter(markers: SiteMarkerAttributes[], visible: ReadonlySet<string>): string {
+  const ids = markers.filter(marker => visible.has(marker.siteId)).map(marker => marker.ObjectID);
+  if (ids.length === 0) return "1=0";
+  return ids.length === markers.length ? "" : `ObjectID IN (${ids.join(",")})`;
+}

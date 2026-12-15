@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import type { DashboardSite, LatestSiteCondition } from "@/lib/data/DashboardDataSource";
 import { completenessFor, completenessLabel } from "./dashboard-utils";
 import { loadMapModules } from "./mapModules";
-import { siteMarkerAttributes } from "./siteMarkers";
+import { markerFilter, siteMarkerAttributes } from "./siteMarkers";
 import { LOCAL_OUTLINE_LAYER_URL, REGIONAL_OUTLINE_LAYER_URL, lookupWatershed, type WatershedLookup } from "@/lib/geography/watershedContext";
 
 // Public, keyless Esri context layers. Order of emphasis, bottom to top: a quiet background, streams,
@@ -65,6 +65,7 @@ type ArcgisMapElement = HTMLElement & {
 
 export function useDashboardMap({
   sites,
+  visibleSites,
   conditions,
   selectedSite,
   hoveredSite,
@@ -73,6 +74,7 @@ export function useDashboardMap({
   onHoverSite,
 }: {
   sites: DashboardSite[];
+  visibleSites: DashboardSite[];
   conditions: Record<string, LatestSiteCondition | null>;
   selectedSite: DashboardSite | null;
   hoveredSite: DashboardSite | null;
@@ -88,6 +90,8 @@ export function useDashboardMap({
   const waitForStableRef = useRef<(() => Promise<void>) | null>(null);
   const layersRef = useRef<{ showBackground: (key: MapBackground) => void; streams: Layer; places: Layer; watersheds: Layer[]; sites: Layer | null } | null>(null);
   const layerStateRef = useRef(layerState);
+  const visibleIds = useRef(new Set<string>());
+  const filterLayer = useRef<(() => void) | null>(null);
   const selectedSiteRef = useRef<DashboardSite | null>(selectedSite);
   const [hoverPoint, setHoverPoint] = useState<HoverPoint>(null);
   const [watershedContext, setWatershedContext] = useState<WatershedLookup[] | null>(null);
@@ -96,6 +100,15 @@ export function useDashboardMap({
   const [mapPhase, setMapPhase] = useState<MapPhase>("loading");
 
   useEffect(() => { selectedSiteRef.current = selectedSite; }, [selectedSite]);
+
+  // Search and watershed changes update the existing client layer. Recreating the
+  // ArcGIS view here would discard pan, zoom and background on every keystroke.
+  useEffect(() => {
+    visibleIds.current = new Set(visibleSites.map(site => site.id));
+    filterLayer.current?.();
+    setHoverPoint(null);
+    onHoverSite(null);
+  }, [visibleSites, onHoverSite]);
 
   useEffect(() => {
     let cancelled = false;
@@ -164,7 +177,6 @@ export function useDashboardMap({
       map.append(
         component("arcgis-zoom", "top-left"),
         component("arcgis-home", "top-left", { label: "Reset map extent" }),
-        component("arcgis-locate", "top-left", { label: "Locate me" }),
         component("arcgis-fullscreen", "top-left", { label: "Fullscreen map" }),
         component("arcgis-search", "top-right"),
         component("arcgis-scale-bar", "bottom-left", { unit: "dual" }),
@@ -351,6 +363,16 @@ export function useDashboardMap({
             layer.add(new Graphic({ geometry: point, symbol: new SimpleMarkerSymbol({ style: "circle", color: [0, 0, 0, 0], size: 18, outline: { color: rgba(WATER, 0.85), width: 2 } }) }));
           }
         };
+        filterLayer.current = () => {
+          const expression = markerFilter(markers, visibleIds.current);
+          if (siteLayer.definitionExpression !== expression) siteLayer.definitionExpression = expression;
+          const selected = selectedSiteRef.current;
+          const shown = Boolean(selected && visibleIds.current.has(selected.id));
+          selectionLayer.visible = shown && layerStateRef.current.sites;
+          hoverLayer.visible = layerStateRef.current.sites;
+          watershedSelectionLayer.visible = shown && layerStateRef.current.watersheds;
+        };
+        filterLayer.current();
         selectionUpdaterRef.current = (site) => updateRing(selectionLayer, site, true);
         hoverUpdaterRef.current = (site) => updateRing(hoverLayer, site, false);
         selectionUpdaterRef.current(selectedSiteRef.current);
@@ -368,7 +390,8 @@ export function useDashboardMap({
               });
               const graphic = hit?.graphic as { attributes?: Record<string, unknown> } | undefined;
               const siteId = graphic?.attributes?.siteId;
-              const id = typeof siteId === "string" ? siteId : null;
+              if (cancelled) return;
+              const id = typeof siteId === "string" && visibleIds.current.has(siteId) && layerStateRef.current.sites ? siteId : null;
               onHoverSite(id);
               setHoverPoint(id ? { siteId: id, x: detail.x, y: detail.y } : null);
               map.style.cursor = id ? "pointer" : "";
@@ -377,7 +400,9 @@ export function useDashboardMap({
         });
         map.addEventListener("arcgisViewPointerLeave", () => { onHoverSite(null); setHoverPoint(null); });
         void siteLayer.load().then(async () => {
-          await map.goTo(siteLayer.fullExtent?.clone().expand(1.25), { duration: 0 });
+          // Leave room for the address search, scale and watershed panel at laptop sizes.
+          if (cancelled) return;
+          await map.goTo(siteLayer.fullExtent?.clone().expand(1.5), { duration: 0 });
           await waitForStableView();
         }).catch(() => undefined);
       };
@@ -397,7 +422,9 @@ export function useDashboardMap({
           });
           const graphic = hit?.graphic as { attributes?: Record<string, unknown> } | undefined;
           const siteId = graphic?.attributes?.siteId;
-          if (typeof siteId === "string") onSelectSite(siteId);
+          if (!cancelled && typeof siteId === "string" && visibleIds.current.has(siteId) && layerStateRef.current.sites) {
+            onSelectSite(siteId);
+          }
         } catch {
           // Basemap/watershed clicks with no monitoring feature are intentionally a no-op.
         }
@@ -417,6 +444,7 @@ export function useDashboardMap({
       cancelled = true;
       selectionUpdaterRef.current = null;
       hoverUpdaterRef.current = null;
+      filterLayer.current = null;
       watershedSelectionUpdaterRef.current = null;
       waitForStableRef.current = null;
       mapElementRef.current = null;
@@ -449,10 +477,15 @@ export function useDashboardMap({
     layers.places.visible = layerState.places && layerState.background !== "topographic";
     layers.watersheds.forEach((layer) => { layer.visible = layerState.watersheds; });
     if (layers.sites) layers.sites.visible = layerState.sites;
-    if (!layerState.sites) setHoverPoint(null);
-  }, [layerState]);
+    filterLayer.current?.();
+    if (!layerState.sites) {
+      setHoverPoint(null);
+      onHoverSite(null);
+    }
+  }, [layerState, onHoverSite]);
 
   useEffect(() => {
+    filterLayer.current?.();
     selectionUpdaterRef.current?.(selectedSite);
     watershedSelectionUpdaterRef.current?.(selectedSite);
     // The view is about to re-centre, so a hover card at the old pointer position would be stale.
