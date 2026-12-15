@@ -69,6 +69,9 @@ case "$command" in
     xcrun simctl boot "$udid" 2>/dev/null || true
     xcrun simctl bootstatus "$udid" -b >/dev/null
     xcrun simctl uninstall "$udid" org.centralpawatershed.mobile 2>/dev/null || true
+    # Authorize only this disposable simulator so the iOS permission alert cannot
+    # move a sorted site row underneath an in-flight tap on a fresh installation.
+    xcrun simctl privacy "$udid" grant location org.centralpawatershed.mobile
     # Suppress the simulator's one-time keyboard tutorials, which otherwise swallow typed text.
     xcrun simctl spawn "$udid" defaults write com.apple.keyboard.preferences DidShowContinuousPathIntroduction -bool true
     xcrun simctl spawn "$udid" defaults write com.apple.keyboard.preferences DidShowGestureKeyboardIntroduction -bool true

@@ -301,11 +301,16 @@ final class WorkflowUITests: XCTestCase {
         let (_, account) = try await postJSON(URL(string: "\(authBase)/projects/\(projectID)/accounts:lookup")!, body: ["email": [email]], bearer: "owner")
         let uid = try XCTUnwrap((account["users"] as? [[String: Any]])?.first?["localId"] as? String)
         app.buttons["Start New Observation"].tap()
+        let name = station == siteID ? "Houserville" : "Juniper Creek"
+        type(name, into: app.textFields["site.search"])
         let site = app.buttons["site.\(station)"]
         XCTAssertTrue(site.waitForExistence(timeout: 20))
         site.tap()
+        let keyboardGone = XCTNSPredicateExpectation(predicate: NSPredicate(format: "count == 0"), object: app.keyboards)
+        _ = await XCTWaiter().fulfillment(of: [keyboardGone], timeout: 5)
         app.buttons["site.continue"].tap()
         XCTAssertTrue(app.buttons["flow.next"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.staticTexts.containing(NSPredicate(format: "label CONTAINS %@", name)).firstMatch.waitForExistence(timeout: 5))
         waitForSiteDistance()
         app.buttons["flow.next"].tap()
         app.buttons["method.type.fieldInstrument"].tap()
