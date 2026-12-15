@@ -1,6 +1,6 @@
 # Design system
 
-The collector app, the QC console and the public dashboard share one visual system, derived from the
+The field apps, desktop collector, QC console and the public dashboard share one visual system, derived from the
 PA Watershed Watch Brand Package (standalone HTML, specs checked 26 Sep 2026). The package's logo,
 icon and store assets are archived in `submission/brand/assets`.
 
@@ -12,7 +12,7 @@ tones, the presentation tone for each canonical workflow state, radii, spacing a
 
 | Target | Used by |
 | --- | --- |
-| `web/app/brand-tokens.css`, `web/lib/brandTokens.ts` | QC console |
+| `web/app/brand-tokens.css`, `web/lib/brandTokens.ts` | Collector and QC console |
 | `public-dashboard/styles/brand-tokens.css`, `public-dashboard/lib/brandTokens.ts` | Public dashboard |
 | Marked block in `Phone App/iPhone App/PAWatershedWatch/PAWatershedWatch/DesignSystem.swift` | iOS app |
 | `Phone App/Android App/app/src/main/java/org/watershed/pawatershedwatch/BrandTokens.kt` | Android Compose semantic light/dark colors and workflow presentation tones; checked against the canonical JSON |
@@ -38,8 +38,12 @@ workflow meaning.
   main interface. Icons appear where they carry meaning or replace a label; icon-only web controls
   have an accessible name and a hover tooltip.
 - Values keep their unit in the same run, separated by a non-breaking space.
-- The QC console follows the viewer's light/dark preference. The public dashboard stays light so the
-  basemap and page read as one surface; demo mode is a Goldenrod band that is never subtle.
+- Respect light and dark preferences in the desktop collector, review console and dashboard. Check the map controls against both surrounding palettes. Keep demo and emulator banners explicit.
+- Preserve a visible distinction between saved locally, synced, ready for web editing, submitted and published. Explain the next action on the record. Keep keyboard focus visible and restore it to the originating visit. Allow reduced motion to bypass decorative reveals.
+
+## Figures and screenshots
+
+Use `node scripts/diagrams.mjs --write` to rebuild the three 16:9 system illustrations from the shared marks and palette. Inspect text at presentation width. Capture private user interfaces with disposable emulator examples and identify them as test records. The public map can show the approved feed with its attribution. See [current captures](figures/README.md).
 
 ## Verification
 

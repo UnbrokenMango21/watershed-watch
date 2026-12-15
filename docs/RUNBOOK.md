@@ -1,131 +1,99 @@
-# Watershed Watch runbook
+# Operating Watershed Watch
 
-For whoever keeps Watershed Watch running. Most months need about two hours. Anything marked
-**Owner approval** changes accounts, permissions or data, so the project owner (or the lab admin
-who inherits the accounts) says yes first.
+Use the [release status](ROADMAP.md) to identify the deployed revisions and the [verification record](DELIVERY.md) for evidence. Keep account details, credential material, DNS ownership values, private project identifiers and raw logs in the restricted operator workspace.
 
-Where things live:
+## Everyday checks
 
-| What | Where |
-| --- | --- |
-| Website and public dashboard | https://watershedwatch.app (App Hosting backend `public-dashboard-dev`) |
-| Review console | https://review.watershedwatch.app (App Hosting backend `qc-console-dev`) |
-| Data and accounts | Firebase project `central-pa-watershed-dev` (Firestore, Authentication, Functions) |
-| Published readings | ArcGIS Online public views `Central_PA_Watershed_Public_{Sites,Observations,Measurements,Latest}` |
-| iPhone app | App Store Connect app 6800149959, bundle `org.centralpawatershed.mobile`, TestFlight |
-| Android app | Google Play package `org.watershed.pawatershedwatch`, internal testing |
-| Code | GitHub `UnbrokenMango21/watershed-watch` (renamed from `watershed-water-quality-dashboard` in December 2026; old links redirect). `main` is what should be live. |
+- Run `node scripts/ops/public_monitor.mjs` and inspect [Public safety and uptime](https://github.com/UnbrokenMango21/watershed-watch/actions/workflows/public-monitor.yml). Check the public site, map, counts, allowed fields and query-only capabilities. Investigate unexpected fields or edits immediately with the data owner.
+- Sign in to [Collector](https://review.watershedwatch.app/collect) and [Review](https://review.watershedwatch.app/) using the appropriate role. Inspect existing visits without editing them for a test. Look at overdue work, failed publication, account requests and inactive sites separately.
+- Check build availability, expiry and tester feedback in the two stores. Review dependencies, quotas, billing, backup readiness and authorized membership with the owner.
 
-## Every month (about two hours)
+## A real visit
 
-1. **Public safety check.** Open Actions → "Public safety and uptime". Every run should be green. A red run means a public view showed an unexpected field, gained an editing capability, or a site stopped answering. Run `node scripts/ops/public_monitor.mjs` locally to see the same report.
-2. **Review queue.** Open the review console. Nothing should wait more than two weeks. The Calendar page shows sites nobody has visited recently.
-3. **App builds.** In TestFlight and Play Console, check that the newest build is the one testers have, and read any tester feedback.
-4. **Accounts.** On the Access page of the review console (`/admin/access`), handle access requests and remove access for people who have left the team. Their submitted data stays.
-5. **Dependencies.** Read open security alerts on GitHub. Update only what an alert names, in its own pull request, and let CI run.
-6. **Costs.** Look at the Firebase and Google Cloud billing pages. A normal month is close to zero; anything unexpected is worth a look the same day.
+1. Use the correct active station. A local draft stays on the phone. For delayed laboratory results, save the field collection and wait for **Ready on the web**. Open the visit or use the shared link from the signed-in computer. A link cannot grant access.
+2. Verify site, date, field readings and units before adding chemistry, sediment or flow. Enter analysis stage, method and time from the supporting record. For discharge, supply each measured cross-sectional area and mean velocity. Check the units and total before using the result.
+3. Save a private draft to continue later. After a web save, use the web for edits. If another device changed the visit, preserve the unsaved material privately, reload and compare. Never use a second observation to work around a conflict.
+4. Review the summary before submitting. A different reviewer checks validation flags and provenance and approves, returns or rejects the revision. Returned work gets a new revision. A correction to a published visit must pass the same review and publication checks.
+5. Verify `PUBLISHED` and read the matching public view. A successful approval alone does not establish a public result.
 
-## Deploying the website, dashboard and review console
+### Accounts and stations
 
-Merging to `main` does **not** deploy yet. Until automatic deploys are switched on (below), deploy from a Mac that is signed in to Firebase:
+Have each person sign in, verify their account and complete a profile. Collectors can resume their own visits. Only an administrator should confirm lab identity and use [Shared lab access](https://review.watershedwatch.app/admin/access) → **Grant lab access**. This is lab-wide read, edit and submission authority. Check membership again when someone leaves. Removing a lab grant preserves ownership and separate review permissions.
 
-```sh
-zsh ~/Desktop/Watershed\ Watch/.ww-ops/ww-deploy-web.command
-```
+Review requests have a separate decision and reason. Require an active matching role and version. Refresh the session after an authorized change. Run `node scripts/verify_reviewer_access.mjs` with approved read access before rules changes. A passing preflight proves role consistency for enabled reviewers, not independence on a particular submission.
 
-It deploys both App Hosting backends and the `importWorkbook`, `decideSiteCoordinates` and `lookupSiteGeography` functions. Point its `B=` line at `main`. It prints `DEPLOY-DONE` at the end, and a rollout takes five to ten minutes after that. Then run the public safety check.
+For a new station, check field location, distance to existing stations, county, watershed and public label. Use the review console's site proposal workflow and obtain scientific confirmation before activation. A workbook column or a nearby point cannot establish a new station.
 
-### Switching on automatic deploys (Owner approval)
+### Reconcile a workbook
 
-`.github/workflows/deploy-web.yml` deploys after every merge to `main`, once two repository variables exist. It uses Workload Identity Federation, so no key file is ever stored. Run these once, as a project owner:
+Keep the source untouched. Inventory sheets, unit rows, metadata, dates, time precision, notes, qualifiers, reporting basis and station aliases. Use the Collector import preview, match stations explicitly and compare site and collection date against existing visits. Resolve ambiguous or repeated visits with the field team. Hold negatives, unconfirmed sites and unresolved chemistry for review. Preserve numeric zero and below-detection annotations separately.
+
+For a matching visit, compare readings side by side and select only confirmed changes. For new visits, stage up to 20 selected private drafts per operation. Inspect each result after a partial failure before retrying. The reviewer workbook import has its own workflow. Never use administrative approval scripts for reconciliation. Keep the comparison and source workbooks off GitHub.
+
+## Release checks
+
+Start with a clean reviewed SHA, green relevant checks, the intended Firebase alias and the previous serving build identifiers. Record which paths changed. The aliases can point to real research infrastructure even when a name suggests development. Use emulators for writes during testing.
 
 ```sh
-PROJECT=central-pa-watershed-dev
-REPO=UnbrokenMango21/watershed-watch
-NUMBER=$(gcloud projects describe $PROJECT --format='value(projectNumber)')
-gcloud iam service-accounts create github-deploy --project $PROJECT --display-name "GitHub deploy"
-SA=github-deploy@$PROJECT.iam.gserviceaccount.com
-for ROLE in roles/firebase.admin roles/iam.serviceAccountUser roles/cloudfunctions.admin roles/serviceusage.serviceUsageConsumer; do
-  gcloud projects add-iam-policy-binding $PROJECT --member serviceAccount:$SA --role $ROLE
-done
-gcloud iam workload-identity-pools create github --project $PROJECT --location global
-gcloud iam workload-identity-pools providers create-oidc github --project $PROJECT --location global \
-  --workload-identity-pool github --issuer-uri https://token.actions.githubusercontent.com \
-  --attribute-mapping google.subject=assertion.sub,attribute.repository=assertion.repository \
-  --attribute-condition "assertion.repository=='$REPO'"
-gcloud iam service-accounts add-iam-policy-binding $SA --project $PROJECT --role roles/iam.workloadIdentityUser \
-  --member principalSet://iam.googleapis.com/projects/$NUMBER/locations/global/workloadIdentityPools/github/attribute.repository/$REPO
-gh variable set GCP_WORKLOAD_IDENTITY_PROVIDER --body projects/$NUMBER/locations/global/workloadIdentityPools/github/providers/github
-gh variable set GCP_DEPLOY_SERVICE_ACCOUNT --body $SA
+bash scripts/dev.sh doctor
+npm ci
+npm ci --prefix web
+npm ci --prefix public-dashboard
+npm ci --prefix tests/collector
+bash scripts/dev.sh contracts
+bash scripts/dev.sh web-checks
 ```
 
-Then run the workflow once by hand (Actions → Deploy → Run workflow) and watch it finish. If a role turns out to be missing, the log names it. To switch automatic deploys off again, delete the two variables.
+Use the [disposable collector and device tests](DELIVERY.md#desktop-acceptance--december-14) for workflow changes. Run `bash scripts/verify_collector.sh` only with its local ports available. The disposable build contains emulator settings. Never deploy that build or copy local environment files into the release.
 
-## Backups
+### App Hosting
 
-Weekly Firestore backups (Sundays, kept 30 days) and deletion protection were turned on in September 2026 (issue #37). Check that the schedule still exists:
+A successful merge may leave production unchanged. [Deploy workflow](../.github/workflows/deploy-web.yml) checks for both repository identity variables and skips without them. It targets both backends and selected functions. Keep it disabled unless the owner has reviewed the identity, permissions and full target list. It does not release every backend change.
+
+For a single approved web rollout, use a signed-in Firebase CLI and a reviewed archive. Set `RELEASE_SHA` to a full merge SHA, `FIREBASE_PROJECT` to the independently verified project, `APP_DIR` to `web` or `public-dashboard` and `BACKEND` to the corresponding ID from [firebase.json](../firebase.json). Confirm SDK settings are supplied by the backend and the public reader uses approved views. Do not pass untrusted input.
 
 ```sh
-gcloud firestore backups schedules list --project central-pa-watershed-dev --database '(default)'
+set -eu
+test "$(git rev-parse "$RELEASE_SHA^{commit}")" = "$RELEASE_SHA"
+git merge-base --is-ancestor "$RELEASE_SHA" origin/main
+case "$APP_DIR" in web|public-dashboard) ;; *) exit 1 ;; esac
+node -e 'const [dir,id]=process.argv.slice(1); if(!require("./firebase.json").apphosting.some(a=>a.rootDir===dir && a.backendId===id)) process.exit(1)' "$APP_DIR" "$BACKEND"
+FB="$PWD/node_modules/.bin/firebase"
+mkdir -p .firebase
+STAGE="$(mktemp -d "$PWD/.firebase/release.XXXXXX")"
+git archive --output="$STAGE/source.tar" "$RELEASE_SHA" .firebaserc .gitignore firebase.json "$APP_DIR"
+mkdir "$STAGE/app"
+tar -xf "$STAGE/source.tar" -C "$STAGE/app"
+(cd "$STAGE/app" && "$FB" deploy --only "apphosting:$BACKEND" --project "$FIREBASE_PROJECT")
 ```
 
-To back up daily instead (Owner approval):
+Check the rollout, build status and **current** traffic split. Verify each authorized target separately. Confirm `/collect` on the public host redirects to the private route. Review the current public and private versions before rollback. Roll back only the affected backend to a compatible known-good build. Recheck traffic and contracts without reverting any scientific records.
 
 ```sh
-gcloud firestore backups schedules create --project central-pa-watershed-dev --database '(default)' --recurrence daily --retention 14d
+node scripts/ops/public_monitor.mjs
+WW_SIGNIN_OUTPUT="$PRIVATE_EVIDENCE/sign-in" node tests/collector/deployed.cjs
+WW_PUBLIC_VERIFY=https://watershedwatch.app WW_PUBLIC_OUTPUT="$PRIVATE_EVIDENCE/public" \
+  WW_AXE=1 WW_EXTENDED=1 node tests/collector/public-browser.cjs
 ```
 
-Practice a restore once, into a new database, so you know it works. Never restore over `(default)`.
+Set `PRIVATE_EVIDENCE` to an absolute restricted directory outside Git. Use Chrome and the dependencies in `tests/collector`. Never put signed-in production captures into public documentation.
 
-```sh
-gcloud firestore backups list --project central-pa-watershed-dev --format 'value(name)'
-gcloud firestore databases restore --project central-pa-watershed-dev --source-backup <name-from-above> --destination-database restore-check
-# Look at restore-check in the Firebase console, then delete it:
-gcloud firestore databases delete --project central-pa-watershed-dev --database restore-check
-```
+### Functions and security rules
 
-## Web addresses
+Compare live rules, indexes, functions, secret bindings and the publisher configuration with the intended change. Run the relevant emulator suites and reviewer preflight. Use only the named deployment targets in [firebase.json](../firebase.json), for example `firestore:rules` or `functions:validation:collectorWorkspace`. Avoid whole-project deployment and forced deletion. Preserve the active publisher switch, service endpoint and existing secret references using the approved private release environment. A disabled local publisher must never replace a working deployment. Update readers before enabling a new publication format. Recheck the active rules bytes, index readiness, trigger status, signed-out rejection and previous public counts.
 
-The real addresses are `watershedwatch.app` (website and dashboard) and `review.watershedwatch.app` (review console); `www.watershedwatch.app` redirects to the first. Firebase App Hosting also keeps a built-in address for each backend (`public-dashboard-dev--central-pa-watershed-dev.us-central1.hosted.app` and `qc-console-dev--central-pa-watershed-dev.us-central1.hosted.app`). They are the same live site, not old copies, and Firebase does not let you remove them. To send them to the real domains with a permanent redirect (Owner approval):
+If publication fails, inspect the failed attempt, current revision, decision, lease, partial writes and service access. With explicit operational authorization, `node scripts/retry_arcgis_publication.mjs <submission_id> <approved_revision_id>` requests a retry for the same failed approval. Confirm the subsequent status and public readback. Keep identifiers and diagnostics private.
 
-```sh
-node scripts/ops/firebase_user_adc.mjs
-GOOGLE_APPLICATION_CREDENTIALS=~/.config/ww-adc.json node scripts/ops/redirect_default_domains.mjs           # preview
-GOOGLE_APPLICATION_CREDENTIALS=~/.config/ww-adc.json node scripts/ops/redirect_default_domains.mjs --apply   # change
-```
+### Addresses
 
-`--undo` serves the backends on their built-in addresses again.
+Use [the public website](https://watershedwatch.app), [the dashboard](https://watershedwatch.app/dashboard) and [the authenticated collector](https://review.watershedwatch.app/collect). The dedicated collector hostname is intended as a redirect. In App Hosting, check the mapped private backend and current DNS instructions. In the authoritative Cloudflare zone, add only the requested host records with DNS-only routing. Keep the apex, www and review records unchanged. Verify resolution, active ownership, valid certificate, exact redirect target and sign-in before advertising the hostname. A redirect alone does not require another sign-in origin.
 
-## Releasing the iPhone app
+## Mobile testing distribution
 
-1. Raise `CURRENT_PROJECT_VERSION` in the Xcode project in a pull request, and merge it once iOS CI is green.
-2. Actions → "iOS TestFlight Release" → Run workflow with `release_ref` `main`, `expected_sha` set to the full commit SHA of `main`, version `1.0.0` and the new build number.
-3. About 20 minutes to upload, then 10–30 minutes of Apple processing. Internal testers get it automatically.
+- **iOS** — Read [App Store Connect status](../.github/workflows/ios-testflight-status.yml) for the intended version and build first. Confirm a new build number is unused. Run [iOS TestFlight Release](../.github/workflows/ios-testflight.yml) on main with the same full reviewed SHA for `release_ref` and `expected_sha` and the committed marketing version and build. Confirm tests, archive, actual IPA identity, distribution signature, profile, Sign in with Apple and upload. Query status again for processing, compliance, expiry and internal and external availability. Do not revoke certificates or change roles to solve signing. If upload is uncertain, check Apple's records before retrying.
+- **Android** — In `Phone App/Android App` run `./gradlew :app:testDebugUnitTest :app:lintDebug :app:bundleRelease`. Verify package, version, target SDK, minification and production configuration. Save the mapping and hashes. The existing upload-key holder signs a separate bundle and verifies the signature and certificate against Play Console. Confirm the version code is unused before uploading to internal testing. Check processing and install from the existing track. An unsigned bundle cannot be distributed.
+- **On devices** — Confirm the intended builds and identities, physical location permissions, interrupted sync, reopening after process restart and a link to the same visit on the web. Use an isolated environment or an authorized real field visit. Keep synthetic data out of production.
 
-## Adding a person
+## Recovery
 
-1. They sign up in the app or the review console.
-2. An admin gives them a role on the Access page of the review console (`/admin/access`): Collector, Reviewer or Admin. Roles live on the server; the apps cannot grant them.
-3. For the iPhone app, add them in TestFlight (internal testers need an App Store Connect role; external testers need a Beta App Review). For Android, add their email to the Play internal testing list.
-
-## Adding a site
-
-Collectors propose a site from the app. A reviewer approves or corrects it on the **Site location proposals** page of the review console. "Fill from map data" suggests the county (US Census) and watershed (USGS Watershed Boundary Dataset, HUC10) from the coordinates; the reviewer checks them before approving. A proposal inside an existing site's tolerance is refused and names the existing site, so duplicates don't appear. Each site also has a public name (for example "Sampling Site 6"); private names never reach the public views.
-
-## Importing a spreadsheet
-
-Review console → **Import spreadsheet**. Choose the workbook, confirm the column mapping and the sites, and let it check every row. Nothing is written until every row passes. Imported visits are attributed to the spreadsheet, not to the person importing it, and still need review before they publish.
-
-## When something breaks
-
-| What you see | First thing to check |
-| --- | --- |
-| Dashboard says it can't load readings | Run the public safety check. If the views answer, open the browser console for the failing request. |
-| A reading should be public but isn't | Its record in the review console: approved? publication status? A failed publish can be retried with `node scripts/retry_arcgis_publication.mjs <submission_id> <approved_revision_id>`. |
-| The app can't sign in | Firebase Authentication status, then whether the person's account is active under Access requests. |
-| Public safety check shows an unexpected field | Treat it as a possible leak. Stop sharing the affected view in ArcGIS first, then investigate. |
-| A deploy fails | The workflow log or the Mac script output names the step. Rolling back is redeploying the previous commit. |
-
-## Records are permanent
-
-Submitted revisions are never edited. A correction creates a new revision and keeps the old one. Approval and publication are separate steps, and only the current approved revision can publish. Test data never becomes public. Keep these rules when changing anything; `AGENTS.md` lists them in full.
+Verify deletion protection, weekly backup schedule, retention and the latest ready snapshot. A ready backup is only the first step. [Issue 37](https://github.com/UnbrokenMango21/watershed-watch/issues/37) tracks recovery. Obtain authorization for an isolated restore to a different protected database. Restrict access, disable external side effects, verify document counts and sample revision relationships privately, then record the result. Never restore over the live database. Disposition of the restored copy is a separate owner decision.

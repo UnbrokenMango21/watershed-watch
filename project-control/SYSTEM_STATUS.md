@@ -1,5 +1,7 @@
 # PA Watershed Watch — System Status
 
+> Historical September snapshot. Use [current release status](../docs/ROADMAP.md), [dated verification](../docs/DELIVERY.md) and the [operating guide](../docs/RUNBOOK.md) for today’s system. The original record follows.
+
 Updated: 2026-09-25
 
 Authoritative integration branch: `integration/pa-watershed-watch-2026-09`

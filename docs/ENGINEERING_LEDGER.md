@@ -1,12 +1,28 @@
-## Current ownership
+# Engineering ledger
+
+## December 15, 2026
+
+The integrated release is on `main` through `5108833`. The linked Collector Portal checkout holds the release documentation and reviewer preflight on `codex/research-handover`. Compare [release status](ROADMAP.md), [verification](DELIVERY.md), the actual branch and serving builds before subsequent work. No other checkout needs a reset.
+
+| Work | Reviewed result |
+| --- | --- |
+| Collector and approval boundary | #82, `deca6fc`. Desktop, import, validation and publication tests. |
+| Native handoff and atomic saves | #83, `3d0fde3`. Simulator and emulator handoffs to an independent browser reviewer. |
+| Collector refinement | #84, `5108833`. Responsive and keyboard verification. |
+| iOS release safeguards | #85, `c1a5846`. Archive and distribution identity checks. |
+| Dashboard release fixes | #86, `f785952`. Search, marker visibility and chart layout. |
+
+The public website creative review is a separate local proposal. No implementation of those concepts is authorized by this release. The ownership table below records earlier collaboration.
+
+## November and December handoff history
+
+### December 14 assignment
 
 2026-12-14 • Codex owns collector integration, mobile handoff, verification, documentation and release on codex/collector-portal (Collector Portal, base 893458c). [Delivery record](../docs/DELIVERY.md). Earlier session ownership below is historical.
 
-# Engineering Ledger
-
 Shared ownership record for concurrent work by Claude and Codex. Read this before starting, update it when you start or finish a workstream. Opened 2026-11-28.
 
-## Ownership
+### November assignments
 
 | Area | Owner | Notes |
 | --- | --- | --- |
@@ -18,7 +34,7 @@ Shared ownership record for concurrent work by Claude and Codex. Read this befor
 | Repository presentation (README, docs index) | Claude | |
 | Android app (`Phone App/Android App/`), GPS, Android testing and Android release preparation | Codex | |
 
-## Rules
+### Working arrangements at that time
 
 - One writer per checkout. Use a separate linked worktree of this repository for each workstream (`git worktree add`), never a second clone.
 - Never overwrite, stash or reset another agent's uncommitted work. If a checkout is dirty and not yours, leave it.
@@ -26,7 +42,7 @@ Shared ownership record for concurrent work by Claude and Codex. Read this befor
 - Open a pull request per workstream; the owner merges.
 - Record each finished item below with commit, test and result.
 
-## Live state (2026-11-28)
+### Live state (2026-11-28)
 
 | Item | State | Evidence |
 | --- | --- | --- |

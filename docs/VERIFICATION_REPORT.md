@@ -1,5 +1,7 @@
 # PA Watershed Watch — release verification
 
+> Historical September snapshot. Use [current release status](ROADMAP.md), [dated verification](DELIVERY.md) and the [operating guide](RUNBOOK.md) for today’s system. The original record follows.
+
 Checked 2026-09-25. This records what was actually verified. Passing software tests do not establish a scientific publication or a finished public release.
 
 | Surface | Result | Evidence and limit |
