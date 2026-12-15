@@ -78,7 +78,7 @@ export function TrendChart({ points, label, decimals }: { points: DashboardObser
 
   return (
     <div className="chart-wrap">
-      <svg ref={svgRef} className="trend-chart" viewBox={`0 0 ${size.width} ${size.height}`} role="img" aria-label={`${label} observation series with ${ordered.length} measurements from ${formatShortDate(ordered[0].observedAt)} to ${formatShortDate(ordered.at(-1)!.observedAt)}.`}>
+      <svg ref={svgRef} className="trend-chart" viewBox={`0 0 ${size.width} ${size.height}`} role="group" aria-label={`${label} observation series with ${ordered.length} measurements from ${formatShortDate(ordered[0].observedAt)} to ${formatShortDate(ordered.at(-1)!.observedAt)}.`}>
         {gridValues.map((gridValue) => {
           const y = yFor(gridValue);
           return (
@@ -95,7 +95,7 @@ export function TrendChart({ points, label, decimals }: { points: DashboardObser
           return (
             <g key={`${gap.from}-${gap.to}`}>
               <rect x={x1} y={plot.top} width={Math.max(x2 - x1, 1)} height={height} className="chart-gap-band" />
-              <text x={(x1 + x2) / 2} y={plot.top + 12} textAnchor="middle" className="chart-gap-label">sampling gap</text>
+              {x2-x1>=90 && <text x={(x1 + x2) / 2} y={plot.top + 12} textAnchor="middle" className="chart-gap-label">sampling gap</text>}
             </g>
           );
         })}
@@ -116,6 +116,7 @@ export function TrendChart({ points, label, decimals }: { points: DashboardObser
             cy={yFor(point.value)}
             r={hoveredIndex === index ? 6 : 4.5}
             className="chart-point"
+            role="img"
             tabIndex={0}
             aria-label={`${formatDateTime(point.observedAt)}, ${point.value} ${point.unit}`}
             onMouseEnter={() => setHoveredIndex(index)}
@@ -143,7 +144,7 @@ export function TrendChart({ points, label, decimals }: { points: DashboardObser
           </g>
         )}
       </svg>
-      <div className="chart-caption">Gaps in sampling are left unconnected.</div>
+      <div className="chart-caption">Shaded gaps separate sampling periods.</div>
     </div>
   );
 }

@@ -10,6 +10,7 @@ on:
       - 'firebase/**'
       - 'functions/**'
       - 'profile/**'
+      - 'workbook/**'
       - 'tests/**'
       - 'validation/**'
       - 'scripts/**'
@@ -76,6 +77,30 @@ jobs:
       - run: npm ci
       - run: npm run typecheck
       - run: npm run build
+
+  collector-browser:
+    name: Collector and independent review in Chrome
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '24.x'
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            web/package-lock.json
+            tests/collector/package-lock.json
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '21'
+      - run: npm ci
+      - run: npm ci --prefix web
+      - run: npm ci --prefix tests/collector
+      - name: Verify drafts, synchronization, approval, workbook handling and accessibility
+        run: bash scripts/verify_collector.sh
 
   ios:
     name: iOS native (Xcode ${{ matrix.xcode }})

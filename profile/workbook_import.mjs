@@ -10,6 +10,7 @@
 import { createHash } from 'node:crypto';
 import { AccessError, currentAccount } from './access.mjs';
 import { buildImportPlan, mapColumns } from '../workbook/engine.mjs';
+import { indexVisits } from '../workbook/visits.mjs';
 import { applyImportPlan, batchIdFor, belowDetectionFromBuffer, rowsFromBuffer } from '../workbook/io.mjs';
 
 const fail = (code, message) => { throw new AccessError(code, message); };
@@ -22,7 +23,7 @@ export const IMPORT_COLLECTOR_ID = 'import:supervisor-workbook';
 
 const key = (id, name) => `${String(id ?? '').trim()}|${String(name ?? '').trim().toLowerCase().replace(/\s+/g, ' ')}`;
 
-function decode(value, label, required) {
+export function decode(value, label, required) {
   if (value == null || value === '') { if (required) fail('invalid-argument', `${label} is missing.`); return null; }
   if (typeof value !== 'string' || value.length > Math.ceil(MAX_BYTES * 4 / 3) + 16) fail('invalid-argument', `${label} is too large (6 MB limit).`);
   const buffer = Buffer.from(value, 'base64');
@@ -41,14 +42,14 @@ async function requireActiveReviewer({ db, auth, uid }) {
   }
 }
 
-async function catalogSites(db) {
+export async function catalogSites(db) {
   const snapshot = await db.collection('siteCatalog').where('active', '==', true).get();
   return snapshot.docs.map((d) => ({ ...d.data(), site_id: d.get('site_id') ?? d.id }))
     .filter((s) => !/^(TEST|SYN)(?:[-_]|$)/i.test(String(s.site_code ?? '')) && !/^site-(test|synthetic)/i.test(s.site_id));
 }
 
 /** Distinct (workbook site ID, site name) pairs with their row counts, in first-seen order. */
-function workbookSites(rows) {
+export function workbookSites(rows) {
   const [header, ...body] = rows;
   const { mapping } = mapColumns(header ?? []);
   let idCol = -1; let nameCol = -1;
@@ -65,7 +66,7 @@ function workbookSites(rows) {
   return [...found.values()];
 }
 
-function suggest(entry, sites) {
+export function suggest(entry, sites) {
   const name = entry.workbookName.toLowerCase().replace(/\s+/g, ' ');
   const hit = sites.find((s) => [s.site_name_display, s.site_code, s.workbook_name, ...(s.workbook_aliases ?? [])]
     .some((v) => v && String(v).trim().toLowerCase().replace(/\s+/g, ' ') === name))
@@ -74,7 +75,7 @@ function suggest(entry, sites) {
 }
 
 /** Builds the engine's site list from the reviewer's confirmed mapping (workbook pair -> catalog site). */
-function mappedSites(entries, sites, siteMap) {
+export function mappedSites(entries, sites, siteMap) {
   const byId = new Map(sites.map((s) => [s.site_id, s]));
   const perWorkbookId = new Map();
   for (const entry of entries) {
@@ -148,7 +149,8 @@ export async function runWorkbookImport({ db, auth, uid, data, Timestamp, GeoPoi
   if (plan.records.length) {
     const refs = plan.records.map((r) => db.collection('submissions').doc(r.submission.submission_id));
     const snaps = await db.getAll(...refs);
-    result.existing = snaps.filter((s) => s.exists).length;
+    const visits=await indexVisits(db, plan.records.map(r=>r.siteId));
+    result.existing = snaps.filter((s,i)=>s.exists||visits.has(plan.records[i].siteId+'|'+plan.records[i].day)).length;
   }
   if (mode === 'check') return result;
 

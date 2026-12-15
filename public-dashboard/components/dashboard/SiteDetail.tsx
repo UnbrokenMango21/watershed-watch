@@ -11,7 +11,7 @@ export function SiteDetail({ site, condition }: { site: DashboardSite | null; co
   if (!site) {
     return (
       <aside className="site-detail site-detail-empty" aria-label="Selected site details">
-        <div className="detail-heading"><span className="eyebrow">Selected site</span><h2>No Site Selected</h2><p>Choose a site from the list or the map.</p></div>
+        <div className="detail-heading"><h2>No Site Selected</h2><p>Choose a site from the list or the map.</p></div>
         <div className="detail-context-empty" role="status"><CalciteIcon icon="pin" label="No monitoring site selected" /><strong>Readings appear here</strong><span>Select a site to see its most recent reviewed sample.</span></div>
       </aside>
     );
@@ -20,7 +20,7 @@ export function SiteDetail({ site, condition }: { site: DashboardSite | null; co
   if (!condition) {
     return (
       <aside className="site-detail site-detail-empty" aria-label="Selected site details">
-        <div className="detail-heading"><span className="eyebrow">Selected site</span><h2>{site.name}</h2><div className="detail-meta"><span>{[site.watershed, site.county].filter(Boolean).join(", ")}</span><span>Site {site.code}</span></div></div>
+        <div className="detail-heading"><h2>{site.name}</h2><div className="detail-meta"><span>{[site.watershed, site.county].filter(Boolean).join(", ")}</span><span>Site {site.code}</span></div></div>
         <div className="detail-context-empty" role="status"><CalciteIcon icon="table" label="No measurements available" /><strong>No reviewed readings yet</strong><span>This site has no published observations.</span></div>
       </aside>
     );
@@ -33,7 +33,7 @@ export function SiteDetail({ site, condition }: { site: DashboardSite | null; co
 
   return (
     <aside className="site-detail" aria-label="Selected site details">
-      <div className="detail-heading"><span className="eyebrow">Selected site</span><h2>{site.name}</h2><div className="detail-meta"><span>{[site.watershed, site.county].filter(Boolean).join(", ")}</span><span>Site {site.code}</span></div></div>
+      <div className="detail-heading"><h2>{site.name}</h2><div className="detail-meta"><span>{[site.watershed, site.county].filter(Boolean).join(", ")}</span><span>Site {site.code}</span></div></div>
 
       <div className={`sample-summary ${completeness}`}>
         <div><span>Latest sample</span><strong>{formatDateTime(condition.observedAt)}</strong></div>
@@ -42,7 +42,7 @@ export function SiteDetail({ site, condition }: { site: DashboardSite | null; co
 
       <section className="metrics" aria-label="Latest readings">
         <div className="metrics-heading">
-          <div><span className="eyebrow">Latest readings</span><h3>Water Quality</h3></div>
+          <div><h3>Latest readings</h3></div>
           {hasTrendInformation && (
             <div className="detail-info-wrap">
               <button type="button" className="info-button" aria-label="Explain trend indicators" aria-expanded={showTrendInfo} data-tooltip="About trends" onClick={() => setShowTrendInfo((value) => !value)}><CalciteIcon icon="information" label="About trends" /></button>
@@ -50,7 +50,7 @@ export function SiteDetail({ site, condition }: { site: DashboardSite | null; co
             </div>
           )}
         </div>
-        <div className="metric-list">
+        <div className="metric-list" role="region" aria-label="Latest measurements" tabIndex={0}>
           {latestRowsFor(condition).map((parameter) => <ParameterRow key={parameter.key} label={parameter.label} glyph={parameter.glyph} decimals={parameter.decimals} current={condition.measurements.find((measurement) => measurement.parameter === parameter.key)} previous={condition.previousMeasurements?.[parameter.key]} />)}
         </div>
       </section>

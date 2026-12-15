@@ -13,21 +13,22 @@ export default function PrivacyPage() {
     <SitePage>
       <header className="ww-wrap ww-page-head">
         <h1>Privacy</h1>
-        <p className="ww-lead">The website and dashboard need no account. The field app keeps its records private until a reviewer approves them, and even then only public fields are published.</p>
+        <p className="ww-lead">The public website and dashboard need no account. Field and laboratory work is private. Only approved public fields can appear on the dashboard.</p>
       </header>
 
       <div className="ww-wrap ww-prose">
         <section aria-labelledby="site">
           <h2 id="site">This Website and the Dashboard</h2>
-          <p>You can use every page without signing in. The site sets no advertising or tracking cookies and runs no analytics. Its fonts and photographs are served from this site.</p>
+          <p>You can explore the public pages without signing in. The site sets no advertising or tracking cookies and runs no analytics. Its fonts and photographs are served from this site.</p>
           <p>The dashboard map loads basemaps and published records from Esri’s ArcGIS services and watershed boundaries from the US Geological Survey. Like any web request, those services receive your IP address and browser details. Their own privacy policies apply.</p>
           <p>The hosting provider keeps standard request logs to run and protect the site.</p>
         </section>
 
         <section aria-labelledby="app">
-          <h2 id="app">The Field App</h2>
+          <h2 id="app">Field App and Web Collector</h2>
           <p>Field team members sign in with an account the project manages. A submission holds the site, the time, the phone’s GPS position and its accuracy, the method and instrument, conditions, measurements and any notes.</p>
-          <p>Submissions are stored in a private database on Google Firebase. Only signed-in team members with the right role can read them: collectors see their own submissions, and reviewers and administrators see submissions for review.</p>
+          <p>The field app and web collector use Google Firebase for sign-in and private storage. Collectors see their own observations. Authorized lab members can also see and edit shared work, including imported workbook drafts. Reviewers and administrators see submissions for review.</p>
+          <p>Saving on the web keeps a private history of changes. Uploaded worksheets are processed on the server. For selected imports, the project retains source details, including the file name, worksheet metadata, mapped cells and reporting units. Keep any downloaded lab files in approved storage.</p>
         </section>
 
         <section aria-labelledby="delete">

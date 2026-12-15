@@ -2,6 +2,7 @@
 // (scripts/import_workbook.mjs) and the review console's upload (profile/workbook_import.mjs, deployed with functions),
 // so both paths parse cells and write documents in exactly the same way.
 
+import { checkDay } from './visits.mjs';
 import ExcelJS from 'exceljs';
 import { COLUMN_SPECS, normalizeHeader, parseCell } from './engine.mjs';
 
@@ -9,6 +10,7 @@ export function cellValue(v) {
   if (v == null) return null;
   if (v instanceof Date) return v;
   if (typeof v === 'object') {
+    if ('error' in v || ('formula' in v && v.result == null)) throw new Error('Resolve Excel errors and recalculate formulas before importing.');
     if ('result' in v) return cellValue(v.result);
     if ('richText' in v) return v.richText.map((t) => t.text).join('');
     if ('text' in v) return v.text;
@@ -17,17 +19,39 @@ export function cellValue(v) {
   return v;
 }
 
-export function rowsFromCsvText(text) {
-  return text.split(/\r?\n/).filter((l) => l.trim()).map((line) => {
-    const out = []; let cur = ''; let q = false;
-    for (let i = 0; i < line.length; i += 1) {
-      const ch = line[i];
-      if (q) { if (ch === '"' && line[i + 1] === '"') { cur += '"'; i += 1; } else if (ch === '"') q = false; else cur += ch; }
-      else if (ch === '"') q = true; else if (ch === ',') { out.push(cur); cur = ''; } else cur += ch;
-    }
-    out.push(cur);
-    return out.map((c) => (c === '' ? null : c));
-  });
+export function rowsFromCsvText(input) {
+  // Respect quoted commas, CRLF, escaped quotes and multiline notes. Reject ambiguous rows
+  // instead of shifting a reading into the next column or dropping malformed text.
+  const text=input.replace(/^\uFEFF/,'');
+  const rows=[];
+  let values=[],value='',quoted=false,closed=false;
+  function endCell(){
+    values.push(value===''?null:value);
+    if(values.length>100)throw Error('Limit the sheet to 100 columns.');
+    value='';closed=false;
+  }
+  function endRow(){
+    endCell();rows.push(values);values=[];
+    if(rows.length>10001)throw Error('Limit the sheet to 10,000 data rows.');
+  }
+  for(let i=0;i<text.length;i++){
+    const c=text[i];
+    if(quoted){
+      if(c!=='"')value+=c;
+      else if(text[i+1]==='"'){value+='"';i++;}
+      else{quoted=false;closed=true;}
+    }else if(c===',')endCell();
+    else if(c==='\r'||c==='\n'){
+      endRow();if(c==='\r'&&text[i+1]==='\n')i++;
+    }else if(closed)throw Error('Unexpected text after a closing quote.');
+    else if(c==='"'){
+      if(value)throw Error('Unexpected quote in a CSV cell.');
+      quoted=true;
+    }else value+=c;
+  }
+  if(quoted)throw Error('Unclosed CSV quote.');
+  if(value||closed||values.length)endRow();
+  return rows;
 }
 
 /** Rows of one sheet (the first by default). CSV files have a single sheet named "CSV". */
@@ -39,12 +63,20 @@ export async function rowsFromBuffer(buffer, fileName, sheetName) {
   await wb.xlsx.load(buffer);
   const ws = sheetName ? wb.getWorksheet(sheetName) : wb.worksheets[0];
   if (!ws) throw new Error(`Sheet "${sheetName}" not found`);
+  if (ws.rowCount > 10001 || ws.columnCount > 100) throw new Error('Limit the sheet to 10,000 data rows and 100 columns.');
+  const notes = wb.worksheets.find(s => /^(read[ _-]?me|metadata)$/i.test(s.name));
+  const metadata = [];
+  if (notes) {
+    if (notes.rowCount > 500 || notes.columnCount > 50) throw new Error('Metadata sheet is too large.');
+    notes.eachRow(r => metadata.push(r.values.slice(1).map(cellValue).join(' ').trim()));
+    if (metadata.join('').length > 60000) throw new Error('Metadata text is too long.');
+  }
   const rows = [];
   ws.eachRow({ includeEmpty: true }, (row, n) => {
     const vals = []; for (let c = 1; c <= ws.columnCount; c += 1) vals.push(cellValue(row.getCell(c).value));
     rows[n - 1] = vals;
   });
-  return { sheet: ws.name, sheets: wb.worksheets.map((w) => w.name), rows: rows.map((r) => r ?? []) };
+  return { metadata, sheet: ws.name, sheets: wb.worksheets.map((w) => w.name), rows: rows.map((r) => r ?? []) };
 }
 
 /**
@@ -93,23 +125,37 @@ export async function applyImportPlan({ db, Timestamp, GeoPoint, plan, fileName,
     return v;
   };
   const batchId = batchIdFor(fileSha256);
-  await db.collection('importBatches').doc(batchId).set(toFs({
+  const batchDoc=db.collection('importBatches').doc(batchId);
+  await db.runTransaction(async tx=>{
+    const previous=await tx.get(batchDoc);
+    if(previous.exists){
+      if(previous.get('file_sha256')!==fileSha256)throw Error('Batch identifier conflict. Contact the project administrator.');
+      return;
+    }
+    tx.create(batchDoc,toFs({
     batch_id: batchId, kind: 'SUPERVISOR_WORKBOOK', file_name: fileName, file_sha256: fileSha256, sheet,
     importer_user_id: importerUid, collector_attribution: collectorId, created_at: now, rows: plan.summary.rows, records: plan.records.length,
     schema_version: '0.2.0',
-  }), { merge: true });
+    }));
+  });
 
   let created = 0; let skipped = 0;
   const statuses = {};
   for (const r of plan.records) {
     const subRef = db.collection('submissions').doc(r.submission.submission_id);
-    if ((await subRef.get()).exists) { skipped += 1; continue; }
-    const revRef = subRef.collection('revisions').doc(r.revision.revision_id);
-    const batch = db.batch();
-    batch.create(subRef, toFs({ ...r.submission, import_batch_id: batchId }));
-    batch.create(revRef, toFs({ ...r.revision, location: new GeoPoint(r.revision.latitude, r.revision.longitude) }));
-    for (const m of r.measurements) batch.create(revRef.collection('measurements').doc(m.measurement_id), toFs({ ...m, entered_at: r.revision.collected_at }));
-    await batch.commit();
+    const added=await db.runTransaction(async tx=>{
+      if((await tx.get(subRef)).exists)return false;
+      const reserve=await checkDay(tx,db,r.siteId,r.revision.collected_at);
+      if(!reserve)return false;
+      reserve(now);
+      const revRef = subRef.collection('revisions').doc(r.revision.revision_id);
+      tx.create(subRef, toFs({ ...r.submission, import_batch_id: batchId, science_editors: [importerUid] }));
+      // Keep GeoPoint intact. Converting the instance as a plain object loses its Firestore type.
+      tx.create(revRef, { ...toFs(r.revision), location: new GeoPoint(r.revision.latitude, r.revision.longitude) });
+      for (const m of r.measurements) tx.create(revRef.collection('measurements').doc(m.measurement_id), toFs({ ...m, entered_at: now }));
+      return true;
+    });
+    if(!added){skipped+=1;continue;}
     await runValidationForSubmission({ db, Timestamp, submissionId: r.submission.submission_id, now: new Date() });
     const status = (await subRef.get()).get('status') ?? 'UNKNOWN';
     statuses[status] = (statuses[status] ?? 0) + 1;

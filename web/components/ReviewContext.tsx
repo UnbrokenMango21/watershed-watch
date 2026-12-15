@@ -205,7 +205,7 @@ export function RevisionCompare({ revisions, currentRevisionId }: {
         ) : null}
       </div>
       {from !== to && (fields.length > 0 || measurements.length > 0) ? (
-        <div className="table-scroll">
+        <div className="table-scroll" role="region" aria-label="Compare readings" tabIndex={0}>
           <table className="dtable stack-table ctx-compare-table">
             <caption className="sr-only">{`${name(from)} compared with ${name(to)}. Changed rows are marked.`}</caption>
             <thead>

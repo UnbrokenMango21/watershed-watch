@@ -30,8 +30,8 @@ const options = {
   dissolvedOxygen: option("dissolvedOxygen", "Dissolved Oxygen", "dissolved oxygen", 1),
   temperature: option("waterTemperature", "Water Temperature", "water temperature", 1),
   discharge: option("discharge", "Discharge", "discharge", 2),
-  // Total suspended solids and turbidity are FEATURE_GATED in the production catalog: no public field exists.
-  sediment: { id: "sediment", label: "Sediment", name: "sediment", parameter: null, decimals: 1, unit: "" } satisfies ChartOption,
+  // Only the approved SEDIMENT_MG_L measurement. Never substitute turbidity or suspended solids.
+  sediment: option("sediment", "Sediment", "sediment", 3),
 };
 
 export const dischargeOption = options.discharge;

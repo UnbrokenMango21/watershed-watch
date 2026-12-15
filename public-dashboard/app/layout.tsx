@@ -28,11 +28,17 @@ export const metadata: Metadata = {
   twitter: { card: "summary_large_image", images: ["/og/watershed-watch.jpg"] },
 };
 
-export const viewport: Viewport = { themeColor: "#F6F3EC" };
+export const viewport: Viewport = {
+  colorScheme: "light dark",
+  themeColor: [
+    { media: "(prefers-color-scheme: light)", color: "#F6F3EC" },
+    { media: "(prefers-color-scheme: dark)", color: "#0F1A17" },
+  ],
+};
 
 export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
   return (
-    <html lang="en" className={publicSans.variable}>
+    <html lang="en" data-theme="system" className={publicSans.variable}>
       <head>
         {/* The dashboard's map tiles and public views come from these hosts. */}
         <link rel="preconnect" href="https://services.arcgisonline.com" crossOrigin="anonymous" />

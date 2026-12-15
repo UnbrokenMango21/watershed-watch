@@ -29,7 +29,8 @@
     "NITRATE_MG_L",
     "PHOSPHATE_MG_L",
     "DISCHARGE_M3_S",
-    "WATER_DEPTH_M"
+    "WATER_DEPTH_M",
+    "SEDIMENT_MG_L"
   ],
   "legacyDefaults": {
     "testType": "In-situ/Penn State Lab",

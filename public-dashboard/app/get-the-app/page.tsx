@@ -6,7 +6,7 @@ import { channels } from "@/lib/site/distribution";
 
 export const metadata: Metadata = {
   title: "Get the App",
-  description: "Where the Watershed Watch field app stands on iPhone and Android.",
+  description: "Collect on iPhone or Android and finish a visit on a computer with Watershed Watch.",
   alternates: { canonical: "/get-the-app" },
 };
 
@@ -14,8 +14,12 @@ export default function GetTheAppPage() {
   return (
     <SitePage>
       <header className="ww-wrap ww-page-head">
-        <h1>The Field App</h1>
-        <p className="ww-lead">The field app is for the research team and is available by invitation. Anyone can see published readings on the dashboard.</p>
+        <h1>Field and Lab</h1>
+        <p className="ww-lead">Use the field app by invitation, or sign in on a computer to enter notebook observations. The same account follows a visit from the stream to the lab.</p>
+        <div className="ww-actions">
+          <a className="ww-button ww-button-large" href="/collect">Open Collector</a>
+          <a className="ww-text-link" href="/support#lab">Continue a phone draft</a>
+        </div>
       </header>
 
       <section className="ww-wrap ww-channels" aria-label="Availability">
@@ -39,7 +43,7 @@ export default function GetTheAppPage() {
             <li>Records the method, the instrument and the conditions at the stream</li>
             <li>Takes only the measurements you made, each with its own unit</li>
             <li>Saves on the phone first and sends when there is a connection</li>
-            <li>Shows where each of your submissions stands in review</li>
+            <li>Lets you finish a synced draft on the web or follow up with a reviewer</li>
           </ul>
         </div>
         <Photo id="sample-bottle" sizes="(min-width: 960px) 44vw, 100vw" className="ww-split-photo" />

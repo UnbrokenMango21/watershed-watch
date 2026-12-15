@@ -59,7 +59,7 @@ export function MapSurface({
       <div ref={mapHost} className="map-host" />
       <MapLoadVeil mapPhase={mapPhase} records={records} onRetry={retryGeography} />
 
-      <details className="map-geography" open={Boolean(selectedSite || geographyError)}>
+      <details className="map-geography" open={Boolean(geographyError)}>
         <summary>Watershed context</summary>
         <div className="map-geography-body">
           <p>Reference geography from the USGS Watershed Boundary Dataset.</p>

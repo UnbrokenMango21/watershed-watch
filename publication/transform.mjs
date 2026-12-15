@@ -121,7 +121,12 @@ export function buildPublicationBundle({ submission, revision, measurements, sit
     throw new PublicationEligibilityError('Site is not cleared for public scientific publication');
   }
 
-  const publicObservationId = createHash('sha256').update(`pa-watershed-watch:observation:${revisionId}`).digest('hex');
+  // Keep historical 64-character keys intact. Only approved amendments share the
+  // first 128 bits of the original opaque key, never a private event or workflow ID.
+  const opaque = id => createHash('sha256').update('pa-watershed-watch:observation:' + id).digest('hex');
+  const publicObservationId = submission.prior_publication
+    ? opaque(submission.prior_publication).slice(0,32) + '.' + opaque(revisionId).slice(0,31)
+    : opaque(revisionId);
   const siteAttrs = siteAttributes(site);
   const siteFeature = { attributes: { ...siteAttrs }, geometry: pointGeometry(siteAttrs.longitude, siteAttrs.latitude) };
   siteFeature.attributes.record_hash = recordHash({ attributes: siteFeature.attributes, geometry: siteFeature.geometry });

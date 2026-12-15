@@ -6,7 +6,7 @@ import { SitePage } from "@/components/site/SitePage";
 
 export const metadata: Metadata = {
   title: "How It Works",
-  description: "How a water quality reading moves from a phone at the stream, through automatic checks and human review, to the public dashboard.",
+  description: "Follow one water quality reading from field collection and laboratory analysis to independent review and the public dashboard.",
 };
 
 export default function HowItWorksPage() {
@@ -14,7 +14,7 @@ export default function HowItWorksPage() {
     <SitePage>
       <header className="ww-wrap ww-page-head">
         <h1>How It Works</h1>
-        <p className="ww-lead">Every reading was collected in the field and checked by a person before it went public.</p>
+        <p className="ww-lead">A visit starts at the stream. Some results arrive days later. A reviewer checks the complete record before publication.</p>
       </header>
 
       <section className="ww-wrap ww-section" aria-label="Four steps from stream to dashboard">
@@ -32,10 +32,10 @@ export default function HowItWorksPage() {
           <summary>At the Stream</summary>
           <div className="ww-chapter-copy">
             <p>A collector opens the app at a monitoring site, confirms the site and their GPS position, and records the method and instrument they used.</p>
-            <p>They enter only what they measured. No single measurement is required, but weather, water color and flow are always noted, even when the answer is Unknown.</p>
-            <p>Each value keeps the unit the collector chose, alongside a standard unit for comparison. Chloride, sulfate, nitrate and phosphate also record where and when they were analyzed.</p>
+            <p>They enter only the measurements they made. A new visit records weather, water clarity, precipitation and flow. Collectors can choose “Unknown” when the field notes do not say.</p>
+            <p>Each value keeps the unit the collector chose, alongside a standard unit for comparison. Chloride, sulfate, nitrate, phosphate and sediment readings include where and when the analysis took place.</p>
             <p>Everything is saved on the phone first and sent when there is a connection.</p>
-            <p>Earlier lab records come in through a workbook import. Each row becomes the same kind of record as a phone submission and goes through the same checks and review.</p>
+
           </div>
           <div className="ww-chapter-figures ww-pair">
             <figure className="ww-figure ww-figure-phone">
@@ -60,6 +60,15 @@ export default function HowItWorksPage() {
               <Image src="/media/interface/phone-correction-revision.webp" alt="Phone app correction screen: the submitted dissolved oxygen value of 91 mg/L is retained as revision 1 while 9 mg/L is resubmitted as revision 2 with a note about a calibration check." width={640} height={1391} sizes="(min-width: 960px) 240px, 60vw" />
               <figcaption>A mistyped value corrected as revision 2. Revision 1 is retained. Test values.</figcaption>
             </figure>
+          </div>
+        </details>
+
+        <details className="ww-chapter" id="laboratory">
+          <summary>Back in the Lab</summary>
+          <div className="ww-chapter-copy">
+            <p>Once a saved visit syncs, its collector or an authorized lab member can open it in the <a href="/collect" className="ww-text-link">web collector</a>. They can calculate discharge from measured areas and velocities, add sediment and chemistry results, and record each analysis time and method.</p>
+            <p>Notebook observations can start on the web. Spreadsheet imports check the site and date against existing visits so a researcher can compare changes. A blank result stays blank.</p>
+            <p>When the record is complete, the team submits it for validation and independent review.</p>
           </div>
         </details>
 

@@ -93,8 +93,7 @@ function ImportWorkspace() {
       <p><a href="/review">Back to the review workspace</a></p>
       <h1>Import a spreadsheet</h1>
       <p className="muted import-lead">
-        Add lab results without the phone app. Each row becomes a visit that goes through the same checks, review and
-        publishing as a field submission. Nothing is saved until every row passes.
+        Use this route for complete historical records. For delayed results, missing analysis times or corrections, use <a href="/collect#import">collector import</a> with shared lab access. Spreadsheet approval labels never replace independent review.
       </p>
       {error ? <Notice kind="error" role="alert">{error}</Notice> : null}
 
@@ -181,7 +180,7 @@ function ImportWorkspace() {
                 <div><dt>Visits ready</dt><dd>{checked.summary.ready}</dd></div>
                 <div><dt>Readings</dt><dd>{checked.summary.measurements}</dd></div>
                 <div><dt>Below detection</dt><dd>{checked.belowDetectionCount ?? 0}</dd></div>
-                <div><dt>Already imported</dt><dd>{checked.existing ?? 0}</dd></div>
+                <div><dt>Existing visits</dt><dd>{checked.existing ?? 0}</dd></div>
               </dl>
             ) : null}
             {checked.errorCount ? (
@@ -206,12 +205,12 @@ function ImportWorkspace() {
             {checked.applied ? (
               <Notice kind="ok">
                 Imported {checked.applied.created} visit{checked.applied.created === 1 ? '' : 's'}{checked.applied.skipped ? ` (${checked.applied.skipped} were already there and were left unchanged)` : ''}.
-                They are now in the review queue, attributed to the spreadsheet import. <a href="/review">Open the review queue</a>
+                Check validation outcomes before reviewing. {Object.entries(checked.applied.statuses).map(([state,count])=>count+' '+state.toLowerCase().replaceAll('_',' ')).join(' · ')}. <a href="/review">Open the review queue</a>
               </Notice>
             ) : ready ? (
               confirming ? (
                 <div className="import-confirm" role="group" aria-label="Confirm import">
-                  <p>Import <strong>{checked.summary?.ready} visits</strong> with <strong>{checked.summary?.measurements} readings</strong> into the review queue? The server checks every row again first. Existing visits are never overwritten.</p>
+                  <p>Import <strong>{checked.summary?.ready} visits</strong> with <strong>{checked.summary?.measurements} readings</strong> into the review queue? The server checks every row again and skips existing visits. Incomplete lab results need correction before review.</p>
                   <div className="import-row">
                     <button type="button" className="btn btn-primary" disabled={Boolean(busy)} onClick={() => void run('apply')}>{busy === 'apply' ? 'Importing… this can take a few minutes' : 'Yes, import'}</button>
                     <button type="button" className="btn" disabled={Boolean(busy)} onClick={() => setConfirming(false)}>Cancel</button>

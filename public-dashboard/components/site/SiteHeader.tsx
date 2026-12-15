@@ -11,7 +11,7 @@ const links = [
   { href: "/how-it-works", label: "How It Works" },
   { href: "/gallery", label: "Gallery" },
   { href: "/about", label: "About" },
-  { href: "/get-the-app", label: "Get the App" },
+  { href: "/get-the-app", label: "Field and Lab" },
 ] as const;
 
 const REVEAL_KEY = "ww-reveal-played";

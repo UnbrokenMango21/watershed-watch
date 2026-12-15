@@ -1,5 +1,5 @@
 {
-  "validationRulesVersion": "1.4.0",
+  "validationRulesVersion": "1.5.0",
   "profileId": "central_pa_freshwater_stream_v1",
   "principle": "Detect questionable data without suppressing legitimate environmental anomalies.",
   "classes": {
@@ -24,7 +24,7 @@
   ],
   "visualObservationsRequiredFromSchema": "0.2.0",
   "modernSchemas": ["0.2.0", "0.3.0"],
-  "analysisProvenance": {"requiredFromSchema": "0.2.0", "stages": ["FIELD", "LAB"], "labDependentParameters": ["CHLORIDE_MG_L", "SULFATE_MG_L", "NITRATE_MG_L", "PHOSPHATE_MG_L"], "clockToleranceSeconds": 300, "fieldAnalysisOfLabParameter": "Allowed only with a documented protocol exception, shown to reviewers as INFO."},
+  "analysisProvenance": {"requiredFromSchema": "0.2.0", "stages": ["FIELD", "LAB"], "labDependentParameters": ["CHLORIDE_MG_L", "SULFATE_MG_L", "NITRATE_MG_L", "PHOSPHATE_MG_L", "SEDIMENT_MG_L"], "clockToleranceSeconds": 300, "fieldAnalysisOfLabParameter": "Allowed only with a documented protocol exception, shown to reviewers as INFO."},
   "visualObservationsBySchema": {
     "0.2.0": {"weather_condition": ["Clear", "Partly Cloudy", "Cloudy", "Overcast", "Light Rain", "Heavy Rain", "Snow", "Windy", "Other", "Unknown"], "water_color": ["Clear", "Light Brown", "Dark Brown", "Greenish", "Turbid/Murky", "Other", "Unknown"], "flow_condition": ["No Visible Flow", "Low", "Moderate", "High", "Unknown"]},
     "0.3.0": {"weather_condition": ["Sunny/Clear", "Partly Cloudy", "Cloudy", "Light Rain", "Heavy Rain", "Snow", "Unknown"], "water_clarity": ["Clear", "Slightly turbid", "Turbid/muddy", "Highly opaque", "Unknown"], "flow_condition": ["Dry", "Low", "Normal", "High", "Unknown"], "precipitation": ["None", "Light", "Heavy", "Unknown"]}
@@ -41,6 +41,7 @@
     "conversionToleranceF": 0.36
   },
   "parameters": {
+    "SEDIMENT_MG_L": {"unit":"mg/L","hardMin":0},
     "WATER_DEPTH_M": {"unit": "m", "minimum": 0, "meaning": "Water column depth, not discharge or flow rate. No program-specific upper limit confirmed."},
     "PH": {
       "unit": "pH",

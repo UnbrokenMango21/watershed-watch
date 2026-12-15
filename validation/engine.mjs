@@ -20,7 +20,8 @@ const clamp = (v, lo = 0, hi = 100) => Math.max(lo, Math.min(hi, v));
 const mean = (arr) => arr.length ? arr.reduce((a, b) => a + b, 0) / arr.length : null;
 
 // Stable mobile unit IDs and their exact scale into the parameter's canonical unit.
-const enteredUnitScale = {
+export const enteredUnitScale = {
+  SEDIMENT_MG_L: { 'mg-l': 1 },
   PH: { 'ph-standard': 1 },
   DO_MG_L: { 'mg-o2-l': 1, 'umol-o2-l': 0.0319988 },
   DO_PERCENT: { percent: 1 },
@@ -712,6 +713,7 @@ function overallQuality(components, quality, historicalEffectiveWeight, hasError
 
 // 0.2.0 measurements record where and when each value was analyzed. Laboratory parameters may be
 // analyzed in the field only as a documented exception; reviewers see that exception, it is not penalized.
+const easternCalendar = new Intl.DateTimeFormat('sv-SE', {timeZone:'America/New_York'});
 function validateAnalysisProvenance(revision, measurements, rules, flags) {
   if (!isModernSchema(revision?.schema_version, rules)) return;
   const cfg = rules.analysisProvenance || {};
@@ -730,7 +732,10 @@ function validateAnalysisProvenance(revision, measurements, rules, flags) {
       flags.push(createFlag('ANALYSIS_PROVENANCE_MISSING', 'ERROR', 'COMPLETENESS', 'Record whether the value was analyzed in the field or laboratory, and when.', code, { affectsQualityComponent: 'method' }));
       continue;
     }
-    if (collected && analyzed.getTime() + toleranceMs < collected.getTime()) {
+    // Noon on a date-only record is a storage convention. A morning lab reading on
+    // that same day cannot be claimed to predate collection without a collection time.
+    const dayOnly=revision.time_imputed===true||revision.time_known===false;
+    if (collected && (dayOnly ? easternCalendar.format(analyzed)<easternCalendar.format(collected) : analyzed.getTime() + toleranceMs < collected.getTime())) {
       flags.push(createFlag('ANALYSIS_BEFORE_COLLECTION', 'ERROR', 'TEMPORAL', 'Analysis time occurs before the sample was collected.', code, { affectsQualityComponent: 'temporal' }));
     }
     if (submitted && analyzed.getTime() > submitted.getTime() + toleranceMs) {

@@ -23,7 +23,8 @@ export const parameterDefinitions: Array<{
   { key: "chloride", label: "Chloride", shortLabel: "Chloride", glyph: "Cl", decimals: 2 },
   { key: "sulfate", label: "Sulfate", shortLabel: "Sulfate", glyph: "SO₄", decimals: 2 },
   { key: "phosphate", label: "Phosphate (as P)", shortLabel: "Phosphate", glyph: "P", decimals: 2 },
-  { key: "discharge", label: "Discharge / Flow", shortLabel: "Discharge", glyph: "Q", decimals: 3 },
+  { key: "discharge", label: "Discharge", shortLabel: "Discharge", glyph: "Q", decimals: 3 },
+  { key: "sediment", label: "Sediment", shortLabel: "Sediment", glyph: "mg/L", decimals: 3, seriesOnly: true },
   { key: "waterDepth", label: "Water Depth", shortLabel: "Water Depth", glyph: "m", decimals: 3, seriesOnly: true },
 ];
 
@@ -40,15 +41,14 @@ export function CalciteIcon({ icon, label, scale = "s" }: { icon: string; label?
   });
 }
 
+// Public views mix exact and date-only visits. Their timestamps do not carry a precision
+// flag, so show the Eastern sampling date without implying a measured time of day.
 export function formatDateTime(iso: string) {
   return new Intl.DateTimeFormat("en-US", {
     month: "short",
     day: "numeric",
     year: "numeric",
-    hour: "numeric",
-    minute: "2-digit",
     timeZone: "America/New_York",
-    timeZoneName: "short",
   }).format(new Date(iso));
 }
 

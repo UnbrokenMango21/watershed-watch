@@ -1,5 +1,5 @@
 {
-  "catalogVersion": "1.2.0",
+  "catalogVersion": "1.3.0",
   "canonicalValuePolicy": "Firestore stores finite canonical numeric values; local drafts also retain the entered value and unit.",
   "supportPolicy": "FULLY_SUPPORTED: offered for new observations. RETIRED: keeps its parameter code, units and publication mapping for historical records, but is not offered for new observations. FEATURE_GATED: no contract yet.",
   "measurements": [
@@ -16,6 +16,7 @@
     {"uiKey":"phosphate","displayName":"Phosphate","support":"FULLY_SUPPORTED","parameterCode":"PHOSPHATE_MG_L","canonicalUnit":"mg/L as P","serializationTarget":"measurement"},
     {"uiKey":"flow","displayName":"Discharge / Flow","support":"FULLY_SUPPORTED","parameterCode":"DISCHARGE_M3_S","canonicalUnit":"m3/s","serializationTarget":"measurement"},
     {"uiKey":"waterDepth","displayName":"Water Depth","support":"FULLY_SUPPORTED","parameterCode":"WATER_DEPTH_M","canonicalUnit":"m","serializationTarget":"measurement"},
+    {"uiKey":"sediment","displayName":"Sediment","support":"FULLY_SUPPORTED","parameterCode":"SEDIMENT_MG_L","canonicalUnit":"mg/L","serializationTarget":"measurement","entrySurfaces":["collector-web","workbook"]},
     {"uiKey":"turbidity","displayName":"Turbidity","support":"FEATURE_GATED","reason":"No Phase 10 parameter code, validation rule, Firestore unit contract, or publishing mapping."},
     {"uiKey":"salinity","displayName":"Salinity","support":"FEATURE_GATED","reason":"No Phase 10 parameter code, validation rule, Firestore unit contract, or publishing mapping."},
     {"uiKey":"totalSuspendedSolids","displayName":"Total Suspended Solids","support":"FEATURE_GATED","reason":"No Phase 10 parameter code, validation rule, Firestore unit contract, or publishing mapping."},

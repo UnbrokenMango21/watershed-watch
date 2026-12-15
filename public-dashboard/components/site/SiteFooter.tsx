@@ -6,7 +6,10 @@ export function SiteFooter() {
       <div className="ww-wrap ww-footer-grid">
         <div className="ww-footer-brand">
           {/* eslint-disable-next-line @next/next/no-img-element -- static SVG lockup */}
-          <img src="/brand/watershed-watch-horizontal.svg" alt="Watershed Watch" width={147} height={30} />
+          <picture>
+            <source media="(prefers-color-scheme: dark)" srcSet="/brand/watershed-watch-horizontal-dark.svg" />
+            <img src="/brand/watershed-watch-horizontal.svg" alt="Watershed Watch" width={147} height={30} />
+          </picture>
           <p>Field observations of stream water quality in Central Pennsylvania, supporting watershed research at Penn State.</p>
         </div>
         <nav aria-label="Footer" className="ww-footer-nav">
@@ -17,7 +20,9 @@ export function SiteFooter() {
           <Link href="/about">About</Link>
           <Link href="/get-the-app">Get the App</Link>
         </nav>
-        <nav aria-label="Policies" className="ww-footer-nav">
+        <nav aria-label="Team access and policies" className="ww-footer-nav">
+          <a href="/collect">Collector sign-in</a>
+          <a href="/review">Reviewer sign-in</a>
           <Link href="/privacy">Privacy</Link>
           <Link href="/accessibility">Accessibility</Link>
           <Link href="/support">Support</Link>

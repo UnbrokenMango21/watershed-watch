@@ -9,6 +9,7 @@ import { DisplayNameError, updateOwnDisplayName } from '../profile/display_name.
 import { proposeCoordinates, decideCoordinates, lookupGeography } from '../profile/coordinate_proposals.mjs';
 import { AccessError, initializeMembership, requestReviewerAccess, decideReviewerAccess } from '../profile/access.mjs';
 import { postSubmissionMessage } from '../profile/discussion.mjs';
+import { collectorWorkspace as workspace } from '../profile/collector.mjs';
 import { runWorkbookImport } from '../profile/workbook_import.mjs';
 import { AccountDeletionError, deleteOwnAccount } from '../profile/account_deletion.mjs';
 import { publishApprovedSubmission, shouldHandleApprovalEvent } from '../publication/orchestrator.mjs';
@@ -93,8 +94,8 @@ export const updateMyDisplayName = onCall(
 
 // Membership changes always recheck revocation and current Auth state. A caller cannot
 // supply another UID or a role through a registration/access-request payload.
-function membershipCallable(operation) {
-  return onCall({ region: 'us-east4', maxInstances: 5, timeoutSeconds: 60 }, async request => {
+function membershipCallable(operation, options = {}) {
+  return onCall({ region: 'us-east4', maxInstances: 5, timeoutSeconds: 60, ...options }, async request => {
     if (!request.auth?.uid) throw new HttpsError('unauthenticated', 'Sign in to continue.');
     const bearer = /^Bearer\s+(.+)$/i.exec(request.rawRequest.headers.authorization ?? '');
     if (!bearer) throw new HttpsError('unauthenticated', 'Sign in again to continue.');
@@ -121,6 +122,7 @@ function membershipCallable(operation) {
   });
 }
 
+export const collectorWorkspace = membershipCallable(workspace, { timeoutSeconds: 180, memory: '1GiB', maxInstances: 3 });
 export const initializeMyAccount = membershipCallable(initializeMembership);
 export const requestMyReviewerAccess = membershipCallable(requestReviewerAccess);
 export const decideReviewerMembership = membershipCallable(decideReviewerAccess);

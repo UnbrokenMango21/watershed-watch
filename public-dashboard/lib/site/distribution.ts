@@ -18,12 +18,12 @@ export const channels: readonly Channel[] = [
     platform: "iPhone",
     status: "invitation",
     headline: "In testing, by invitation",
-    detail: "The iPhone app is in internal testing with the field team through Apple’s TestFlight. Team members are added by the project and receive an invitation by email. It is not in the App Store.",
+    detail: "Open your project invitation on your iPhone. Follow the link to install Watershed Watch through Apple’s TestFlight.",
   },
   {
     platform: "Android",
     status: "invitation",
     headline: "In testing, by invitation",
-    detail: "The Android app is in internal testing with the field team through Google Play. Team members are added by the project and install it from a Google Play testing link. It is not publicly listed on Google Play.",
+    detail: "Use the Google account you gave the field team. Open the testing link on your Android phone and install Watershed Watch from Google Play.",
   },
 ];

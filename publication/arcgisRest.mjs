@@ -100,8 +100,9 @@ export class ArcGISRestClient {
     if (!Number.isInteger(ids[key])) throw new ArcGISError(`Unknown ArcGIS dataset key '${key}'`, { code: 'ARCGIS_SCHEMA_MISMATCH' });
     return ids[key];
   }
-  async query(layerId, { where, outFields = '*', returnGeometry = false, orderByFields = null, resultRecordCount = null }) {
+  async query(layerId, { where, outFields = '*', returnGeometry = false, orderByFields = null, resultRecordCount = null, resultOffset = 0 }) {
     const params = { where, outFields, returnGeometry: String(returnGeometry) };
+    if (resultOffset) params.resultOffset = String(resultOffset);
     if (orderByFields) params.orderByFields = orderByFields; if (resultRecordCount != null) params.resultRecordCount = String(resultRecordCount);
     return (await this.post(`${this.layerUrl(layerId)}/query`, params)).features ?? [];
   }
@@ -152,9 +153,27 @@ export class ArcGISRestClient {
   }
   async refreshLatestForSite(siteFeature, buildLatestFeature) {
     const siteId = siteFeature.attributes.site_id; const obsId = await this.datasetId('observations');
-    const latestObservation = (await this.query(obsId, { where: `site_id = ${sqlString(siteId)}`, outFields: '*', returnGeometry: false, orderByFields: 'collected_at DESC, OBJECTID DESC', resultRecordCount: 1 }))[0];
+    // ArcGIS keeps immutable approved revisions. Count each visit once, even when
+    // its corrected collection date is earlier than the old date.
+    const where = 'site_id = ' + sqlString(siteId);
+    const total = await this.count(obsId, where);
+    const visits = new Map();
+    const seen = new Set();
+    for (let offset = 0; offset < total;) {
+      const page = await this.query(obsId, { where, orderByFields: 'OBJECTID ASC', resultRecordCount: 500, resultOffset: offset });
+      if (!page.length) throw new ArcGISConflictError('Incomplete observation history');
+      for (const feature of page) {
+        const a = feature.attributes;
+        const key = a.source_submission_id;
+        if (!key || seen.has(a.source_revision_id) || !Number.isInteger(a.revision_no)) throw new ArcGISConflictError('Invalid approved revision history');
+        seen.add(a.source_revision_id);
+        if (!visits.has(key) || visits.get(key).attributes.revision_no < a.revision_no) visits.set(key, feature);
+      }
+      offset += page.length;
+    }
+    const latestObservation = [...visits.values()].sort((a,b) => b.attributes.collected_at - a.attributes.collected_at || objectIdOf(b.attributes) - objectIdOf(a.attributes))[0];
     if (!latestObservation) throw new ArcGISConflictError(`No approved ArcGIS observation exists for site ${siteId}`);
-    const sampleCount = await this.count(obsId, `site_id = ${sqlString(siteId)}`); const latest = buildLatestFeature({ siteFeature, latestObservationFeature: latestObservation, sampleCount });
+    const sampleCount = visits.size; const latest = buildLatestFeature({ siteFeature, latestObservationFeature: latestObservation, sampleCount });
     const id = await this.datasetId('latest'); const existing = await this.findExactlyOneOrNone(id, 'site_id', siteId, { returnGeometry: true });
     if (!existing) { const [r] = await this.addFeatures(id, [latest]); return { created: true, objectId: r.objectId, sampleCount }; }
     if (existing.attributes.record_hash === latest.attributes.record_hash) return { created: false, objectId: objectIdOf(existing.attributes), sampleCount };

@@ -122,6 +122,10 @@ export async function applyReviewDecision({
       throw new ReviewConflictError(`Submission '${submissionId}' is not reviewable from status '${submission.status}'`);
     }
     // Separation of duties: whoever collected an observation cannot also decide it.
+    if (submission.desktop_revision_id) throw new ReviewConflictError('A new draft is in progress. Review the next submitted revision.');
+    if (submission.science_editors?.includes(reviewerUid)) {
+      throw new ReviewConflictError('You edited this observation. Another reviewer must decide it.');
+    }
     if (submission.collector_user_id === reviewerUid) {
       throw new ReviewConflictError('You collected this observation. Another reviewer must decide it.');
     }

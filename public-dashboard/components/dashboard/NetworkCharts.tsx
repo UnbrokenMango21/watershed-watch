@@ -196,7 +196,7 @@ function NetworkChartsReady({ records, sites }: { records: DashboardObservationR
       {mode === "chart" ? (
         <div className="network-chart-stage" data-view={view}>{chart ?? <p className="network-chart-summary">Nothing to chart for this choice yet.</p>}</div>
       ) : (
-        <div className="network-table">
+        <div className="network-table" role="region" aria-label="Chart data" tabIndex={0}>
           <table>
             <caption className="sr-only">{summary}</caption>
             <thead><tr>{headers.map((h) => <th key={h} scope="col">{h}</th>)}</tr></thead>
@@ -221,7 +221,7 @@ function NetworkChartsEmpty() {
           <li><strong>Discharge and water chemistry.</strong> Each sample&apos;s discharge against nitrate, phosphate, chloride, sulfate, conductivity or dissolved solids.</li>
           <li><strong>Temperature and dissolved oxygen.</strong> Each sample&apos;s water temperature against its dissolved oxygen.</li>
         </ul>
-        <span className="network-charts-empty-note">Sediment is not part of the published data yet, so it will show as not collected until it is added.</span>
+        <span className="network-charts-empty-note">A parameter appears here once it has published readings. Flow comparisons require both values from the same sample.</span>
       </div>
     </div>
   );

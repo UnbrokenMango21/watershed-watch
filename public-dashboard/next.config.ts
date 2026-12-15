@@ -37,6 +37,7 @@ const nextConfig: NextConfig = {
   // The reviewer console lives on its own origin so reviewer sign-in never shares the public site's.
   async redirects() {
     return [
+      { source: "/collect", destination: "https://review.watershedwatch.app/collect", permanent: false },
       { source: "/review", destination: "https://review.watershedwatch.app/review", permanent: false },
       { source: "/review/:path*", destination: "https://review.watershedwatch.app/review/:path*", permanent: false },
     ];
