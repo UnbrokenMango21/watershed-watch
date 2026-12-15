@@ -181,63 +181,38 @@ jobs:
             -maximum-test-execution-time-allowance 120 \
             CODE_SIGNING_ALLOWED=NO
 
-      - name: Archive with automatic CI signing
+      - name: Archive release without requesting a new development certificate
         id: archive
         shell: bash
         env:
-          KEY_PATH: ${{ steps.auth.outputs.key_path }}
-          KEY_ID: ${{ steps.auth.outputs.key_id }}
+          EXPECTED_VERSION: ${{ steps.release.outputs.marketing_version }}
+          EXPECTED_BUILD: ${{ steps.release.outputs.build_number }}
         run: |
           set -euo pipefail
           archive="$RUNNER_TEMP/PAWatershedWatch.xcarchive"
+          entitlements="$(dirname "$PROJECT_PATH")/PAWatershedWatch/PAWatershedWatch.entitlements"
           xcodebuild archive \
             -project "$PROJECT_PATH" \
             -scheme "$SCHEME" \
             -configuration Release \
             -destination 'generic/platform=iOS' \
             -archivePath "$archive" \
-            -allowProvisioningUpdates \
-            -authenticationKeyPath "$KEY_PATH" \
-            -authenticationKeyID "$KEY_ID" \
-            -authenticationKeyIssuerID "$ASC_ISSUER_ID" \
             DEVELOPMENT_TEAM="$APPLE_TEAM_ID" \
-            CODE_SIGN_STYLE=Automatic
+            CODE_SIGN_STYLE=Automatic CODE_SIGNING_ALLOWED=NO
+          python3 scripts/testflight_identity.py stage "$archive" "$entitlements"
           echo "archive=$archive" >> "$GITHUB_OUTPUT"
+          echo "entitlements=$entitlements" >> "$GITHUB_OUTPUT"
 
-      - name: Verify signed archive identity
+      - name: Request Apple distribution signing and verify the exported application
+        id: distribution
         shell: bash
         env:
           ARCHIVE: ${{ steps.archive.outputs.archive }}
-          EXPECTED_VERSION: ${{ steps.release.outputs.marketing_version }}
-          EXPECTED_BUILD: ${{ steps.release.outputs.build_number }}
-        run: |
-          set -euo pipefail
-          info="$ARCHIVE/Info.plist"
-          [ -f "$info" ] || { echo 'Archive Info.plist missing'; exit 1; }
-
-          archive_bundle="$(/usr/libexec/PlistBuddy -c 'Print :ApplicationProperties:CFBundleIdentifier' "$info")"
-          archive_version="$(/usr/libexec/PlistBuddy -c 'Print :ApplicationProperties:CFBundleShortVersionString' "$info")"
-          archive_build="$(/usr/libexec/PlistBuddy -c 'Print :ApplicationProperties:CFBundleVersion' "$info")"
-          signing_identity="$(/usr/libexec/PlistBuddy -c 'Print :ApplicationProperties:SigningIdentity' "$info" 2>/dev/null || true)"
-          team="$(/usr/libexec/PlistBuddy -c 'Print :ApplicationProperties:Team' "$info" 2>/dev/null || true)"
-
-          echo "Bundle:   $archive_bundle"
-          echo "Version:  $archive_version ($archive_build)"
-          echo "Team:     $team"
-          echo "Signing:  $signing_identity"
-
-          [ "$archive_bundle" = "$BUNDLE_ID" ] || { echo 'Archive bundle mismatch'; exit 1; }
-          [ "$archive_version" = "$EXPECTED_VERSION" ] || { echo 'Archive version mismatch'; exit 1; }
-          [ "$archive_build" = "$EXPECTED_BUILD" ] || { echo 'Archive build mismatch'; exit 1; }
-          [ "$team" = "$APPLE_TEAM_ID" ] || { echo 'Archive team mismatch'; exit 1; }
-
-      - name: Upload verified archive to App Store Connect / TestFlight
-        id: upload
-        shell: bash
-        env:
-          ARCHIVE: ${{ steps.archive.outputs.archive }}
+          ENTITLEMENTS: ${{ steps.archive.outputs.entitlements }}
           KEY_PATH: ${{ steps.auth.outputs.key_path }}
           KEY_ID: ${{ steps.auth.outputs.key_id }}
+          EXPECTED_VERSION: ${{ steps.release.outputs.marketing_version }}
+          EXPECTED_BUILD: ${{ steps.release.outputs.build_number }}
         run: |
           set -euo pipefail
           export_plist="$RUNNER_TEMP/ExportOptions.plist"
@@ -250,7 +225,7 @@ jobs:
             <key>method</key>
             <string>app-store-connect</string>
             <key>destination</key>
-            <string>upload</string>
+            <string>export</string>
             <key>teamID</key>
             <string>${APPLE_TEAM_ID}</string>
             <key>signingStyle</key>
@@ -271,6 +246,29 @@ jobs:
             -authenticationKeyPath "$KEY_PATH" \
             -authenticationKeyID "$KEY_ID" \
             -authenticationKeyIssuerID "$ASC_ISSUER_ID" \
+            2>&1 | tee "$RUNNER_TEMP/testflight-export.log"
+          shopt -s nullglob
+          ipas=("$export_dir"/*.ipa)
+          [[ ${#ipas[@]} == 1 ]] || { echo 'Expected one exported IPA'; exit 1; }
+          python3 scripts/testflight_identity.py verify "${ipas[0]}" "$ENTITLEMENTS"
+          shasum -a 256 "${ipas[0]}" > "$RUNNER_TEMP/verified-ipa.sha256"
+          echo "ipa=${ipas[0]}" >> "$GITHUB_OUTPUT"
+
+      - name: Validate and upload the verified IPA to TestFlight
+        shell: bash
+        env:
+          IPA: ${{ steps.distribution.outputs.ipa }}
+          KEY_PATH: ${{ steps.auth.outputs.key_path }}
+          KEY_ID: ${{ steps.auth.outputs.key_id }}
+        run: |
+          set -euo pipefail
+          export API_PRIVATE_KEYS_DIR
+          API_PRIVATE_KEYS_DIR="$(dirname "$KEY_PATH")"
+          cd "$RUNNER_TEMP"
+          shasum -a 256 -c verified-ipa.sha256
+          xcrun altool --validate-app "$IPA" --api-key "$KEY_ID" --api-issuer "$ASC_ISSUER_ID"
+          shasum -a 256 -c verified-ipa.sha256
+          xcrun altool --upload-package "$IPA" --api-key "$KEY_ID" --api-issuer "$ASC_ISSUER_ID" \
             2>&1 | tee "$RUNNER_TEMP/testflight-upload.log"
 
       - name: Release receipt
@@ -298,5 +296,6 @@ jobs:
           if-no-files-found: ignore
           retention-days: 14
           path: |
+            ${{ runner.temp }}/verified-ipa.sha256
             ${{ runner.temp }}/testflight-upload.log
             ${{ runner.temp }}/PAWatershedWatch.xcarchive/Info.plist

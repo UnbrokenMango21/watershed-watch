@@ -143,6 +143,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
+      - name: Check TestFlight identity and entitlement guards
+        run: python3 -m unittest discover -s tests/release
       - name: Generated and local files are not tracked
         shell: bash
         run: |

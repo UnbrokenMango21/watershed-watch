@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import type { DashboardObservationSeriesPoint } from "@/lib/data/DashboardDataSource";
 import { formatDateTime, formatShortDate } from "./dashboard-utils";
 
-export function TrendChart({ points, label, decimals }: { points: DashboardObservationSeriesPoint[]; label: string; decimals: number }) {
+export function TrendChart({ points, label, decimals, hasHistory }: { points: DashboardObservationSeriesPoint[]; label: string; decimals: number; hasHistory: boolean }) {
   const [hoveredIndex, setHoveredIndex] = useState<number | null>(null);
   // The drawing uses the container's real pixel size, so axis text renders at its CSS size
   // instead of shrinking with a fixed viewBox.
@@ -23,12 +23,13 @@ export function TrendChart({ points, label, decimals }: { points: DashboardObser
   }, [points.length]);
 
   if (points.length === 0) {
+    const parameter = label === "pH" ? label : label.toLowerCase();
     return (
       <div className="chart-empty" role="status">
         <div className="chart-grid" aria-hidden="true" />
         <div className="chart-empty-copy">
-          <strong>No {label.toLowerCase()} measurements in this range</strong>
-          <span>Choose another time range or parameter.</span>
+          <strong>{hasHistory ? `No ${parameter} measurements in this range` : `No published ${parameter} measurements at this site`}</strong>
+          <span>{hasHistory ? "Choose another time range or parameter." : "Choose another parameter or monitoring site."}</span>
         </div>
       </div>
     );
@@ -73,7 +74,12 @@ export function TrendChart({ points, label, decimals }: { points: DashboardObser
   const hovered = hoveredIndex === null ? null : ordered[hoveredIndex];
   const hoveredX = hovered ? xForTime(Date.parse(hovered.observedAt)) : 0;
   const hoveredY = hovered ? yFor(hovered.value) : 0;
-  const tooltipX = hoveredX > size.width - 190 ? hoveredX - 170 : hoveredX + 12;
+  const tooltipX = Math.max(6, Math.min(size.width - 164, hoveredX > size.width - 190 ? hoveredX - 170 : hoveredX + 12));
+  // Labels follow the actual sample dates, which can cluster at either end.
+  const middle = Math.floor((ordered.length - 1) / 2);
+  const middleX = xForTime(times[middle]);
+  const showMiddle = middleX - plot.left >= 122 && plot.right - middleX >= 122;
+  const labels = timeMin === timeMax ? [0] : showMiddle ? [0, middle, ordered.length - 1] : [0, ordered.length - 1];
   const tooltipY = Math.max(8, Math.min(hoveredY - 54, plot.bottom - 52));
 
   return (
@@ -126,9 +132,7 @@ export function TrendChart({ points, label, decimals }: { points: DashboardObser
           />
         ))}
 
-        {[0, Math.floor((ordered.length - 1) / 2), ordered.length - 1]
-          .filter((value, index, array) => array.indexOf(value) === index)
-          .map((index) => (
+        {labels.map((index) => (
             <text key={index} x={xForTime(times[index])} y={size.height - 8} textAnchor={index === 0 ? "start" : index === ordered.length - 1 ? "end" : "middle"} className="chart-axis-label">
               {formatShortDate(ordered[index].observedAt)}
             </text>
