@@ -1454,28 +1454,34 @@ textarea:focus-visible {
 .temp-figures {
   display: flex;
   align-items: center;
-  gap: 30px;
+  gap: clamp(12px, 3vw, 30px);
+  max-width: 100%;
+  overflow-wrap: anywhere;
 }
 
 .temp-arrow {
   color: var(--text-faint);
   margin-top: 12px;
+  flex: none;
 }
 
-.temp-note {
-  flex: 1 1 260px;
-  min-width: 240px;
-  margin: 0;
+.temp-precision {
+  max-width: 100%;
   font-size: var(--fs-sm);
-  color: var(--text-muted);
-  display: flex;
-  gap: 8px;
-  align-items: flex-start;
+  overflow-wrap: anywhere;
 }
 
-.temp-note > .icon {
-  color: var(--alert);
-  margin-top: 2px;
+.temp-precision summary {
+  color: var(--brand-700);
+  cursor: pointer;
+  font-weight: 600;
+  padding-block: 8px;
+}
+
+.temp-precision > span {
+  display: block;
+  margin-top: 6px;
+  color: var(--text-secondary);
 }
 
 .metric-row {
@@ -2803,6 +2809,7 @@ textarea:disabled {
   }
 
   .stack-table tbody tr {
+    width: auto;
     border: 1px solid var(--border);
     border-left-width: 3px;
     border-radius: var(--r-sm);
@@ -2815,13 +2822,32 @@ textarea:disabled {
     margin-top: 12px;
   }
 
+  /* Keep notes and field exceptions attached to their reading on narrow screens. */
+  .stack-table tbody tr:has(+ .note-row) {
+    margin-bottom: 0;
+    border-bottom: 0;
+    border-bottom-right-radius: 0;
+    border-bottom-left-radius: 0;
+  }
+
   .stack-table tbody tr.note-row {
-    display: none;
+    border-top: 0;
+    border-top-right-radius: 0;
+    border-top-left-radius: 0;
+  }
+
+  .stack-table .ctx-cell {
+    flex-wrap: wrap;
+  }
+
+  .stack-table :is(.ctx-range, .badge, .mvalue, .nowrap) {
+    white-space: normal;
   }
 
   .stack-table tbody td {
     display: grid;
-    grid-template-columns: minmax(92px, 0.36fr) 1fr;
+    grid-template-columns: minmax(92px, 0.36fr) minmax(0, 1fr);
+    overflow-wrap: anywhere;
     gap: 10px;
     padding: 8px 12px;
     border-bottom: 1px solid var(--border-soft);
@@ -2830,6 +2856,8 @@ textarea:disabled {
 
   .stack-table tbody td > * {
     grid-column: 2;
+    max-width: 100%;
+    min-width: 0;
   }
 
   .stack-table tbody td:last-child {

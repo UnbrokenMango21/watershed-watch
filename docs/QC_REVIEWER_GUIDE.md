@@ -17,9 +17,15 @@ identifier, and filter by records that need attention, have environmental alerts
 
 ## Reading a record
 
-Each record opens with what the collector recorded: the site, who collected it and when, the method
-and instrument, the measurements (the entered value and unit next to the stored canonical value), and
-any field notes. Validation findings are grouped by severity:
+Check the site, collector, time, method and instrument before comparing readings. Entered measurements
+keep their original values and units. The water temperature panel shows the alternate unit alongside
+the entered reading. An approximation sign marks a shortened conversion. Open **Stored conversion**
+to inspect all saved digits. Display rounding never changes the record or the CSV export.
+
+Read the notes and field analysis exceptions below each measurement, including on a phone. Check the
+calculation notes against the field sheet before accepting a calculated discharge.
+
+## Validation findings
 
 - **Blocking errors** break a validation rule. Approval is unavailable until the collector files a
   corrected revision.

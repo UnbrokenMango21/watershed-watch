@@ -9,8 +9,8 @@
  *
  * Every scientific field here is display-only. There are no edit controls
  * anywhere: corrections are made by the collector as a new revision, never by a
- * reviewer mutating submitted science. Entered and canonical values are printed
- * exactly as stored — the console never converts.
+ * reviewer mutating submitted science. Entered values are printed exactly as stored. Only the alternate
+ * temperature display is abbreviated, with the stored digits available below.
  */
 import Link from 'next/link';
 import { Fragment, useCallback, useEffect, useState, type ReactNode } from 'react';
@@ -43,6 +43,7 @@ import {
   NOT_RECORDED,
   formatBoolean,
   formatBytes,
+  formatConvertedTemperature,
   formatEastern,
   formatEasternDate,
   formatEasternTime,
@@ -141,6 +142,7 @@ function Temperature({ revision, context }: { revision: RevisionDoc | null; cont
   const enteredCelsius = revision.temp_entered_unit === 'C';
   const derivedValue = enteredCelsius ? revision.temp_f : revision.temp_c;
   const derivedUnit = enteredCelsius ? 'F' : 'C';
+  const conversion = formatConvertedTemperature(derivedValue);
   return (
     <div className="temp-panel">
       <div className="temp-figures">
@@ -159,25 +161,28 @@ function Temperature({ revision, context }: { revision: RevisionDoc | null; cont
         </div>
         <Icon name="chevronRight" size={18} className="temp-arrow" />
         <div className="figure-canonical">
-          <span className="figure-label">Canonical</span>
+          <span className="figure-label">
+            Converted{conversion?.rounded && <span className="sr-only">, rounded</span>}
+          </span>
           <span className="figure">
-            {derivedValue == null ? (
+            {!conversion ? (
               <span className="figure-missing">{NOT_AVAILABLE}</span>
             ) : (
               <>
-                {formatNumber(derivedValue)}
+                {conversion.rounded && <span aria-hidden="true">≈</span>}
+                {conversion.display}
                 <span className="figure-unit">°{derivedUnit}</span>
               </>
             )}
           </span>
         </div>
       </div>
-      <p className="temp-note">
-        <Icon name="info" size={14} />
-        <span>
-          Both readings are stored exactly as submitted.
-        </span>
-      </p>
+      {conversion?.rounded && (
+        <details className="temp-precision">
+          <summary>Stored conversion</summary>
+          <span>{conversion.stored} °{derivedUnit}</span>
+        </details>
+      )}
       <div className="temp-context">
         <span className="temp-context-label">At this site</span>
         <ReadingContextCell state={context} code="WATER_TEMP_C" unit="degC" value={revision.temp_c} label="Water temperature" collectedAt={revision.collected_at} />

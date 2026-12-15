@@ -109,6 +109,16 @@ export function formatElapsed(since: unknown, now: number): string {
   return `${minutes}m`;
 }
 
+/** Display only. Never recompute the other unit or round an entered measurement. */
+export function formatConvertedTemperature(value: Nullable<number>) {
+  if (typeof value !== 'number' || !Number.isFinite(value)) return null;
+  const stored = String(value);
+  const short = Number(value.toFixed(2));
+  // A small, nonzero conversion must never appear as a measured zero.
+  const display = String(short === 0 && value !== 0 ? Number(value.toPrecision(3)) : short);
+  return { display, stored, rounded: stored !== display };
+}
+
 /** Numbers straight from Firestore, with fallback words for null/undefined/NaN. */
 export function formatNumber(value: Nullable<number>, fractionDigits?: number, fallback: string = EMPTY): string {
   if (value == null || typeof value !== 'number' || Number.isNaN(value)) return fallback;

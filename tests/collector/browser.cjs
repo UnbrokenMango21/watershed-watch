@@ -109,6 +109,10 @@ async function seed() {
       fixture(golden.revision, {
         ...links,
         revision_id: rev.id,
+        // Keep the exact alternate-unit float from a native field save through lab completion.
+        ...(i === 0
+          ? { temp_entered_value: 11.4, temp_entered_unit: 'C', temp_c: 11.4, temp_f: 52.519999999999996 }
+          : {}),
         revision_status: draft ? 'DRAFT' : 'SUBMITTED',
         collected_at: collected,
         collection_stage,
@@ -247,7 +251,9 @@ async function exercise(browser) {
   assert.equal(await page.locator('#value-DISCHARGE_M3_S').inputValue(), '0.5');
   const sm = page.locator('#value-SEDIMENT_MG_L');
   await sm.fill('0');
-  await page.getByLabel(/sediment.*analyzed/i).fill('2026-08-09T13:30');
+  await page.getByLabel(/sediment.*analysis setting/i).selectOption('FIELD');
+  await page.getByLabel('Field exception reason').fill('Mobile lab on site for this collection.');
+  await page.getByLabel(/sediment.*analyzed/i).fill('2026-08-08T16:45');
   await page.getByLabel(/sediment.*method/i).fill('Gravimetric');
   await page.getByLabel('Work status').selectOption('LAB_COMPLETED');
   await button(page, 'Save draft').click();
@@ -293,6 +299,9 @@ async function exercise(browser) {
   };
   await wait(review, review.locator('[data-decision="APPROVE"]'));
   await review.waitForTimeout(1000);
+  const temperatures = review.locator('.temp-figures .figure');
+  assert.equal(await temperatures.first().textContent(), '11.4°C');
+  assert.equal(await temperatures.last().textContent(), '≈52.52°F');
   await view(review, 'quality-review');
   await review.emulateMedia({ colorScheme: 'dark' });
   for (const width of [1200, 1024, 390, 320]) {
@@ -309,6 +318,28 @@ async function exercise(browser) {
     assert.equal(await menu.getAttribute('aria-expanded'), 'false');
     assert.equal(await menu.evaluate((el) => el === document.activeElement), true);
     if (width === 320) {
+      const exact = review.locator('.temp-precision');
+      await exact.locator('summary').press('Enter');
+      assert.equal(await exact.locator('span').innerText(), '52.519999999999996 °F');
+      await exact.scrollIntoViewIfNeeded();
+      await view(review, 'review-temperature-320');
+      await exact.locator('summary').press('Enter');
+      const notes = review.locator('.stack-table .note-row');
+      const flowNote = notes.filter({ hasText: 'Sum of area' });
+      const exception = notes.filter({ hasText: 'Mobile lab on site' });
+      assert(await flowNote.isVisible(), 'Discharge source notes must stay visible');
+      assert(await exception.isVisible(), 'A reviewer must see the field exception');
+      await flowNote.scrollIntoViewIfNeeded();
+      await view(review, 'review-notes-320');
+      await exception.scrollIntoViewIfNeeded();
+      await view(review, 'review-exception-320');
+      assert(await notes.evaluateAll((rows) =>
+        rows.every((row) => {
+          const parent = row.closest('table').getBoundingClientRect();
+          const box = row.getBoundingClientRect();
+          return box.left >= parent.left && box.right <= parent.right && row.scrollWidth <= row.clientWidth;
+        }),
+      ));
       const provenance = review.locator('details.disclosure').filter({ hasText: 'Technical provenance' });
       await provenance.locator('summary').click();
       await view(review, 'review-history-320');
