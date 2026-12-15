@@ -7,7 +7,7 @@ import AuthGate, { useSession } from '@/components/AuthGate';
 import { IdentityReveal } from '@/components/IdentityReveal';
 import { Icon } from '@/components/icons';
 import { clientAuth, clientDb, collectorAction, accountAction } from '@/lib/firebase-client';
-import { formatEasternDate, toDate } from '@/lib/format';
+import { formatEasternDate, formatEasternTime, toDate } from '@/lib/format';
 import { dayString, label, problem, type Comparison, type Settings, type Site, type Visit } from './model';
 import { Batch } from './Batch';
 import { Editor } from './Editor';
@@ -106,6 +106,7 @@ function Workspace() {
   const [siteFilter, setSite] = useState('');
   const [search, setSearch] = useState('');
   const [mine, setMine] = useState(false);
+  const returnTo = useRef<{ id: string; top: number } | undefined>(undefined);
   const [sort, setSort] = useState('recent');
 
   useEffect(() => {
@@ -137,12 +138,28 @@ function Workspace() {
   const go = useCallback((dest: string, comparison?: Comparison, success?: string) => {
     if (dirty.current && !window.confirm('Discard unsaved changes?')) return;
     dirty.current = false;
+    if (success) returnTo.current = undefined;
     setNotice(success || '');
     setCompare(comparison);
     setScreen(dest);
     history.pushState({}, '', location.pathname + (dest === 'list' ? '' : '#' + dest));
-    window.scrollTo(0, 0);
+    if (dest !== 'list' || !returnTo.current) window.scrollTo(0, 0);
   }, []);
+  function openVisit(id: string) {
+    returnTo.current = { id, top: window.scrollY };
+    go(id);
+  }
+  useEffect(() => {
+    const last = returnTo.current;
+    if (screen !== 'list' || !last || !config || !visits) return;
+    returnTo.current = undefined;
+    const row = document.getElementById('visit-' + last.id);
+    if (!row) return;
+    window.scrollTo(0, last.top);
+    row.focus({ preventScroll: true });
+    const box = row.getBoundingClientRect();
+    if (box.top < 40 || box.bottom > window.innerHeight) row.scrollIntoView({ block: 'center' });
+  }, [screen, config, visits]);
   useEffect(() => {
     let generation = 0;
     const stop = onSnapshot(
@@ -341,7 +358,10 @@ function Workspace() {
             if (!e.currentTarget.contains(e.relatedTarget)) e.currentTarget.open = false;
           }}
           onKeyDown={(e) => {
-            if (e.key === 'Escape') e.currentTarget.open = false;
+            if (e.key === 'Escape') {
+              e.currentTarget.open = false;
+              e.currentTarget.querySelector('summary')?.focus();
+            }
           }}
         >
           <summary aria-label="Account menu">
@@ -449,7 +469,17 @@ function Workspace() {
                   {selecting ? 'Cancel selection' : 'Select visits'}
                 </button>
               </div>
-              <div className="cw-tabs" aria-label="Filter by status">
+              <label className="cw-compact-tabs">
+                Status
+                <select value={filter} onChange={(e) => setFilter(e.target.value)}>
+                  {Object.entries(filters).map(([name, test]) => (
+                    <option key={name} value={name}>
+                      {name} ({matches.filter(test).length})
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <div className="cw-tabs cw-status-tabs" role="group" aria-label="Filter by status">
                 {Object.entries(filters).map(([name, test]) => (
                   <button key={name} aria-pressed={filter === name} onClick={() => setFilter(name)}>
                     {name} <span>{matches.filter(test).length}</span>
@@ -509,7 +539,7 @@ function Workspace() {
                         <tr
                           key={v.submission_id}
                           className={selected.includes(v.submission_id) ? 'cw-picked' : ''}
-                          onClick={() => (selecting ? toggle(v.submission_id) : go(v.submission_id))}
+                          onClick={() => (selecting ? toggle(v.submission_id) : openVisit(v.submission_id))}
                         >
                           <td>
                             {selecting && (
@@ -530,8 +560,9 @@ function Workspace() {
                             <button
                               onClick={(e) => {
                                 e.stopPropagation();
-                                go(v.submission_id);
+                                openVisit(v.submission_id);
                               }}
+                              id={'visit-' + v.submission_id}
                               aria-label={
                                 'Open ' +
                                 lookup.get(v.site_id)?.name +
@@ -549,7 +580,12 @@ function Workspace() {
                           <td>
                             {v.current_revision_no + (v.status !== 'DRAFT' && v.desktop_revision_id ? 1 : 0)}
                           </td>
-                          <td>{formatEasternDate(v.updated_at)}</td>
+                          <td>
+                            {formatEasternDate(v.updated_at)}
+                            {v.updated_at && (
+                              <span className="cw-updated"> · {formatEasternTime(v.updated_at)}</span>
+                            )}
+                          </td>
                           <td>
                             <Icon name="chevronRight" size={16} />
                           </td>

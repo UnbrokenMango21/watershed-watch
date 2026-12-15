@@ -49,33 +49,29 @@ async function seed() {
     });
     const role = uid === 'review' ? 'QC_REVIEWER' : uid === 'manager' ? 'ADMIN' : 'COLLECTOR';
     await auth.setCustomUserClaims(uid, { role });
-    await db
-      .doc('users/' + uid)
-      .set({
-        active: true,
-        role,
-        display_name: displayName,
-        verified_email: props.email,
-        lab_access: uid === 'lab',
-        updated_at: new Date(),
-      });
+    await db.doc('users/' + uid).set({
+      active: true,
+      role,
+      display_name: displayName,
+      verified_email: props.email,
+      lab_access: uid === 'lab',
+      updated_at: new Date(),
+    });
   }
   for (let i = 0; i < sites.length; i++) {
     const site_id = 'brook-' + i;
-    await db
-      .doc('siteCatalog/' + site_id)
-      .set({
-        site_id,
-        site_name_display: sites[i],
-        site_name_public: sites[i],
-        site_code: 'W0' + (i + 1),
-        active: true,
-        publication_approved: true,
-        latitude: 40.7934,
-        longitude: -77.86,
-        site_tolerance_m: 40,
-        updated_at: new Date(),
-      });
+    await db.doc('siteCatalog/' + site_id).set({
+      site_id,
+      site_name_display: sites[i],
+      site_name_public: sites[i],
+      site_code: 'W0' + (i + 1),
+      active: true,
+      publication_approved: true,
+      latitude: 40.7934,
+      longitude: -77.86,
+      site_tolerance_m: 40,
+      updated_at: new Date(),
+    });
   }
   for (let i = 0; i < 11; i++) {
     const submission_id = i === 0 ? id : randomUUID(),
@@ -222,11 +218,22 @@ async function exercise(browser) {
   await view(page, 'observations-dark');
   await page.setViewportSize({ width: 390, height: 844 });
   await view(page, 'observations-mobile');
+  const statusPicker = page.locator('.cw-compact-tabs select');
+  await statusPicker.selectOption('Awaiting lab');
+  assert.equal(await page.locator('.cw-table tbody tr').count(), 2);
+  await statusPicker.selectOption('All visits');
   await page.setViewportSize({ width: 1440, height: 960 });
   await page.emulateMedia({ colorScheme: 'light' });
   await page.getByRole('row').filter({ hasText: 'Mill Creek' }).first().getByRole('button').click();
   await wait(page, button(page, 'Lab and flow'));
   await view(page, 'editor');
+  await page.context().grantPermissions(['clipboard-read', 'clipboard-write'], { origin: root });
+  await button(page, 'Copy visit link').click();
+  assert.equal(await page.evaluate(() => navigator.clipboard.readText()), root + '/collect#' + id);
+  await button(page, 'Observations').last().click();
+  await page.waitForFunction(() => document.activeElement.id.startsWith('visit-'));
+  await page.keyboard.press('Enter');
+  await wait(page, button(page, 'Lab and flow'));
   await button(page, 'Lab and flow').click();
   await view(page, 'laboratory');
   await button(page, 'Calculate').click();
@@ -254,6 +261,9 @@ async function exercise(browser) {
   await page.emulateMedia({ colorScheme: 'dark' });
   await page.evaluate(() => scrollTo(0, 0));
   await view(page, 'lab-mobile');
+  await page.getByRole('combobox', { name: 'Section', exact: true }).selectOption('Summary');
+  await view(page, 'summary-mobile');
+  await page.getByRole('combobox', { name: 'Section', exact: true }).selectOption('Lab and flow');
   await page.setViewportSize({ width: 1440, height: 960 });
   await button(page, 'Review visit').click();
   await view(page, 'summary');
@@ -284,6 +294,31 @@ async function exercise(browser) {
   await wait(review, review.locator('[data-decision="APPROVE"]'));
   await review.waitForTimeout(1000);
   await view(review, 'quality-review');
+  await review.emulateMedia({ colorScheme: 'dark' });
+  for (const width of [1200, 1024, 390, 320]) {
+    await review.setViewportSize({ width, height: 844 });
+    await view(review, 'quality-review-' + width);
+    if (width >= 1200) continue;
+    const menu = button(review, 'Menu');
+    await menu.focus();
+    await review.keyboard.press('Enter');
+    await review.keyboard.press('Tab');
+    assert.equal(await review.evaluate(() => document.activeElement.getAttribute('href')), '/review');
+    await view(review, 'review-menu-' + width);
+    await review.keyboard.press('Escape');
+    assert.equal(await menu.getAttribute('aria-expanded'), 'false');
+    assert.equal(await menu.evaluate((el) => el === document.activeElement), true);
+    if (width === 320) {
+      const provenance = review.locator('details.disclosure').filter({ hasText: 'Technical provenance' });
+      await provenance.locator('summary').click();
+      await view(review, 'review-history-320');
+      await provenance.locator('summary').click();
+      await review.locator('.decision-choices').scrollIntoViewIfNeeded();
+      await view(review, 'review-decision-320');
+    }
+  }
+  await review.setViewportSize({ width: 1440, height: 960 });
+  await review.emulateMedia({ colorScheme: 'light' });
   await decision('NEEDS_CORRECTION', 'Request correction', 'Check the pH against the notebook.');
   await page.goto(root + '/collect#' + id);
   await wait(page, page.getByLabel('Reason for revision'));

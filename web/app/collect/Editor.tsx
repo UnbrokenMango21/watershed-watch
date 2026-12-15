@@ -40,6 +40,50 @@ const names: Record<string, string> = {
   water_clarity: 'Water clarity',
   water_color: 'Water color',
 };
+function VisitLink({ id }: { id: string }) {
+  const [result, setResult] = useState<'copied' | 'manual'>();
+  useEffect(() => {
+    if (result !== 'copied') return;
+    const timer = window.setTimeout(() => setResult(undefined), 3500);
+    return () => window.clearTimeout(timer);
+  }, [result]);
+  const url = () => new URL('/collect#' + encodeURIComponent(id), location.origin).href;
+  async function copy() {
+    try {
+      await navigator.clipboard.writeText(url());
+      setResult('copied');
+    } catch {
+      setResult('manual');
+    }
+  }
+  return (
+    <div className="cw-visit-link">
+      <button type="button" className="cw-link" onClick={copy}>
+        <Icon name={result === 'copied' ? 'check' : 'copy'} size={16} />
+        <span aria-live="polite">{result === 'copied' ? 'Link copied' : 'Copy visit link'}</span>
+      </button>
+      {result === 'manual' && (
+        <input
+          readOnly
+          aria-label="Visit link"
+          value={url()}
+          onFocus={(e) => e.currentTarget.select()}
+          onClick={(e) => e.currentTarget.select()}
+        />
+      )}
+    </div>
+  );
+}
+
+function summaryTime(value: string) {
+  const [day, clock] = value.split('T');
+  return dayLabel(day) + (clock ? ' at ' + clock.slice(0, 5) + ' Eastern' : ' · time not recorded');
+}
+
+function describe(items: Array<string | number | null | undefined>) {
+  return [...new Set(items.map((s) => String(s ?? '').trim()).filter(Boolean))].join(' · ');
+}
+
 export function Editor({ id, sites, config, go, dirty, offline, own, comparison, visit }: Props) {
   const creating = id === 'new';
   const [detail, setDetail] = useState<Detail>();
@@ -303,10 +347,13 @@ export function Editor({ id, sites, config, go, dirty, offline, own, comparison,
   };
   return (
     <div className="cw-editor">
-      <button type="button" className="cw-link cw-back" onClick={origin}>
-        <Icon name="back" size={16} />
-        Observations
-      </button>
+      <div className="cw-breadcrumb">
+        <button type="button" className="cw-link cw-back" onClick={origin}>
+          <Icon name="back" size={16} />
+          Observations
+        </button>
+        {!creating && <VisitLink id={id} />}
+      </div>
       <div className="cw-heading">
         <div>
           <h1>{creating ? 'New observation' : site?.name || 'Observation'}</h1>
@@ -343,7 +390,21 @@ export function Editor({ id, sites, config, go, dirty, offline, own, comparison,
           {own && <a href="/my-observations">Review messages</a>}
         </p>
       )}
-      <div className="cw-tabs cw-sticky" aria-label="Observation sections">
+      <label className="cw-compact-tabs cw-sticky">
+        Section
+        <select
+          value={tab}
+          onChange={(e) => {
+            setSection(e.target.value);
+            window.scrollTo(0, 0);
+          }}
+        >
+          {tabs.map((t) => (
+            <option key={t}>{t}</option>
+          ))}
+        </select>
+      </label>
+      <div className="cw-tabs cw-sticky cw-sections" role="group" aria-label="Observation sections">
         {tabs.map((t) => (
           <button
             key={t}
@@ -379,14 +440,24 @@ export function Editor({ id, sites, config, go, dirty, offline, own, comparison,
         {tab === 'Summary' && (
           <section className="cw-section">
             <h2>Review the visit</h2>
-            <p>
-              {site?.name || 'Choose a site'} · {dayLabel(date[0])}
-              {date[1] ? ' at ' + date[1] + ' Eastern' : ' · time not recorded'}
-            </p>
-            <p>
-              {[fields.data_collected_by, fields.test_type, fields.method_name].filter(Boolean).join(' · ')}
-            </p>
+            <p>{summaryTime(String(fields.collected || ''))}</p>
             <dl className="cw-summary">
+              <div>
+                <dt>Collected by</dt>
+                <dd>
+                  {describe([fields.data_collected_by, fields.collector_organization]) || 'Not recorded'}
+                </dd>
+              </div>
+              <div>
+                <dt>Method</dt>
+                <dd>
+                  {describe([
+                    fields.test_type_other || fields.test_type,
+                    fields.method_name,
+                    fields.instrument_other || fields.instrument_name,
+                  ]) || 'Not recorded'}
+                </dd>
+              </div>
               {Object.keys(config.visuals[detail?.schema || '0.3.0'] || {}).map((k) => (
                 <div key={k}>
                   <dt>{names[k]}</dt>
@@ -410,8 +481,19 @@ export function Editor({ id, sites, config, go, dirty, offline, own, comparison,
                     <div key={p.code}>
                       <dt>{p.name}</dt>
                       <dd>
-                        {valueText(science.readings[p.code])}{' '}
-                        {science.readings[p.code].analyzed?.replace('T', ' ')}
+                        {valueText(science.readings[p.code])}
+                        <small>
+                          {describe([
+                            science.readings[p.code].method,
+                            science.readings[p.code].instrument,
+                            science.readings[p.code].analyzed &&
+                              summaryTime(science.readings[p.code].analyzed!),
+                          ])}
+                        </small>
+                        {science.readings[p.code].notes && <small>{science.readings[p.code].notes}</small>}
+                        {science.readings[p.code].exception && (
+                          <small>{science.readings[p.code].exception}</small>
+                        )}
                       </dd>
                     </div>
                   ),
@@ -598,7 +680,7 @@ export function Editor({ id, sites, config, go, dirty, offline, own, comparison,
                     (dirty.current
                       ? 'Unsaved changes'
                       : detail?.draft && !detail.locked
-                        ? 'Saving here prevents further phone edits to this draft.'
+                        ? 'After the first web save, this visit is read-only on the phone.'
                         : '')}
               </span>
               <button
