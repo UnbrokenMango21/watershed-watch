@@ -692,6 +692,17 @@ final class ModelTests: XCTestCase {
         XCTAssertEqual(stored[1].measurements.first { $0.parameterCode == "NITRATE_MG_L" }?.value, 1.3)
     }
 
+    @MainActor
+    func testCollectorLinkUsesOnlyTheObservationIDInTheFragment() throws {
+        let id = UUID()
+        let link = try XCTUnwrap(AppLinks.observation(id))
+        XCTAssertEqual(link.scheme, "https")
+        XCTAssertEqual(link.host, "review.watershedwatch.app")
+        XCTAssertEqual(link.path, "/collect")
+        XCTAssertNil(link.query)
+        XCTAssertEqual(link.fragment, id.uuidString.lowercased())
+    }
+
     /// Once a revision is persisted for submission, the cloud draft sync must leave it to the submission
     /// sync; a correction draft (a new revision) still synchronizes.
     @MainActor

@@ -775,6 +775,10 @@ final class ObservationDraft {
     }
 }
 
+enum FieldHandoff: Equatable {
+    case local, sending, ready, onWeb, failed
+}
+
 @MainActor
 @Observable
 final class AppModel {
@@ -816,7 +820,15 @@ final class AppModel {
     var connection: ConnectionState = .online
     var syncState: SyncState = .synced
     var workflowState: WorkflowState = .draft
-    var draft: ObservationDraft?
+    var draft: ObservationDraft? {
+        didSet {
+            if oldValue?.revisionID != draft?.revisionID {
+                fieldHandoff = .local
+            }
+        }
+    }
+    private(set) var fieldHandoff: FieldHandoff = .local
+    private(set) var webWorkflow: WorkflowState = .draft
     var records: [ObservationRecord] = []
     var sites: [Site] = []
     var sitesLoading = false
@@ -1081,7 +1093,7 @@ final class AppModel {
     }
 
     func saveFieldCollection() {
-        guard let draft else { return }
+        guard let draft, fieldHandoff != .onWeb, fieldHandoff != .sending else { return }
         draft.fieldCollectedAt = .now
         draft.collectionStage = draft.labResultsPending ? .labPending : .fieldCollected
         draft.currentStep = 4
@@ -1092,18 +1104,32 @@ final class AppModel {
 
     /// Queued behind any pending submission sync. Whether the draft still needs a cloud copy is decided
     /// when the work runs, because the collector may have submitted it while earlier work was in flight.
-    private func synchronizeFieldDraft() {
-        guard draft != nil, remote != nil, connection == .online else { return }
+    func synchronizeFieldDraft() {
+        guard draft?.fieldCollectedAt != nil, fieldHandoff != .onWeb, fieldHandoff != .sending,
+              remote != nil, connection == .online else { return }
         syncQueue.enqueue { [weak self] in await self?.synchronizeFieldDraftNow() }
     }
 
     private func synchronizeFieldDraftNow() async {
-        guard let draft, let remote, connection == .online else { return }
+        guard let draft, let remote, ownerUID == draft.ownerUID, fieldHandoff != .onWeb, connection == .online else { return }
         let persisted = try? store.snapshot(ownerUID: draft.ownerUID, submissionID: draft.id)
-        guard Self.fieldDraftNeedsCloudSync(draft, persisted: persisted),
-              let snapshot = try? draft.canonicalSnapshot(forDraft: true) else { return }
-        do { try await remote.saveFieldDraft(snapshot); syncState = .synced }
-        catch { syncState = .failed; workflowError = "Field collection remains saved on this phone. Reconnect and save again to synchronize it." }
+        guard Self.fieldDraftNeedsCloudSync(draft, persisted: persisted) else { return }
+        let savedAt = draft.lastSaved
+        fieldHandoff = .sending
+        do {
+            let snapshot = try draft.canonicalSnapshot(forDraft: true)
+            try await remote.saveFieldDraft(snapshot)
+            guard self.draft === draft, ownerUID == draft.ownerUID, fieldHandoff != .onWeb else { return }
+            guard savedAt == draft.lastSaved else { fieldHandoff = .local; return }
+            fieldHandoff = .ready
+            syncState = .synced
+            workflowError = nil
+        } catch {
+            guard self.draft === draft, ownerUID == draft.ownerUID, fieldHandoff != .onWeb else { return }
+            fieldHandoff = .failed
+            syncState = .failed
+            workflowError = (error as? CanonicalizationError)?.localizedDescription ?? "Your visit stays on this phone. Reconnect and retry the save."
+        }
     }
 
     /// A saved field collection gets a cloud draft only until its revision is submitted. Once that revision
@@ -1115,6 +1141,7 @@ final class AppModel {
     }
 
     func resumeObservation() {
+        guard fieldHandoff != .onWeb else { return }
         guard let draft else { startNewObservation(); return }
         let route: HomeRoute = switch draft.currentStep {
         case 1: .selectSite
@@ -1147,6 +1174,7 @@ final class AppModel {
     }
 
     func submitDraft() {
+        guard fieldHandoff != .onWeb else { workflowError = "Continue this observation on the web."; return }
         guard let draft else { return }
         do {
             let snapshot = try draft.canonicalSnapshot()
@@ -1280,16 +1308,28 @@ final class AppModel {
         guard !sameSession else { return }
         remoteListener?.remove(); remoteListener = nil
         sites = (try? store.cachedSites()) ?? []
+        fieldHandoff = .local
+        workflowState = .draft
+        workflowError = nil
         draft = try? store.loadDraft(ownerUID: user.uid, sites: sites)
         if let draft { attachAutosave(to: draft) }
         reloadRecords()
-        remoteListener = remote?.listen(ownerUID: user.uid) { [weak self] id, workflow, comment, validation, flags in
-            guard let self else { return }
+        remoteListener = remote?.listen(ownerUID: user.uid, onWeb: { [weak self] id, number, state in
+            guard let self, self.ownerUID == user.uid, let draft = self.draft,
+                  draft.id == id, draft.revisionNumber <= number, self.workflowState == .draft else { return }
+            self.webWorkflow = state
+            if self.fieldHandoff != .onWeb {
+                self.fieldHandoff = .onWeb
+                self.homePath = []
+            }
+        }) { [weak self] id, workflow, comment, validation, flags in
+            guard let self, self.ownerUID == user.uid else { return }
             do {
                 let reason = comment ?? flags.first(where: { $0.severity == "ERROR" })?.message
                 try self.store.updateRemoteState(ownerUID: user.uid, submissionID: id, workflow: workflow, sync: .synced, correctionReason: reason, validation: validation, flags: flags)
                 self.reloadRecords()
-                if self.records.first(where: { $0.id == id }) != nil {
+                if self.draft?.id == id, self.fieldHandoff != .onWeb,
+                   self.records.contains(where: { $0.id == id }) {
                     self.workflowState = workflow
                 }
             } catch { self.workflowError = error.localizedDescription }
@@ -1316,6 +1356,8 @@ final class AppModel {
     }
 
     private func saveDraft(_ value: ObservationDraft) {
+        guard fieldHandoff != .onWeb else { return }
+        if fieldHandoff == .ready || fieldHandoff == .failed { fieldHandoff = .local }
         do { try store.save(value); syncState = .savedLocally }
         catch { workflowError = "This draft could not be saved on this phone." }
     }
@@ -1340,7 +1382,8 @@ final class AppModel {
                     let acknowledged = try await remote.sync(snapshot)
                     try store.markQueue(item, state: "CONFIRMED", error: nil)
                     try store.updateRemoteState(ownerUID: ownerUID, submissionID: id, workflow: acknowledged, sync: .synced, correctionReason: nil, validation: nil, flags: [])
-                    syncState = .synced; workflowState = acknowledged
+                    syncState = .synced
+                    if draft?.id == id, fieldHandoff != .onWeb { workflowState = acknowledged }
                 } catch {
                     try? store.markQueue(item, state: "RETRYABLE_FAILURE", error: error.localizedDescription)
                     try? store.updateRemoteState(ownerUID: ownerUID, submissionID: id, workflow: records.first(where: { $0.id == id })?.workflow ?? .submitted, sync: .failed, correctionReason: nil, validation: nil, flags: [])

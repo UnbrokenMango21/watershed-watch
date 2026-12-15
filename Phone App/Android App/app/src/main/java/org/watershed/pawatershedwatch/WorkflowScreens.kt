@@ -256,7 +256,8 @@ fun MeasurementsScreen(model: AppViewModel, onBack: () -> Unit, onNext: () -> Un
 
     Scaffold(
         topBar = { FieldTopBar("Measurements", onBack) },
-        bottomBar = { WorkflowFooter(4, "Notes", canContinue) { model.setStep(5); onNext() } },
+        bottomBar = { WorkflowFooter(4, "Notes", canContinue,
+            savedText = if (model.fieldHandoff == FieldHandoff.Ready) "Synced" else "Saved locally") { model.setStep(5); onNext() } },
     ) { padding ->
         LazyColumn(
             state = listState,
@@ -295,9 +296,9 @@ fun MeasurementsScreen(model: AppViewModel, onBack: () -> Unit, onNext: () -> Un
                             Text("Laboratory results pending", modifier = Modifier.weight(1f))
                             Switch(checked = draft.labResultsPending, onCheckedChange = { pending -> model.updateDraft { it.copy(labResultsPending = pending, collectionStage = if (pending) CollectionStage.LAB_PENDING else CollectionStage.LAB_COMPLETED, labCompletedAt = if (pending) null else System.currentTimeMillis()) } })
                         }
-                        Text("Save on this phone and synchronize when online. Reopen the same draft after analysis; pending laboratory work cannot be submitted.", style = MaterialTheme.typography.bodySmall)
-                        OutlinedButton(onClick = { model.saveFieldCollection() }, enabled = draft.visualObservationsComplete) { Text("Save field collection for later") }
-                        if (draft.fieldCollectedAt != null) Text("Field collection saved on this phone", style = MaterialTheme.typography.bodySmall)
+                        Text("Save your fieldwork to finish the same visit on a computer. Pending laboratory work stays out of review.", style = MaterialTheme.typography.bodySmall)
+                        OutlinedButton(onClick = { model.saveFieldCollection() }, enabled = draft.visualObservationsComplete && model.fieldHandoff != FieldHandoff.Sending && model.fieldHandoff != FieldHandoff.OnWeb) { Text("Save field collection for later") }
+                        if (draft.fieldCollectedAt != null) FieldHandoffActions(model, draft)
                     }
                 }
             }

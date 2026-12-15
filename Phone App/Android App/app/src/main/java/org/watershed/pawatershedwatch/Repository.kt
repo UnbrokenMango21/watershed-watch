@@ -58,7 +58,7 @@ interface SyncRepository {
     suspend fun saveFieldDraft(snapshot: CanonicalObservationSnapshot)
     suspend fun enqueue(ownerUid: String, submissionId: SubmissionId, revisionId: RevisionId)
     suspend fun sync(ownerUid: String, submissionId: SubmissionId): SyncAttempt
-    fun observe(ownerUid: String, onChange: (RemoteSubmissionState) -> Unit): AutoCloseable
+    fun observe(ownerUid: String, onWeb: (SubmissionId, Int, WorkflowState) -> Unit, onChange: (RemoteSubmissionState) -> Unit): AutoCloseable
 }
 
 data class SyncAttempt(val confirmed: Boolean, val retryable: Boolean, val message: String? = null)

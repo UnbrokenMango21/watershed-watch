@@ -105,6 +105,13 @@ fun PAWatershedApp(model: AppViewModel) {
     val mainRoute = tabs.any { tab -> destination?.hierarchy?.any { it.route == tab.route } == true }
     var replaceDraft by remember { mutableStateOf(false) }
 
+    androidx.compose.runtime.LaunchedEffect(model.fieldHandoff, destination?.route) {
+        if (model.fieldHandoff == FieldHandoff.OnWeb &&
+            WorkflowStep.entries.any { destination?.route == Routes.step(it) }) {
+            navController.popBackStack(Routes.Home, false)
+        }
+    }
+
     fun navigateToDraftStep() {
         val step = WorkflowStep.entries.firstOrNull { it.number == model.draft?.currentStep } ?: WorkflowStep.Site
         navController.navigate(Routes.step(step))
@@ -232,14 +239,21 @@ fun PAWatershedApp(model: AppViewModel) {
         AlertDialog(
             onDismissRequest = { replaceDraft = false },
             title = { Text("Start a new observation?") },
-            text = { Text("Your unfinished observation is saved on this phone. Starting over will discard that draft.") },
+            text = {
+                Text(if (model.fieldHandoff == FieldHandoff.Ready || model.fieldHandoff == FieldHandoff.OnWeb)
+                    "This removes the copy on your phone. The synced visit stays in Collector."
+                else "Your unfinished observation is saved on this phone. Starting over will discard that draft.")
+            },
             confirmButton = {
                 TextButton(onClick = {
                     replaceDraft = false
                     navController.navigate(if (model.startNewObservation()) Routes.SelectSite else Routes.Account)
-                }) { Text("Discard and Start") }
+                }) {
+                    Text(if (model.fieldHandoff == FieldHandoff.Ready || model.fieldHandoff == FieldHandoff.OnWeb)
+                        "Keep on Web and Start New" else "Discard and Start")
+                }
             },
-            dismissButton = { TextButton(onClick = { replaceDraft = false }) { Text("Keep Draft") } },
+            dismissButton = { TextButton(onClick = { replaceDraft = false }) { Text("Cancel") } },
         )
     }
 }

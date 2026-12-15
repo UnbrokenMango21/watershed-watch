@@ -19,12 +19,14 @@ struct HomeView: View {
                     }
                 }
                 if let draft = model.draft, model.workflowState == .draft {
-                    ResumeDraftPanel(draft: draft, action: model.resumeObservation)
+                    ResumeDraftPanel(model: model, draft: draft)
                 }
                 if model.records.contains(where: AttentionPanel.needsAttention) {
                     AttentionPanel(model: model)
                 }
-                RecentPreview(model: model)
+                if !model.records.isEmpty || model.fieldHandoff != .onWeb {
+                    RecentPreview(model: model)
+                }
             }
             .padding(.horizontal, FieldTheme.m)
             .padding(.top, FieldTheme.s)
@@ -35,11 +37,21 @@ struct HomeView: View {
         .navigationBarTitleDisplayMode(.inline)
         .toolbar { AccountToolbarButton(model: model) }
         .alert("Start New Observation?", isPresented: $confirmNewObservation) {
-            Button("Resume Current Draft") { model.resumeObservation() }
-            Button("Discard Draft and Start New", role: .destructive) { model.startNewObservation() }
+            if model.fieldHandoff != .onWeb {
+                Button("Resume Current Draft") { model.resumeObservation() }
+            }
+            if model.fieldHandoff == .onWeb || model.fieldHandoff == .ready {
+                Button("Keep on Web and Start New") { model.startNewObservation() }
+            } else {
+                Button("Discard Draft and Start New", role: .destructive) { model.startNewObservation() }
+            }
             Button("Cancel", role: .cancel) { }
         } message: {
-            Text("Current draft will be removed from this phone.")
+            if model.fieldHandoff == .ready || model.fieldHandoff == .onWeb {
+                Text("This removes the copy on your phone. The synced visit stays in Collector.")
+            } else {
+                Text("Current draft will be removed from this phone.")
+            }
         }
     }
 }
@@ -134,39 +146,89 @@ struct StartObservationPanel: View {
 }
 
 struct ResumeDraftPanel: View {
+    let model: AppModel
     let draft: ObservationDraft
-    let action: () -> Void
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            HStack(alignment: .firstTextBaseline) {
-                Eyebrow("In progress")
-                Spacer()
-                WorkflowPill(state: .draft)
-            }
             Text(draft.site?.name ?? String(localized: "Site Not Selected"))
                 .font(.headline)
                 .foregroundStyle(FieldTheme.ink)
                 .fixedSize(horizontal: false, vertical: true)
-            StepProgressBar(step: draft.currentStep, total: 6)
-            HStack {
-                Text("Step \(draft.currentStep) of 6")
+            if model.fieldHandoff != .onWeb {
+                StepProgressBar(step: draft.currentStep, total: 6)
+                HStack {
+                    Text("Step \(draft.currentStep) of 6")
+                        .font(.subheadline)
+                        .foregroundStyle(FieldTheme.inkMuted)
+                        .monospacedDigit()
+                    Spacer()
+                    Button(action: model.resumeObservation) {
+                        Text("Resume")
+                            .font(.headline)
+                            .foregroundStyle(FieldTheme.onPrimary)
+                            .padding(.horizontal, 20)
+                            .frame(minWidth: 96, minHeight: 44)
+                            .background(FieldTheme.hemlock, in: RoundedRectangle(cornerRadius: FieldTheme.radiusS, style: .continuous))
+                    }
+                    .buttonStyle(PressableStyle())
+                }
+            }
+            if draft.fieldCollectedAt != nil || model.fieldHandoff == .onWeb {
+                if model.fieldHandoff != .onWeb { Divider() }
+                handoff
                     .font(.subheadline)
                     .foregroundStyle(FieldTheme.inkMuted)
-                    .monospacedDigit()
-                Spacer()
-                Button(action: action) {
-                    Text("Resume")
-                        .font(.headline)
-                        .foregroundStyle(FieldTheme.onPrimary)
-                        .padding(.horizontal, 20)
-                        .frame(minWidth: 96, minHeight: 44)
-                        .background(FieldTheme.hemlock, in: RoundedRectangle(cornerRadius: FieldTheme.radiusS, style: .continuous))
-                }
-                .buttonStyle(PressableStyle())
+                    .fixedSize(horizontal: false, vertical: true)
             }
         }
         .fieldCard()
+    }
+
+    @ViewBuilder private var handoff: some View {
+        switch model.fieldHandoff {
+        case .ready, .onWeb:
+            if let url = AppLinks.observation(draft.id) {
+                if model.fieldHandoff == .onWeb && model.webWorkflow != .draft {
+                    WorkflowPill(state: model.webWorkflow)
+                        .accessibilityIdentifier("collector.status")
+                } else {
+                    Label(model.fieldHandoff == .ready ? "Ready on the web" : "Continue on the web",
+                          systemImage: model.fieldHandoff == .ready ? "checkmark.icloud" : "desktopcomputer")
+                        .font(.headline).foregroundStyle(FieldTheme.ink)
+                        .accessibilityIdentifier("collector.ready")
+                }
+                if model.fieldHandoff == .onWeb {
+                    Text("This copy is read-only. Open the visit on the web for the latest details.")
+                        .accessibilityIdentifier("collector.readOnly")
+                } else {
+                    Text("On your computer, sign in at watershedwatch.app/collect. After the first web save, finish editing there.")
+                }
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 20) { links(url) }
+                    VStack(alignment: .leading) { links(url) }
+                }
+                .foregroundStyle(FieldTheme.hemlock)
+                .buttonStyle(.borderless)
+            }
+        case .sending:
+            ProgressView("Syncing fieldwork…")
+        case .failed, .local:
+            if model.connection == .online {
+                Text(model.workflowError ?? "Your latest changes are on this phone. Sync before opening the visit on a computer.")
+                Button("Sync fieldwork", action: model.synchronizeFieldDraft)
+                    .frame(minHeight: 44).foregroundStyle(FieldTheme.hemlock)
+            } else {
+                Text("Saved on this phone. Reconnect to sync before switching devices.")
+            }
+        }
+    }
+
+    @ViewBuilder private func links(_ url: URL) -> some View {
+        Link("Open visit", destination: url)
+            .frame(minHeight: 44).accessibilityIdentifier("collector.open")
+        ShareLink(item: url) { Label("Share link", systemImage: "square.and.arrow.up").frame(minHeight: 44) }
+            .accessibilityIdentifier("collector.share")
     }
 }
 
@@ -252,7 +314,7 @@ struct RecentPreview: View {
                         .foregroundStyle(FieldTheme.inkMuted)
                         .frame(width: 32)
                         .accessibilityHidden(true)
-                    Text("Observations you submit appear here with their review status.")
+                    Text("Visits submitted from this phone appear here with their review status.")
                         .font(.subheadline)
                         .foregroundStyle(FieldTheme.inkMuted)
                         .fixedSize(horizontal: false, vertical: true)

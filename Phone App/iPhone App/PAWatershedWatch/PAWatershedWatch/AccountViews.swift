@@ -4,7 +4,15 @@ import SwiftUI
 /// is set, so the app never shows a placeholder or a dead link.
 enum AppLinks {
     static let privacyPolicy: URL? = URL(string: "https://watershedwatch.app/privacy")
-    static let support: URL? = nil
+    static let support = URL(string: "https://watershedwatch.app/support")
+    static let collector = URL(string: "https://review.watershedwatch.app/collect")
+
+    /// The private identifier stays in the URL fragment. Access still requires a verified account.
+    static func observation(_ id: UUID) -> URL? {
+        guard let collector, var parts = URLComponents(url: collector, resolvingAgainstBaseURL: false) else { return nil }
+        parts.fragment = id.uuidString.lowercased()
+        return parts.url
+    }
 }
 
 enum AppBuildInfo {
@@ -127,6 +135,7 @@ struct AccountView: View {
                         Label("How the App Works", systemImage: "questionmark.circle")
                     }
                     .accessibilityIdentifier("account.howItWorks")
+                    if let url = AppLinks.collector { Link("Collector on the web", destination: url) }
                     if let url = AppLinks.privacyPolicy { Link("Privacy Policy", destination: url) }
                     if let url = AppLinks.support { Link("Support", destination: url) }
                     LabeledContent("Version", value: AppBuildInfo.display)

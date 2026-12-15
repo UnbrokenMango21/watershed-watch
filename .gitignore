@@ -46,6 +46,7 @@ dist/
 
 # Native Android local/build state
 Phone App/Android App/.gradle/
+Phone App/Android App/.kotlin/
 Phone App/Android App/.idea/
 Phone App/Android App/**/build/
 Phone App/Android App/local.properties

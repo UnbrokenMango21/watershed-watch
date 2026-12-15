@@ -1083,7 +1083,7 @@ enum GoogleSignInFailure: LocalizedError {
     func fetchSites() async throws -> [Site]
     func saveFieldDraft(_ snapshot: CanonicalSnapshot) async throws
     func sync(_ snapshot: CanonicalSnapshot) async throws -> WorkflowState
-    func listen(ownerUID: String, onChange: @escaping @MainActor (UUID, WorkflowState, String?, ValidationSummary?, [ValidationFlag]) -> Void) -> ListenerRegistration
+    func listen(ownerUID: String, onWeb: @escaping @MainActor (UUID, Int, WorkflowState) -> Void, onChange: @escaping @MainActor (UUID, WorkflowState, String?, ValidationSummary?, [ValidationFlag]) -> Void) -> ListenerRegistration
 }
 
 @MainActor final class FirebaseMobileService: RemoteMobileRepository {
@@ -1201,25 +1201,47 @@ enum GoogleSignInFailure: LocalizedError {
         let submission = firestore.collection("submissions").document(snapshot.submissionID.uuidString.lowercased())
         let revision = submission.collection("revisions").document(snapshot.revisionID.uuidString.lowercased())
         let existing = try await submission.getDocument(source: .server)
+        let batch = firestore.batch()
         if existing.exists {
             guard existing.get("collector_user_id") as? String == snapshot.ownerUID,
                   existing.get("event_id") as? String == snapshot.eventID.uuidString.lowercased(),
                   existing.get("site_id") as? String == snapshot.siteID,
+                  existing.get("desktop_revision_id") as? String == nil,
                   existing.get("status") as? String == (snapshot.correction ? "NEEDS_CORRECTION" : "DRAFT")
-            else { throw CanonicalizationError.invalid("The remote record is no longer an editable draft") }
+            else { throw CanonicalizationError.invalid("This record is no longer editable on the phone.") }
+            var changes: [String: Any] = ["updated_at": FieldValue.serverTimestamp()]
+            if snapshot.correction {
+                try Self.validateCorrectionSequence(
+                    remoteRevisionNumber: existing.get("current_revision_no") as? Int,
+                    snapshotRevisionNumber: snapshot.revisionNumber
+                )
+            } else {
+                guard existing.get("current_revision_id") as? String == revision.documentID else {
+                    throw CanonicalizationError.invalid("Another revision is current.")
+                }
+                changes["latest_collected_at"] = Timestamp(date: snapshot.collectedAt)
+            }
+            batch.updateData(changes, forDocument: submission)
+            let previous = try await revision.getDocument(source: .server)
+            guard !previous.exists || previous.get("revision_status") as? String == "DRAFT" else {
+                throw CanonicalizationError.invalid("Submitted scientific revisions are immutable")
+            }
+            let current = try await revision.collection("measurements").getDocuments(source: .server)
+            let desired = Set(snapshot.measurements.map { $0.id.uuidString.lowercased() })
+            for old in current.documents where !desired.contains(old.documentID) {
+                batch.deleteDocument(old.reference)
+            }
         } else {
             guard !snapshot.correction else { throw CanonicalizationError.invalid("Correction parent is missing") }
-            try await submission.setData(FirebaseMapper.submission(snapshot, status: "DRAFT"))
+            batch.setData(FirebaseMapper.submission(snapshot, status: "DRAFT"), forDocument: submission)
         }
-        let previous = try await revision.getDocument(source: .server)
-        guard !previous.exists || previous.get("revision_status") as? String == "DRAFT" else { throw CanonicalizationError.invalid("Submitted scientific revisions are immutable") }
-        try await revision.setData(FirebaseMapper.revision(snapshot, status: "DRAFT"))
-        let current = try await revision.collection("measurements").getDocuments(source: .server)
-        let desired = Set(snapshot.measurements.map { $0.id.uuidString.lowercased() })
-        for old in current.documents where !desired.contains(old.documentID) { try await old.reference.delete() }
+        // Do not expose a revision before all its measurements have arrived.
+        batch.setData(FirebaseMapper.revision(snapshot, status: "DRAFT"), forDocument: revision)
         for measurement in snapshot.measurements {
-            try await revision.collection("measurements").document(measurement.id.uuidString.lowercased()).setData(FirebaseMapper.measurement(measurement, in: snapshot))
+            let row = revision.collection("measurements").document(measurement.id.uuidString.lowercased())
+            batch.setData(FirebaseMapper.measurement(measurement, in: snapshot), forDocument: row)
         }
+        try await batch.commit()
     }
 
     /// Media capture is deferred for this release, so `snapshot.attachments` is always empty for a new
@@ -1242,37 +1264,55 @@ enum GoogleSignInFailure: LocalizedError {
                 return workflow
             }
             if snapshot.correction {
-            let status = existing.get("status") as? String
-            guard status == "NEEDS_CORRECTION" else { throw CanonicalizationError.invalid("Correction is not currently requested") }
-            try Self.validateCorrectionSequence(
-                remoteRevisionNumber: existing.get("current_revision_no") as? Int,
-                snapshotRevisionNumber: snapshot.revisionNumber
-            )
+                guard existing.get("status") as? String == "NEEDS_CORRECTION" else {
+                    throw CanonicalizationError.invalid("Correction is not currently requested")
+                }
+                try Self.validateCorrectionSequence(
+                    remoteRevisionNumber: existing.get("current_revision_no") as? Int,
+                    snapshotRevisionNumber: snapshot.revisionNumber
+                )
+            }
+        } else if snapshot.correction {
+            throw CanonicalizationError.invalid("Correction parent is missing")
         }
-    } else {
-            guard !snapshot.correction else { throw CanonicalizationError.invalid("Correction parent is missing") }
-            try await submission.setData(FirebaseMapper.submission(snapshot, status: "DRAFT"))
-        }
-        let existingRevision = try await revision.getDocument(source: .server)
-        if existingRevision.get("revision_status") as? String != "SUBMITTED" {
+        let existingRevision = existing.exists ? try await revision.getDocument(source: .server) : nil
+        let final = firestore.batch()
+        if existingRevision?.get("revision_status") as? String != "SUBMITTED" {
             try await saveFieldDraft(snapshot)
-            try await revision.updateData(["revision_status": "SUBMITTED", "submitted_at": FieldValue.serverTimestamp()])
+            final.updateData(["revision_status": "SUBMITTED", "submitted_at": FieldValue.serverTimestamp()], forDocument: revision)
         }
         let target = snapshot.correction ? "RESUBMITTED" : "SUBMITTED"
-        try await submission.updateData([
-            "status": target, "current_revision_id": snapshot.revisionID.uuidString.lowercased(), "current_revision_no": snapshot.revisionNumber,
-            "latest_collected_at": Timestamp(date: snapshot.collectedAt), "updated_at": FieldValue.serverTimestamp(), "submitted_at": FieldValue.serverTimestamp(), "mobile_app_version": snapshot.appVersion,
-        ])
+        final.updateData([
+            "status": target, "current_revision_id": revision.documentID, "current_revision_no": snapshot.revisionNumber,
+            "latest_collected_at": Timestamp(date: snapshot.collectedAt), "updated_at": FieldValue.serverTimestamp(),
+            "submitted_at": FieldValue.serverTimestamp(), "mobile_app_version": snapshot.appVersion,
+        ], forDocument: submission)
+        try await final.commit()
         let acknowledgement = try await submission.getDocument(source: .server)
-        guard let status = acknowledgement.get("status") as? String, Self.acknowledged.contains(status), let workflow = WorkflowState.backend(status) else { throw CanonicalizationError.invalid("Server did not acknowledge submission") }
+        guard !acknowledgement.metadata.hasPendingWrites,
+              acknowledgement.get("current_revision_id") as? String == revision.documentID,
+              let status = acknowledgement.get("status") as? String, Self.acknowledged.contains(status),
+              let workflow = WorkflowState.backend(status) else {
+            throw CanonicalizationError.invalid("Server did not acknowledge submission")
+        }
         return workflow
     }
 
-    func listen(ownerUID: String, onChange: @escaping @MainActor (UUID, WorkflowState, String?, ValidationSummary?, [ValidationFlag]) -> Void) -> ListenerRegistration {
-        firestore.collection("submissions").whereField("collector_user_id", isEqualTo: ownerUID).addSnapshotListener { snapshot, _ in
-            for document in snapshot?.documents ?? [] {
-                guard let id = UUID(uuidString: document.documentID), let status = document.get("status") as? String,
-                      Self.acknowledged.contains(status), let workflow = WorkflowState.backend(status) else { continue }
+    func listen(ownerUID: String, onWeb: @escaping @MainActor (UUID, Int, WorkflowState) -> Void, onChange: @escaping @MainActor (UUID, WorkflowState, String?, ValidationSummary?, [ValidationFlag]) -> Void) -> ListenerRegistration {
+        firestore.collection("submissions").whereField("collector_user_id", isEqualTo: ownerUID).addSnapshotListener(includeMetadataChanges: true) { snapshot, _ in
+            guard let snapshot, !snapshot.metadata.isFromCache else { return }
+            for document in snapshot.documents {
+                guard !document.metadata.hasPendingWrites, let id = UUID(uuidString: document.documentID),
+                      let status = document.get("status") as? String else { continue }
+                let locked = document.get("desktop_revision_id") as? String != nil
+                let webSubmission = (document.get("mobile_app_version") as? String)?.hasPrefix("collector-web-") == true
+                if locked || webSubmission {
+                    let revision = document.get("current_revision_no") as? Int ?? 0
+                    let lastWebRevision = revision + (locked && status != "DRAFT" ? 1 : 0)
+                    let state: WorkflowState = locked ? .draft : WorkflowState.backend(status) ?? .draft
+                    Task { @MainActor in onWeb(id, lastWebRevision, state) }
+                }
+                guard Self.acknowledged.contains(status), let workflow = WorkflowState.backend(status) else { continue }
                 let validation = (document.get("error_flag_count") as? Int).map {
                     ValidationSummary(
                         errorCount: $0, warningCount: document.get("warning_flag_count") as? Int ?? 0,

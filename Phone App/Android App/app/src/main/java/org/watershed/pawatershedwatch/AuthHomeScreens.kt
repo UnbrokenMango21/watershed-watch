@@ -334,12 +334,14 @@ fun HomeScreen(
         model.draft?.let { draft ->
             FieldSurface {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text("Unfinished observation", color = MaterialTheme.colorScheme.secondary, style = MaterialTheme.typography.labelLarge)
                     Text(model.selectedSite()?.name ?: "Site not chosen", style = MaterialTheme.typography.titleLarge)
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text("Saved locally · Step ${draft.currentStep} of 6", color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f))
-                        TextButton(onClick = onResume) { Text("Resume") }
+                    if (model.fieldHandoff != FieldHandoff.OnWeb) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text("Draft · Step ${draft.currentStep} of 6", color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f))
+                            TextButton(onClick = onResume) { Text("Resume") }
+                        }
                     }
+                    if (draft.fieldCollectedAt != null || model.fieldHandoff == FieldHandoff.OnWeb) FieldHandoffActions(model, draft)
                 }
             }
         }
@@ -351,15 +353,17 @@ fun HomeScreen(
             }
         }
 
-        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            SectionHeading("Recent submissions")
-            if (model.records.isEmpty()) {
-                Text(
-                    "Nothing submitted yet. Your submitted observations and their review status will appear here.",
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
+        if (model.records.isNotEmpty() || model.fieldHandoff != FieldHandoff.OnWeb) {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                SectionHeading("Recent submissions")
+                if (model.records.isEmpty()) {
+                    Text(
+                        "Visits submitted from this phone appear here with their review status.",
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                model.records.take(2).forEach { record -> ObservationHomeRow(record) { onRecord(record.id) } }
             }
-            model.records.take(2).forEach { record -> ObservationHomeRow(record) { onRecord(record.id) } }
         }
     }
 }
@@ -586,6 +590,9 @@ fun AccountScreen(model: AppViewModel, onProposals: () -> Unit = {}) {
                     Icon(Icons.Rounded.EditLocationAlt, contentDescription = null)
                     Spacer(Modifier.width(8.dp))
                     Text("My coordinate proposals")
+                }
+                TextButton(onClick = { openCollector(context, COLLECTOR_WEB) }, modifier = Modifier.heightIn(min = 48.dp)) {
+                    Text("Collector on the web")
                 }
                 TextButton(onClick = model::reopenOnboarding, modifier = Modifier.heightIn(min = 48.dp)) {
                     Icon(Icons.AutoMirrored.Rounded.HelpOutline, contentDescription = null)

@@ -18,6 +18,7 @@ import {
   orderBy,
   query,
   where,
+  writeBatch,
   setDoc,
   updateDoc,
   deleteDoc,
@@ -900,4 +901,50 @@ test('explicit verified lab membership reads science only and desktop adoption f
   await assertFails(getDoc(doc(env.authenticatedContext('lab',{email_verified:false}).firestore(),path)));
   await seed('users/lab',{active:false,lab_access:true,role:'COLLECTOR'});
   await assertFails(getDoc(doc(lab,path)));
+});
+
+test('a complete phone draft becomes visible at once and can be submitted atomically', async () => {
+  const db = env.authenticatedContext('collector-a').firestore();
+  const parent = doc(db, 'submissions', submissionId);
+  const revision = doc(parent, 'revisions', revisionId);
+  const draft = writeBatch(db);
+  draft.set(parent, draftSubmission({ schema_version: '0.3.0' }));
+  draft.set(revision, v3Revision());
+  // Exercise the multi-write document-access budget with more fields than a typical phone.
+  for (let i = 0; i < 16; i++) draft.set(doc(revision, 'measurements', 'm-' + i), measurement('m-' + i));
+  await assertSucceeds(draft.commit());
+  const final = writeBatch(db);
+  final.update(revision, { revision_status: 'SUBMITTED', submitted_at: serverTimestamp() });
+  final.update(parent, { status: 'SUBMITTED', submitted_at: serverTimestamp(), updated_at: serverTimestamp() });
+  await assertSucceeds(final.commit());
+  await assertFails(updateDoc(doc(revision, 'measurements', 'm-1'), {value: 8}));
+});
+
+test('a failed measurement rolls back its draft, and a stale phone cannot clear desktop ownership', async () => {
+  const db = env.authenticatedContext('collector-a').firestore();
+  const parent = doc(db, 'submissions', submissionId);
+  const revision = doc(parent, 'revisions', revisionId);
+  const draft = writeBatch(db);
+  draft.set(parent, draftSubmission({ schema_version: '0.3.0' }));
+  draft.set(revision, v3Revision());
+  draft.set(doc(revision, 'measurements', 'm-1'), measurement('m-1', {unit_code: 'wrong'}));
+  await assertFails(draft.commit());
+  assert.equal((await getDoc(parent)).exists(), false);
+  await seed(parent.path, draftSubmission({ desktop_revision_id: revisionId }));
+  await seed(revision.path, draftRevision());
+  const overwrite = writeBatch(db);
+  overwrite.set(parent, draftSubmission());
+  overwrite.set(revision, draftRevision({ field_notes_original: 'stale' }));
+  await assertFails(overwrite.commit());
+  assert.equal((await getDoc(parent)).get('desktop_revision_id'), revisionId);
+});
+
+test('phone cannot repoint a draft or resubmit a prior revision to skip correction', async () => {
+  const db = env.authenticatedContext('collector-a').firestore();
+  const parent = doc(db, 'submissions', submissionId);
+  await seed(parent.path, draftSubmission());
+  await assertFails(updateDoc(parent, {current_revision_no: 16, current_revision_id: correctionRevisionId}));
+  await seed(parent.path, draftSubmission({ status:'NEEDS_CORRECTION', submitted_at: nowString() }));
+  await seed(doc(parent, 'revisions', revisionId).path, draftRevision({ revision_status:'SUBMITTED', submitted_at:nowString() }));
+  await assertFails(updateDoc(parent, {status:'RESUBMITTED', submitted_at:serverTimestamp(),updated_at:serverTimestamp()}));
 });
