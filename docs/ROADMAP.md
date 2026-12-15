@@ -1,34 +1,30 @@
-# Watershed Watch roadmap
+# Release status
 
-Updated 2026-12-13 at `88cc768`. The [release gates](../project-control/RELEASE_GATES.md) record what has been proven; the [runbook](RUNBOOK.md) says how to operate what exists. The September version of this page is in Git history.
+December 15, 2026 · [Evidence](DELIVERY.md) · [Runbook](RUNBOOK.md) · [People and responsibilities](ARCHITECTURE_OVERVIEW.md)
 
-## Where it stands
+## What the team can use
 
-| Part | State |
-| --- | --- |
-| Public data | 103 approved visits at five sites are public. A check every six hours confirms the public views expose only allowlisted fields. |
-| Website and dashboard | Live at watershedwatch.app: one large chart with a picker, table, CSV download and Listen; link previews; support page. |
-| Review console | Live at review.watershedwatch.app: grouped by site, real names, spreadsheet upload, site history beside each reading, revision compare, sampling calendar, county and watershed from map data. |
-| iPhone | Build 20 in TestFlight: GPS keeps the best fix and selects the site you're at. |
-| Android | GPS and distance sort merged (#80); needs its next Play internal build. |
-| Operations | Deploys run from the Mac script; automatic deploys are written but switched off until the Google identity is approved. Weekly backups since September. |
+| State | Surface | Evidence and boundary |
+| --- | --- | --- |
+| Live | [Public site](https://watershedwatch.app/) and [dashboard](https://watershedwatch.app/dashboard) | Approved views, map, charts, table and exports. [Public counts and dates](PROJECT_METRICS.md). |
+| Live | [Collector](https://review.watershedwatch.app/collect) and [review](https://review.watershedwatch.app/) | One private deployment. Personal drafts, lab collaboration, flow, sediment, comparison, correction and independent review. The public [collector shortcut](https://watershedwatch.app/collect) redirects here. |
+| Live | Firebase and ArcGIS | Authentication, active rules, validation, review and publisher checked. A verified publisher deployment does not prove a new live publication. No records were created for verification. |
+| Verified | Native to desktop | Simulator and emulator → Chrome lab → independent reviewer → isolated publisher → phone relaunch. No physical field test of these candidates recorded. |
+| Release candidate | iPhone | [TestFlight 1.0.0 build 20](https://github.com/UnbrokenMango21/watershed-watch/actions/runs/49461840580) was in beta testing. Build 21 contains the new handoff. See [release run](https://github.com/UnbrokenMango21/watershed-watch/actions/runs/49657793224) and check App Store Connect before announcing availability. |
+| Release candidate | Android | 1.0.2 (10002) release bundle built from `3d0fde3`. Requires the existing upload key and Play internal track verification. No store rollout claimed. |
 
-## To finish
+The application release combines [#82](https://github.com/UnbrokenMango21/watershed-watch/pull/82) through [#86](https://github.com/UnbrokenMango21/watershed-watch/pull/86). Both App Hosting backends served the December 15 second builds from `5108833` at full traffic. The four changed functions came from the #82 release and Firestore rules from #83. The automatic deployment jobs skipped. Verify serving traffic after any later merge.
 
-Each item has the test that says it is done.
+## Decisions and exit checks
 
-| Work | Done when |
-| --- | --- |
-| Android build with #80 on Play internal testing | A tester installs it and the site list starts with the nearest site |
-| Supervisor decisions (below-detection results, data license, QR bottle labels, field checklist, second account owner, collector-started corrections) | Each one is recorded in [SUPERVISOR_QUESTIONS.md](SUPERVISOR_QUESTIONS.md) with what the software does about it |
-| Field photos, if the supervisor wants them for this release | A photo taken at the stream reaches the review console, and nothing about it is public |
-| Archive the 8 test submissions still in the review queue (owner approval) | They appear in no history or queue, and the audit trail says why |
-| Old built-in web addresses redirect to the real domains (owner approval) | `*.hosted.app` answers with a 301 to watershedwatch.app or review.watershedwatch.app |
-| Beta round with the lab | Every tester has submitted at least one visit, and their feedback is in one list |
-| App Store Connect page complete: screenshots, App Privacy answers, review contact, demo account | The version page saves with no missing fields |
-| Automatic deploys and daily backups (owner approval) | A merge to `main` deploys by itself, and one practice restore has worked |
-| Handover | The lab has a second owner on the Apple, Google and Firebase accounts, and the runbook has been walked through once |
+| State | Item | Evidence needed to close |
+| --- | --- | --- |
+| Human gate | Lab access | Confirm each account and grant only the intended lab membership. Keep an independent reviewer available. Confirm the shared visit under separate authorized accounts. |
+| Human gate | Dedicated collector address | Complete the staged DNS-only A and TXT records through the zone owner. Verify ownership, DNS, TLS and redirect. Keep the existing path in circulation until then. |
+| Human gate | Workbook | Resolve station identity, nutrient basis, below-detection handling, questionable values, missing times and corrections. Stage only confirmed drafts. Require independent review. |
+| Human gate | Physical devices | Install the intended test builds through the authorized channels. Check location, offline recovery and handoff with an approved protocol. |
+| Human gate | [Recovery drill](https://github.com/UnbrokenMango21/watershed-watch/issues/37) | Authorize and verify a restricted restore to a separate target. Keep the live database untouched. |
+| Deferred | Media capture and public store release | Each needs a privacy review and its own acceptance evidence. Field photography on the website is curated separately. |
+| Deferred | Broader operations | Automatic deployment identity, historical test retention, secondary ownership and data licensing require owner decisions. Retired test visits stay excluded from the normal queue. |
 
-## After completion
-
-The longer list (guided visits, QR chain of custody, detection limits, citable dataset releases, community features) is in the project's future roadmap. Changes after completion come from beta feedback, as small reviewed pull requests.
+Past proposals and [scientific questions](SUPERVISOR_QUESTIONS.md) remain available for context. Keep the published feed separate from later lab work. No new website direction has been approved for implementation.
