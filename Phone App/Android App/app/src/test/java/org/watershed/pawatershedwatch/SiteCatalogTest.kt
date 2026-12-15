@@ -13,6 +13,16 @@ class SiteCatalogTest {
     )
 
     @Test
+    fun fixturesRequireTheIsolatedEmulatorCatalog() {
+        for (marker in listOf(mapOf("site_code" to "test_01"), mapOf("synthetic" to true), mapOf("is_test" to true), mapOf("fixture" to true))) {
+            assertNull(decodeCatalogSite("site-1", current + marker))
+            requireNotNull(decodeCatalogSite("site-1", current + marker, allowFixtures = true))
+        }
+        assertNull(decodeCatalogSite("site-test-001", current + ("site_id" to "site-test-001")))
+        requireNotNull(decodeCatalogSite("site-1", current + ("site_name_display" to "Test Creek")))
+    }
+
+    @Test
     fun currentNamesTakePrecedenceAndLegacyNamesStillLoad() {
         val site = requireNotNull(decodeCatalogSite("site-1", current))
         assertEquals("Centre", site.county)

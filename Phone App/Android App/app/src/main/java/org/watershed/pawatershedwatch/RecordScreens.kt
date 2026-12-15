@@ -62,6 +62,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import java.util.Locale
@@ -72,7 +73,13 @@ private enum class RecentFilter(val label: String) { All("All"), Attention("Need
 fun RecentScreen(model: AppViewModel, onRecord: (String) -> Unit) {
     var search by remember { mutableStateOf("") }
     var filter by remember { mutableStateOf(RecentFilter.All) }
+    val webVisit = model.draft?.takeIf { model.fieldHandoff == FieldHandoff.OnWeb }
+    val site = model.selectedSite()
+    val showWebVisit = webVisit != null &&
+        (filter == RecentFilter.All || (filter == RecentFilter.Attention && model.webWorkflow == WorkflowState.NeedsCorrection)) &&
+        (search.isBlank() || site?.name?.contains(search, true) == true || site?.county?.contains(search, true) == true)
     val visible = model.records.filter { record ->
+        if (record.id == webVisit?.id) return@filter false
         val filterMatch = when (filter) {
             RecentFilter.All -> true
             RecentFilter.Attention -> record.workflow == WorkflowState.NeedsCorrection || record.sync == SyncState.Failed
@@ -85,7 +92,9 @@ fun RecentScreen(model: AppViewModel, onRecord: (String) -> Unit) {
         modifier = Modifier.fillMaxSize().padding(horizontal = 16.dp).padding(top = 20.dp, bottom = 32.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
-        ScreenIntro("Field archive", "Recent Observations", "Workflow status and sync confirmation are shown separately.")
+        val context = LocalContext.current
+        Text("Recent Observations", style = MaterialTheme.typography.headlineSmall)
+        TextButton(onClick = { openCollector(context, COLLECTOR_WEB) }) { Text("All visits on the web") }
         OutlinedTextField(
             value = search,
             onValueChange = { search = it },
@@ -100,10 +109,22 @@ fun RecentScreen(model: AppViewModel, onRecord: (String) -> Unit) {
                 FilterChip(selected = filter == option, onClick = { filter = option }, label = { Text(option.label) })
             }
         }
-        if (visible.isEmpty()) {
-            StatusPanel("No observations", if (filter == RecentFilter.All) "Start a field observation from Home." else "No records match this filter.", Water, Icons.Rounded.Search)
+        if (visible.isEmpty() && !showWebVisit) {
+            if (model.records.isEmpty() && webVisit == null) {
+                StatusPanel("No submissions on this phone", "Open Collector to see visits completed on the web.", Water, Icons.Rounded.Search)
+            } else {
+                StatusPanel("No matching observations", "Check the search and filter.", Water, Icons.Rounded.Search)
+            }
         } else {
             Column(modifier = Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                if (showWebVisit && webVisit != null) {
+                    FieldSurface {
+                        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                            Text(site?.name ?: "Web visit", style = MaterialTheme.typography.titleLarge)
+                            FieldHandoffActions(model, webVisit)
+                        }
+                    }
+                }
                 visible.forEach { record -> RecordRow(record) { onRecord(record.id) } }
                 Spacer(Modifier.height(80.dp))
             }
@@ -386,7 +407,7 @@ fun CorrectionRevisionScreen(model: AppViewModel, recordId: String, onBack: () -
             verticalArrangement = Arrangement.spacedBy(18.dp),
         ) {
             ScreenIntro("Revision ${source.revision + 1}", "Correct the scientific record", "This creates a new revision based on Revision ${source.revision}; the submitted source is never overwritten.")
-            draft.correctionReason?.let { StatusPanel("Reviewer request", it, Goldenrod, Icons.Rounded.ErrorOutline) }
+            draft.correctionReason?.let { StatusPanel("Correction request", it, Goldenrod, Icons.Rounded.ErrorOutline) }
             DetailSection("Original value retained") {
                 source.measurements.firstOrNull { it.kind == MeasurementKind.DissolvedOxygen }?.let {
                     KeyValueRow("Revision ${source.revision} · Dissolved Oxygen", displayMeasurement(it))

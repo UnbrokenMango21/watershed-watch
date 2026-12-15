@@ -1,11 +1,6 @@
 package org.watershed.pawatershedwatch
 
-import android.Manifest
 import android.content.Context
-import android.content.pm.PackageManager
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
-import androidx.core.content.ContextCompat
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -71,7 +66,6 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -340,12 +334,14 @@ fun HomeScreen(
         model.draft?.let { draft ->
             FieldSurface {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text("Unfinished observation", color = MaterialTheme.colorScheme.secondary, style = MaterialTheme.typography.labelLarge)
                     Text(model.selectedSite()?.name ?: "Site not chosen", style = MaterialTheme.typography.titleLarge)
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text("Saved locally · Step ${draft.currentStep} of 6", color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f))
-                        TextButton(onClick = onResume) { Text("Resume") }
+                    if (model.fieldHandoff != FieldHandoff.OnWeb) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text("Draft · Step ${draft.currentStep} of 6", color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f))
+                            TextButton(onClick = onResume) { Text("Resume") }
+                        }
                     }
+                    if (draft.fieldCollectedAt != null || model.fieldHandoff == FieldHandoff.OnWeb) FieldHandoffActions(model, draft)
                 }
             }
         }
@@ -357,15 +353,17 @@ fun HomeScreen(
             }
         }
 
-        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            SectionHeading("Recent submissions")
-            if (model.records.isEmpty()) {
-                Text(
-                    "Nothing submitted yet. Your submitted observations and their review status will appear here.",
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
+        if (model.records.isNotEmpty() || model.fieldHandoff != FieldHandoff.OnWeb) {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                SectionHeading("Recent submissions")
+                if (model.records.isEmpty()) {
+                    Text(
+                        "Visits submitted from this phone appear here with their review status.",
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                model.records.take(2).forEach { record -> ObservationHomeRow(record) { onRecord(record.id) } }
             }
-            model.records.take(2).forEach { record -> ObservationHomeRow(record) { onRecord(record.id) } }
         }
     }
 }
@@ -386,43 +384,30 @@ private fun ObservationHomeRow(record: ObservationRecord, onClick: () -> Unit) {
 
 @Composable
 fun SelectSiteScreen(model: AppViewModel, onBack: () -> Unit, onProposals: () -> Unit = {}, onNext: () -> Unit) {
-    val context = LocalContext.current
-    var search by remember { mutableStateOf("") }
-    // Position used only to sort sites by distance and select the one the collector is standing at.
-    // The observed field position is captured separately on Visit Details, with its own accuracy rules.
-    var here by remember { mutableStateOf<android.location.Location?>(null) }
-    var locating by remember { mutableStateOf<AutoCloseable?>(null) }
-    fun locate() {
-        locating?.close()
-        locating = startFieldLocation(context, onFix = { location ->
-            here = location
-            if (model.draft?.siteId == null && search.isBlank()) {
-                siteToPreselect(model.sites, location.latitude, location.longitude, location.accuracy)?.let(model::selectSite)
-            }
-        }, onFinished = {})
+    var search by rememberSaveable { mutableStateOf("") }
+    val focus = LocalFocusManager.current
+    val request = if (model.sites.isNotEmpty()) rememberLocationRequest(autoStart = true, refreshOnResume = true) else null
+    val here = request?.result?.location
+    val available = remember(model.sites, model.connection) {
+        model.sites.filter { model.connection != ConnectionState.Offline || it.cached }
     }
-    val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { results ->
-        if (results[Manifest.permission.ACCESS_COARSE_LOCATION] == true) locate()
-    }
-    LaunchedEffect(Unit) {
-        val granted = ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED
-        if (granted) locate() else permission.launch(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION))
-    }
-    DisposableEffect(Unit) { onDispose { locating?.close() } }
-    val visible = sortSitesByDistance(model.sites, here?.latitude, here?.longitude).filter { site ->
-        (model.connection != ConnectionState.Offline || site.cached) &&
-            (search.isBlank() || site.name.contains(search, true) || site.county.contains(search, true) || site.watershed.contains(search, true))
+    val visible = remember(available, search, here) { rankSites(available, search, here) }
+    // Use the fix to suggest a site only. The visit records a separate sampling position.
+    LaunchedEffect(here, available) {
+        if (here != null && search.isBlank() && model.draft?.siteId == null) {
+            siteToPreselect(available, here.latitude, here.longitude, here.accuracy)?.let(model::selectSite)
+        }
     }
     Scaffold(
         topBar = { FieldTopBar("Select Site", onBack) },
         bottomBar = {
-            model.draft?.siteId?.let {
+            model.selectedSite()?.let {
                 WorkflowFooter(1, "Visit Details", onNext = { model.setStep(2); onNext() })
             }
         },
     ) { padding ->
         Column(
-            modifier = Modifier.fillMaxSize().padding(padding).padding(horizontal = 16.dp),
+            modifier = Modifier.fillMaxSize().padding(padding).imePadding().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
             FieldLabel("Choose one sampling site", required = true, style = MaterialTheme.typography.titleMedium)
@@ -431,7 +416,7 @@ fun SelectSiteScreen(model: AppViewModel, onBack: () -> Unit, onProposals: () ->
                 Spacer(Modifier.width(8.dp))
                 Text("Propose a new site or a coordinate correction")
             }
-            if (model.connection == ConnectionState.Offline) {
+            if (model.connection == ConnectionState.Offline && model.sites.isNotEmpty()) {
                 StatusPanel("Cached sites", "You can keep working. Site details were saved on this phone.", Goldenrod, Icons.Rounded.Cached)
             }
             OutlinedTextField(
@@ -445,10 +430,28 @@ fun SelectSiteScreen(model: AppViewModel, onBack: () -> Unit, onProposals: () ->
             )
             when {
                 model.sitesLoading && visible.isEmpty() -> Box(Modifier.fillMaxWidth().padding(48.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
-                visible.isEmpty() -> StatusPanel("No sites found", "Try another name or reconnect to load uncached sites.", Water, Icons.Rounded.Search)
-                else -> Column(modifier = Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    visible.forEach { site ->
-                        SiteRow(site, selected = model.draft?.siteId == site.id) { model.selectSite(site) }
+                model.sites.isEmpty() && (model.siteLoadError != null || model.connection == ConnectionState.Offline) -> {
+                    StatusPanel("Site catalog unavailable", "Reconnect to load the approved sites for your account.", Water, Icons.Rounded.CloudOff)
+                    TextButton(onClick = model::refreshSites) { Text("Retry catalog") }
+                }
+                model.sites.isEmpty() -> StatusPanel("No active sampling sites", "Contact your program coordinator for an approved sampling site.", Water, Icons.Rounded.LocationOn)
+                visible.isEmpty() -> StatusPanel("No matching sites", "Try another name, code, county or watershed.", Water, Icons.Rounded.Search)
+                else -> Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (request != null && here == null) {
+                        val status = request.result.status
+                        if (status == LocationStatus.Searching) Text("Finding nearby sites…")
+                        else if (status != LocationStatus.Idle) {
+                            Text(status.title + ". Choose a site from the list or try location again.")
+                            if (status == LocationStatus.Denied || status == LocationStatus.Disabled) {
+                                TextButton(onClick = request.settings) { Text("Location settings") }
+                            } else TextButton(onClick = request.retry) { Text("Retry location") }
+                        }
+                    }
+                    visible.forEach { row ->
+                        SiteRow(row, selected = model.draft?.siteId == row.site.id) {
+                            focus.clearFocus()
+                            model.selectSite(row.site)
+                        }
                     }
                     Spacer(Modifier.height(128.dp))
                 }
@@ -458,7 +461,8 @@ fun SelectSiteScreen(model: AppViewModel, onBack: () -> Unit, onProposals: () ->
 }
 
 @Composable
-private fun SiteRow(site: Site, selected: Boolean, onClick: () -> Unit) {
+private fun SiteRow(row: RankedSite, selected: Boolean, onClick: () -> Unit) {
+    val site = row.site
     Surface(
         modifier = Modifier.fillMaxWidth().clickable(onClick = onClick),
         shape = RoundedCornerShape(18.dp),
@@ -471,7 +475,8 @@ private fun SiteRow(site: Site, selected: Boolean, onClick: () -> Unit) {
             Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                 Text(site.name, style = MaterialTheme.typography.titleMedium)
                 // Only show the parts the catalog actually provides; never an orphan separator or blank line.
-                listOf(site.county, site.distance).filter(String::isNotBlank).joinToString(" · ").takeIf(String::isNotEmpty)?.let {
+                val distance = row.meters?.let { distanceText(it.toDouble()) }
+                listOfNotNull(if (row.nearest) "Nearest" else null, site.county, distance).filter(String::isNotBlank).joinToString(" · ").takeIf(String::isNotEmpty)?.let {
                     Text(it, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
                 if (site.watershed.isNotBlank()) {
@@ -585,6 +590,9 @@ fun AccountScreen(model: AppViewModel, onProposals: () -> Unit = {}) {
                     Icon(Icons.Rounded.EditLocationAlt, contentDescription = null)
                     Spacer(Modifier.width(8.dp))
                     Text("My coordinate proposals")
+                }
+                TextButton(onClick = { openCollector(context, COLLECTOR_WEB) }, modifier = Modifier.heightIn(min = 48.dp)) {
+                    Text("Collector on the web")
                 }
                 TextButton(onClick = model::reopenOnboarding, modifier = Modifier.heightIn(min = 48.dp)) {
                     Icon(Icons.AutoMirrored.Rounded.HelpOutline, contentDescription = null)

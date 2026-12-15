@@ -54,6 +54,11 @@ case "$command" in
     cd 'Phone App/Android App'
     exec ./gradlew :app:testDebugUnitTest :app:lintDebug :app:assembleDebug "$@"
     ;;
+  ios-handoff)
+    export WW_TEST_WEB_HANDOFF=1
+    unset GOOGLE_APPLICATION_CREDENTIALS FIREBASE_TOKEN
+    exec bash scripts/dev.sh ios-ui -only-testing:PAWatershedWatchUITests/WorkflowUITests/testWebLabHandoff "$@"
+    ;;
   ios-ui)
     # Emulator-backed end-to-end collector workflow on a dedicated simulator, so no personal simulator
     # data or live Firebase account is touched. Override IOS_UI_DEVICE_TYPE to test another size.
@@ -64,12 +69,15 @@ case "$command" in
     xcrun simctl boot "$udid" 2>/dev/null || true
     xcrun simctl bootstatus "$udid" -b >/dev/null
     xcrun simctl uninstall "$udid" org.centralpawatershed.mobile 2>/dev/null || true
+    # Authorize only this disposable simulator so the iOS permission alert cannot
+    # move a sorted site row underneath an in-flight tap on a fresh installation.
+    xcrun simctl privacy "$udid" grant location org.centralpawatershed.mobile
     # Suppress the simulator's one-time keyboard tutorials, which otherwise swallow typed text.
     xcrun simctl spawn "$udid" defaults write com.apple.keyboard.preferences DidShowContinuousPathIntroduction -bool true
     xcrun simctl spawn "$udid" defaults write com.apple.keyboard.preferences DidShowGestureKeyboardIntroduction -bool true
     xcrun simctl ui "$udid" appearance "${IOS_UI_APPEARANCE:-light}"
-    # About 20 m from the TEST-001 fixture site.
-    xcrun simctl location "$udid" set 40.79355,-77.86010
+    # Keep GPS timestamps fresh across a long UI suite, within the TEST-001 tolerance.
+    xcrun simctl location "$udid" start --speed=0.01 --interval=2 40.79355,-77.86010 40.79368,-77.86010 40.79355,-77.86010
     printf 'UI simulator: %s (%s)\n' "$device_name" "$udid"
     # Preserve argument boundaries through emulators:exec's shell and clean up only this run's
     # QC process. The runner builds with the project's verified webpack configuration.
@@ -85,5 +93,5 @@ case "$command" in
     exec node scripts/firebase-mcp-readonly.mjs
     ;;
   codex|claude) exec "$command" "$@" ;;
-  *) printf 'Usage: scripts/dev.sh {doctor|contracts|web-checks|emulators|android|ios|firebase-mcp|codex|claude}\n' >&2; exit 2 ;;
+  *) printf 'Usage: scripts/dev.sh {doctor|contracts|web-checks|emulators|android|ios|ios-ui|ios-handoff|firebase-mcp|codex|claude}\n' >&2; exit 2 ;;
 esac

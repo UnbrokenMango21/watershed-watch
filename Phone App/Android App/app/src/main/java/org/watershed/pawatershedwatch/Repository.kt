@@ -49,7 +49,8 @@ interface ObservationRepository {
         sync: SyncState,
         correctionReason: String? = null,
         validation: ValidationSummary? = null,
-        flags: List<ValidationFlag> = emptyList(),
+        flags: List<ValidationFlag>? = null,
+        revisionId: RevisionId? = null,
     )
 }
 
@@ -57,15 +58,15 @@ interface SyncRepository {
     suspend fun saveFieldDraft(snapshot: CanonicalObservationSnapshot)
     suspend fun enqueue(ownerUid: String, submissionId: SubmissionId, revisionId: RevisionId)
     suspend fun sync(ownerUid: String, submissionId: SubmissionId): SyncAttempt
-    fun observe(ownerUid: String, onChange: (RemoteSubmissionState) -> Unit): AutoCloseable
+    fun observe(ownerUid: String, onWeb: (SubmissionId, Int, WorkflowState) -> Unit, onChange: (RemoteSubmissionState) -> Unit): AutoCloseable
 }
 
 data class SyncAttempt(val confirmed: Boolean, val retryable: Boolean, val message: String? = null)
 data class RemoteSubmissionState(
     val submissionId: SubmissionId,
+    val revisionId: RevisionId,
     val workflow: WorkflowState,
     val correctionReason: String?,
-    val serverConfirmed: Boolean,
     val validation: ValidationSummary? = null,
-    val flags: List<ValidationFlag> = emptyList(),
+    val flags: List<ValidationFlag>? = null,
 )

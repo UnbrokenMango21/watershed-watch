@@ -16,6 +16,16 @@ import java.util.UUID
 @JvmInline value class SubmissionId(val value: String) { companion object { fun new() = SubmissionId(UUID.randomUUID().toString()) } }
 @JvmInline value class EventId(val value: String) { companion object { fun new() = EventId(UUID.randomUUID().toString()) } }
 @JvmInline value class RevisionId(val value: String) { companion object { fun new() = RevisionId(UUID.randomUUID().toString()) } }
+internal const val COLLECTOR_WEB = "https://review.watershedwatch.app/collect"
+
+internal fun collectorLink(id: SubmissionId): String? {
+    val uuid = runCatching { UUID.fromString(id.value) }.getOrNull() ?: return null
+    if (!uuid.toString().equals(id.value, ignoreCase = true)) return null
+    return "$COLLECTOR_WEB#$uuid"
+}
+
+enum class FieldHandoff { Local, Sending, Ready, OnWeb, Failed }
+
 @JvmInline value class MeasurementId(val value: String)
 @JvmInline value class AttachmentId(val value: String) { companion object { fun new() = AttachmentId(UUID.randomUUID().toString()) } }
 @JvmInline value class SiteId(val value: String)

@@ -19,6 +19,7 @@ import com.google.firebase.functions.FirebaseFunctions
 import com.google.firebase.firestore.DocumentSnapshot
 import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
+import com.google.firebase.firestore.MetadataChanges
 import com.google.firebase.firestore.Source
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
@@ -38,16 +39,16 @@ class PAWatershedApplication : Application() {
     override fun onCreate() {
         super.onCreate()
         installAppCheckProvider()
-        configureFirebaseEmulatorsIfRequested(this)
+        val usingEmulators = configureFirebaseEmulatorsIfRequested(this)
         val database = WatershedDatabase.open(this)
-        graph = AppGraph(this, database)
+        graph = AppGraph(this, database, usingEmulators)
     }
 }
 
-class AppGraph(application: Application, val database: WatershedDatabase) {
+class AppGraph(application: Application, val database: WatershedDatabase, usingEmulators: Boolean) {
     val auth: AuthRepository = FirebaseAuthRepository(FirebaseAuth.getInstance())
     val local = RoomMobileRepository(database)
-    val sites: SiteRepository = FirebaseSiteRepository(FirebaseFirestore.getInstance(), database.dao())
+    val sites: SiteRepository = FirebaseSiteRepository(FirebaseFirestore.getInstance(), database.dao(), usingEmulators)
     val sync: SyncRepository = FirebaseSyncRepository(
         application, FirebaseAuth.getInstance(), FirebaseFirestore.getInstance(), database.dao(), local,
     )
@@ -66,7 +67,7 @@ private fun FirebaseUser.toAccount() = AuthAccount(
     hasVerifiedPhone = !phoneNumber.isNullOrBlank(),
 )
 
-private suspend fun <T> Task<T>.awaitResult(): T = suspendCancellableCoroutine { continuation ->
+internal suspend fun <T> Task<T>.awaitResult(): T = suspendCancellableCoroutine { continuation ->
     addOnSuccessListener { if (continuation.isActive) continuation.resume(it) }
     addOnFailureListener { if (continuation.isActive) continuation.resumeWithException(it) }
     addOnCanceledListener { continuation.cancel() }
@@ -126,10 +127,13 @@ class FirebaseAuthRepository(private val auth: FirebaseAuth) : AuthRepository {
 class FirebaseSiteRepository(
     private val firestore: FirebaseFirestore,
     private val dao: MobileDao,
+    private val usingEmulators: Boolean,
 ) : SiteRepository {
+    private fun scope(ownerUid: String) = (if (usingEmulators) "emulator/" else "live/") + ownerUid
+
     override suspend fun cached(ownerUid: String): List<Site> {
         require(ownerUid.isNotBlank())
-        return dao.sites().map { Site(it.siteId, it.name, it.county, it.watershed, it.latitude, it.longitude, true, "") }
+        return dao.sites(scope(ownerUid)).map { Site(it.siteId, it.name, it.county, it.watershed, it.latitude, it.longitude, true, "") }
     }
 
     override suspend fun refresh(ownerUid: String): Result<List<Site>> = runCatching {
@@ -137,15 +141,15 @@ class FirebaseSiteRepository(
         val snapshot = firestore.collection("siteCatalog").whereEqualTo("active", true).get(Source.SERVER).awaitResult()
         val sites = snapshot.documents.mapNotNull { it.toSafeSite() }
         dao.replaceActiveSites(sites.map {
-            CachedSiteEntity(it.id, it.name, it.county, it.watershed, it.latitude, it.longitude, true, System.currentTimeMillis())
+            CachedSiteEntity(it.id, it.name, it.county, it.watershed, it.latitude, it.longitude, true, System.currentTimeMillis(), scope(ownerUid))
         })
-        sites
+        cached(ownerUid)
     }
 
     private fun DocumentSnapshot.toSafeSite(): Site? {
         val fields = data.orEmpty()
         val location = fields["location"] as? com.google.firebase.firestore.GeoPoint
-        return decodeCatalogSite(id, fields, location?.latitude, location?.longitude)
+        return decodeCatalogSite(id, fields, location?.latitude, location?.longitude, allowFixtures = usingEmulators)
     }
 }
 
@@ -161,19 +165,44 @@ class FirebaseSyncRepository(
         val parent = firestore.collection("submissions").document(snapshot.submissionId.value)
         val revision = parent.collection("revisions").document(snapshot.revisionId.value)
         val existing = parent.get(Source.SERVER).awaitResult()
+        val batch = firestore.batch()
         if (existing.exists()) {
-            require(existing.getString("collector_user_id") == snapshot.ownerUid && existing.getString("event_id") == snapshot.eventId.value && existing.getString("site_id") == snapshot.siteId.value) { "Remote draft identity mismatch" }
-            require(existing.getString("status") == if (snapshot.correction) "NEEDS_CORRECTION" else "DRAFT") { "Remote record is no longer an editable draft" }
+            require(existing.getString("collector_user_id") == snapshot.ownerUid &&
+                existing.getString("event_id") == snapshot.eventId.value &&
+                existing.getString("site_id") == snapshot.siteId.value) { "Remote draft identity mismatch" }
+            check(existing.getString("desktop_revision_id") == null) { "Continue this observation on the web." }
+            require(existing.getString("status") == if (snapshot.correction) "NEEDS_CORRECTION" else "DRAFT") {
+                "Remote record is no longer an editable draft"
+            }
+            if (snapshot.correction) {
+                require(existing.getLong("current_revision_no")?.plus(1) == snapshot.revisionNo.toLong()) {
+                    "This correction is out of date."
+                }
+            } else {
+                require(existing.getString("current_revision_id") == snapshot.revisionId.value) {
+                    "Another revision is current."
+                }
+                batch.update(parent, "latest_collected_at", com.google.firebase.Timestamp(java.util.Date(snapshot.collectedAt)))
+            }
+            batch.update(parent, "updated_at", FieldValue.serverTimestamp())
+            val previous = revision.get(Source.SERVER).awaitResult()
+            require(!previous.exists() || previous.getString("revision_status") == "DRAFT") {
+                "Submitted scientific revisions are immutable"
+            }
+            val desired = snapshot.measurements.map { it.id.value }.toSet()
+            revision.collection("measurements").get(Source.SERVER).awaitResult().documents
+                .filter { it.id !in desired }.forEach { batch.delete(it.reference) }
         } else {
             require(!snapshot.correction) { "Correction parent is missing" }
-            parent.set(FirestoreObservationMapper.submission(snapshot, "DRAFT")).awaitResult()
+            batch.set(parent, FirestoreObservationMapper.submission(snapshot, "DRAFT"))
         }
-        val previous = revision.get(Source.SERVER).awaitResult()
-        require(!previous.exists() || previous.getString("revision_status") == "DRAFT") { "Submitted scientific revisions are immutable" }
-        revision.set(FirestoreObservationMapper.revision(snapshot, "DRAFT")).awaitResult()
-        val desired = snapshot.measurements.map { it.id.value }.toSet()
-        revision.collection("measurements").get(Source.SERVER).awaitResult().documents.filter { it.id !in desired }.forEach { it.reference.delete().awaitResult() }
-        snapshot.measurements.forEach { measurement -> revision.collection("measurements").document(measurement.id.value).set(FirestoreObservationMapper.measurement(snapshot, measurement)).awaitResult() }
+        // A desktop listener must see either the previous complete visit or this one.
+        batch.set(revision, FirestoreObservationMapper.revision(snapshot, "DRAFT"))
+        for (measurement in snapshot.measurements) {
+            batch.set(revision.collection("measurements").document(measurement.id.value),
+                FirestoreObservationMapper.measurement(snapshot, measurement))
+        }
+        batch.commit().awaitResult()
     }
 
     override suspend fun enqueue(ownerUid: String, submissionId: SubmissionId, revisionId: RevisionId) {
@@ -204,22 +233,22 @@ class FirebaseSyncRepository(
                 require(remoteParent.getString("event_id") == snapshot.eventId.value) { "Remote event identity mismatch" }
                 val remoteStatus = remoteParent.getString("status")
                 val remoteRevision = remoteParent.getString("current_revision_id")
-                if (remoteRevision == snapshot.revisionId.value && remoteStatus in SERVER_ACK_STATES) {
+                if (!remoteParent.metadata.hasPendingWrites() && remoteRevision == snapshot.revisionId.value && remoteStatus in SERVER_ACK_STATES) {
                     return confirm(ownerUid, submissionId, remoteStatus, remoteParent.getString("review_comment"))
                 }
                 if (snapshot.correction) require(remoteStatus == "NEEDS_CORRECTION") { "Correction parent is not awaiting correction" }
             } else {
                 require(!snapshot.correction) { "Correction parent does not exist" }
-                parentRef.set(FirestoreObservationMapper.submission(snapshot, "DRAFT")).awaitResult()
             }
 
-            val remoteRevision = revisionRef.get(Source.SERVER).awaitResult()
-            if (remoteRevision.getString("revision_status") != "SUBMITTED") {
+            val remoteRevision = if (remoteParent.exists()) revisionRef.get(Source.SERVER).awaitResult() else null
+            val final = firestore.batch()
+            if (remoteRevision?.getString("revision_status") != "SUBMITTED") {
                 saveFieldDraft(snapshot)
-                revisionRef.update(mapOf("revision_status" to "SUBMITTED", "submitted_at" to FieldValue.serverTimestamp())).awaitResult()
+                final.update(revisionRef, mapOf("revision_status" to "SUBMITTED", "submitted_at" to FieldValue.serverTimestamp()))
             }
             val target = if (snapshot.correction) "RESUBMITTED" else "SUBMITTED"
-            parentRef.update(
+            final.update(parentRef,
                 mapOf(
                     "status" to target,
                     "current_revision_id" to snapshot.revisionId.value,
@@ -229,10 +258,11 @@ class FirebaseSyncRepository(
                     "submitted_at" to FieldValue.serverTimestamp(),
                     "mobile_app_version" to snapshot.appVersion,
                 ),
-            ).awaitResult()
+            )
+            final.commit().awaitResult()
             val acknowledged = parentRef.get(Source.SERVER).awaitResult()
-            val status = acknowledged.getString("status") ?: target
-            require(status in SERVER_ACK_STATES) { "Server did not acknowledge submission" }
+            val status = acknowledged.getString("status")
+            require(!acknowledged.metadata.hasPendingWrites() && acknowledged.getString("current_revision_id") == snapshot.revisionId.value && status in SERVER_ACK_STATES) { "Server did not acknowledge submission" }
             confirm(ownerUid, submissionId, status, acknowledged.getString("review_comment"))
         } catch (error: Exception) {
             val attempts = queue.attempts + 1
@@ -243,12 +273,24 @@ class FirebaseSyncRepository(
         }
     }
 
-    override fun observe(ownerUid: String, onChange: (RemoteSubmissionState) -> Unit): AutoCloseable {
+    override fun observe(ownerUid: String, onWeb: (SubmissionId, Int, WorkflowState) -> Unit, onChange: (RemoteSubmissionState) -> Unit): AutoCloseable {
+        val pending = mutableMapOf<String, Any>()
         val registration = firestore.collection("submissions")
             .whereEqualTo("collector_user_id", ownerUid)
-            .addSnapshotListener { snapshot, _ ->
-                snapshot?.documents?.forEach { document ->
+            .addSnapshotListener(MetadataChanges.INCLUDE) { snapshot, _ ->
+                if (snapshot == null || snapshot.metadata.isFromCache) return@addSnapshotListener
+                // A cached query can become server-confirmed with only query-level metadata changes.
+                snapshot.documents.forEach { document ->
+                    val token = Any()
+                    pending[document.id] = token
+                    if (document.metadata.hasPendingWrites()) return@forEach
                     val rawStatus = document.getString("status").orEmpty()
+                    val locked = document.getString("desktop_revision_id") != null
+                    if (locked || document.getString("mobile_app_version")?.startsWith("collector-web-") == true) {
+                        val number = document.getLong("current_revision_no")?.toInt() ?: 0
+                        val state = if (locked) WorkflowState.Draft else WorkflowState.fromBackend(rawStatus) ?: WorkflowState.Draft
+                        onWeb(SubmissionId(document.id), number + (if (locked && rawStatus != "DRAFT") 1 else 0), state)
+                    }
                     if (rawStatus !in SERVER_ACK_STATES) return@forEach
                     val status = WorkflowState.fromBackend(rawStatus) ?: return@forEach
                     val validation = document.getLong("error_flag_count")?.let {
@@ -257,21 +299,24 @@ class FirebaseSyncRepository(
                             document.getLong("info_flag_count")?.toInt() ?: 0, document.getDouble("overall_quality_score"),
                         )
                     }
-                    val base = RemoteSubmissionState(SubmissionId(document.id), status, document.getString("review_comment"), true, validation)
-                    val revisionId = document.getString("current_revision_id")
-                    if (revisionId.isNullOrBlank()) onChange(base)
-                    else document.reference.collection("revisions").document(revisionId).collection("validationFlags")
+                    val revisionId = document.getString("current_revision_id")?.takeIf(String::isNotBlank) ?: return@forEach
+                    val base = RemoteSubmissionState(SubmissionId(document.id), RevisionId(revisionId), status, document.getString("review_comment"), validation)
+                    document.reference.collection("revisions").document(revisionId).collection("validationFlags")
                         .get(Source.SERVER)
                         .addOnSuccessListener { flags ->
+                            if (pending[document.id] !== token) return@addOnSuccessListener
                             onChange(base.copy(flags = flags.documents.mapNotNull { flag ->
                                 val severity = flag.getString("severity") ?: return@mapNotNull null
                                 ValidationFlag(flag.id, severity, flag.getString("rule_code").orEmpty(), flag.getString("message").orEmpty())
                             }))
                         }
-                        .addOnFailureListener { onChange(base) }
+                        .addOnFailureListener { if (pending[document.id] === token) onChange(base) }
                 }
             }
-        return AutoCloseable { registration.remove() }
+        return AutoCloseable {
+            registration.remove()
+            pending.clear()
+        }
     }
 
     private suspend fun confirm(ownerUid: String, submissionId: SubmissionId, remoteStatus: String?, reason: String?): SyncAttempt {

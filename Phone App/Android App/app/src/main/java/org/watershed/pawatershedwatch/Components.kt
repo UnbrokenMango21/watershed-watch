@@ -149,7 +149,7 @@ fun PrimaryAction(
 }
 
 @Composable
-fun WorkflowFooter(step: Int, title: String, enabled: Boolean = true, onNext: () -> Unit) {
+fun WorkflowFooter(step: Int, title: String, enabled: Boolean = true, savedText: String = "Saved locally", onNext: () -> Unit) {
     Surface(shadowElevation = 10.dp, tonalElevation = 2.dp) {
         Column(
             modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp),
@@ -158,7 +158,7 @@ fun WorkflowFooter(step: Int, title: String, enabled: Boolean = true, onNext: ()
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Icon(Icons.Rounded.CheckCircle, contentDescription = null, tint = Fern, modifier = Modifier.size(18.dp))
                 Spacer(Modifier.width(6.dp))
-                Text("Saved locally", color = Fern, style = MaterialTheme.typography.labelLarge)
+                Text(savedText, color = Fern, style = MaterialTheme.typography.labelLarge)
                 Spacer(Modifier.weight(1f))
                 Text("Step $step of 6", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.labelLarge)
             }

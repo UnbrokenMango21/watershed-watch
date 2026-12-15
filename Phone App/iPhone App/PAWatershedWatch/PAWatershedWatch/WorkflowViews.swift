@@ -782,12 +782,12 @@ struct LaboratoryDraftCard: View {
                     draft.labCompletedAt = pending ? nil : .now
                 }
                 .accessibilityIdentifier("lab.pending")
-            Text("Chloride, sulfate, nitrate, and phosphate may be added after analysis. The same draft saves on this phone and synchronizes when online. Unfinished laboratory work cannot be submitted.")
+            Text("Save your fieldwork to finish the same visit on a computer. Wait for sync before switching devices. Pending laboratory work stays out of review.")
                 .font(.subheadline).foregroundStyle(FieldTheme.inkMuted)
             Button("Save field collection for later") {
                 model.saveFieldCollection()
             }
-            .disabled(!draft.visualObservationsComplete)
+            .disabled(!draft.visualObservationsComplete || model.fieldHandoff == .onWeb || model.fieldHandoff == .sending)
             .accessibilityIdentifier("lab.saveFieldCollection")
             if let date = draft.fieldCollectedAt {
                 Text("Field collection saved on this phone \(date.fieldTimestamp)").font(.caption)

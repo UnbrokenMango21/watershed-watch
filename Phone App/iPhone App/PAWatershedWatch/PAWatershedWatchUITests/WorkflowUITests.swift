@@ -120,7 +120,10 @@ final class WorkflowUITests: XCTestCase {
         // The QC Console's real review API, running against the emulators, requests a correction.
         // A collector who discovers the URL is refused by the server; only the provisioned reviewer
         // (QC_REVIEWER claim plus an active profile) can decide. The phone receives it by listener.
-        let submission = try await waitForSubmission(status: ["PENDING_REVIEW"])
+        // The deferred-lab test can already have a pending visit at this site.
+        let (_, account) = try await postJSON(URL(string: "\(authBase)/projects/\(projectID)/accounts:lookup")!, body: ["email": [email]], bearer: "owner")
+        let uid = try XCTUnwrap((account["users"] as? [[String: Any]])?.first?["localId"] as? String)
+        let submission = try await waitForSubmission(status: ["PENDING_REVIEW"], ownerUID: uid)
         let submissionPath = submission.name
         let submissionID = String(submissionPath.split(separator: "/").last ?? "")
         let firstRevisionID = try XCTUnwrap(submission.string("current_revision_id"))
@@ -253,7 +256,36 @@ final class WorkflowUITests: XCTestCase {
         XCTAssertTrue(app.navigationBars["Visit Details"].waitForExistence(timeout: 5))
     }
 
-    func testDeferredLaboratoryResultsStayOnSameSamplingRecord() async throws {
+    // Run with the isolated browser driver. Only that fixture supplies this site.
+    func testWebLabHandoff() async throws {
+        let site = "journey-ios"
+        let stations = try await listDocuments("siteCatalog")
+        guard stations.contains(where: { $0.string("site_id") == site }) else {
+            throw XCTSkip("Run the optional native-journey browser driver to provision the isolated lab.")
+        }
+        let (saved, revisionID) = try await saveForLab(at: site)
+        let readOnly = app.descendants(matching: .any)["collector.readOnly"].firstMatch
+        XCTAssertTrue(readOnly.waitForExistence(timeout: 90), "A desktop edit must prevent stale phone writes")
+        XCTAssertFalse(app.buttons["Resume"].exists)
+        let published = try await waitForSubmission(status: ["PUBLISHED"], path: saved.name, station: site)
+        XCTAssertEqual(published.string("current_revision_id"), revisionID)
+        XCTAssertEqual(published.string("collector_user_id"), saved.string("collector_user_id"))
+        let status = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS 'Published'")).firstMatch
+        XCTAssertTrue(status.waitForExistence(timeout: 20), "The phone should show the server decision")
+        snapshot("handoff-published")
+        app.terminate()
+        app.launch()
+        XCTAssertTrue(status.waitForExistence(timeout: 30))
+        XCTAssertFalse(app.buttons["Resume"].exists)
+        snapshot("handoff-restored")
+        app.tabBars.buttons["Observations"].tap()
+        XCTAssertTrue(readOnly.waitForExistence(timeout: 5))
+        XCTAssertTrue(status.exists)
+        XCTAssertFalse(app.staticTexts["No Submissions on This Phone"].exists)
+        snapshot("handoff-archive")
+    }
+
+    private func saveForLab(at station: String) async throws -> (Document, String) {
         app.launch()
         signOutIfRestored()
         if app.buttons["welcome.continue"].waitForExistence(timeout: 5) { app.buttons["welcome.continue"].tap() }
@@ -269,11 +301,16 @@ final class WorkflowUITests: XCTestCase {
         let (_, account) = try await postJSON(URL(string: "\(authBase)/projects/\(projectID)/accounts:lookup")!, body: ["email": [email]], bearer: "owner")
         let uid = try XCTUnwrap((account["users"] as? [[String: Any]])?.first?["localId"] as? String)
         app.buttons["Start New Observation"].tap()
-        let site = app.buttons["site.\(siteID)"]
+        let name = station == siteID ? "Houserville" : "Juniper Creek"
+        type(name, into: app.textFields["site.search"])
+        let site = app.buttons["site.\(station)"]
         XCTAssertTrue(site.waitForExistence(timeout: 20))
         site.tap()
+        let keyboardGone = XCTNSPredicateExpectation(predicate: NSPredicate(format: "count == 0"), object: app.keyboards)
+        _ = await XCTWaiter().fulfillment(of: [keyboardGone], timeout: 5)
         app.buttons["site.continue"].tap()
         XCTAssertTrue(app.buttons["flow.next"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.staticTexts.containing(NSPredicate(format: "label CONTAINS %@", name)).firstMatch.waitForExistence(timeout: 5))
         waitForSiteDistance()
         app.buttons["flow.next"].tap()
         app.buttons["method.type.fieldInstrument"].tap()
@@ -284,6 +321,10 @@ final class WorkflowUITests: XCTestCase {
         for label in ["Weather Conditions", "Water Clarity", "Flow Condition", "Precipitation"] {
             app.buttons["observations.\(label)"].tap()
             app.buttons["Unknown"].tap()
+        }
+        if station != siteID {
+            type("14.3", into: app.textFields["measurement.temperature"])
+            dismissKeyboard()
         }
         reveal(app.switches["lab.pending"])
         setLabPending(true)
@@ -297,13 +338,22 @@ final class WorkflowUITests: XCTestCase {
         reveal(app.buttons["lab.saveFieldCollection"])
         app.buttons["lab.saveFieldCollection"].tap()
         XCTAssertTrue(app.buttons["Resume"].waitForExistence(timeout: 5))
-        let saved = try await waitForSubmission(status: ["DRAFT"], ownerUID: uid)
+        let saved = try await waitForSubmission(status: ["DRAFT"], ownerUID: uid, station: station)
         let revisionID = try XCTUnwrap(saved.string("current_revision_id"))
         let draftRevisions = try await listDocuments("\(saved.name)/revisions")
         let first = try XCTUnwrap(draftRevisions.first)
         XCTAssertEqual(first.string("collection_stage"), "LAB_PENDING")
         XCTAssertEqual(first.string("revision_status"), "DRAFT")
+        let webLink = app.descendants(matching: .any)["collector.open"].firstMatch
+        XCTAssertTrue(webLink.waitForExistence(timeout: 15), "Offer the private visit link after the write succeeds")
+        reveal(webLink)
+        XCTAssertTrue(app.descendants(matching: .any)["collector.share"].firstMatch.exists)
         snapshot("lab-field-saved")
+        return (saved, revisionID)
+    }
+
+    func testDeferredLaboratoryResultsStayOnSameSamplingRecord() async throws {
+        let (saved, revisionID) = try await saveForLab(at: siteID)
         app.terminate()
         app.launch()
         XCTAssertTrue(app.buttons["Resume"].waitForExistence(timeout: 15))
@@ -659,11 +709,11 @@ final class WorkflowUITests: XCTestCase {
     }
 
 
-    private func waitForSubmission(status: Set<String>, path: String? = nil, ownerUID: String? = nil, timeout: TimeInterval = 45) async throws -> Document {
+    private func waitForSubmission(status: Set<String>, path: String? = nil, ownerUID: String? = nil, station: String? = nil, timeout: TimeInterval = 45) async throws -> Document {
         let deadline = Date().addingTimeInterval(timeout)
         while Date() < deadline {
             let candidates = try await listDocuments("submissions")
-                .filter { $0.string("site_id") == siteID && (path == nil || $0.name == path) && (ownerUID == nil || $0.string("collector_user_id") == ownerUID) }
+                .filter { $0.string("site_id") == (station ?? siteID) && (path == nil || $0.name == path) && (ownerUID == nil || $0.string("collector_user_id") == ownerUID) }
             if let match = candidates.first(where: { status.contains($0.string("status") ?? "") }) { return match }
             try await Task.sleep(for: .seconds(1))
         }

@@ -9,7 +9,13 @@ struct RecentObservationsView: View {
     @State private var searchText = ""
 
     var body: some View {
+        let webDraft = model.fieldHandoff == .onWeb ? model.draft : nil
+        let showWebVisit = webDraft != nil
+            && (filter == .all || (filter == .attention && model.webWorkflow == .needsCorrection))
+            && (searchText.isEmpty || webDraft?.site?.name.localizedStandardContains(searchText) == true
+                || webDraft?.site?.county.localizedStandardContains(searchText) == true)
         let visibleRecords = model.records.filter { record in
+            guard record.id != webDraft?.id else { return false }
             let matchesFilter = switch filter {
             case .all: true
             case .attention: record.workflow == .needsCorrection || record.sync == .failed
@@ -23,12 +29,19 @@ struct RecentObservationsView: View {
                 if model.connection == .offline {
                     StatusPill(title: "Cached Records", systemImage: "internaldrive.fill", tone: .info)
                 }
+                if let url = AppLinks.collector {
+                    Link("All visits on the web", destination: url)
+                        .frame(minHeight: 44)
+                }
                 ObservationFilterControl(filter: $filter)
-                if visibleRecords.isEmpty {
+                if showWebVisit, let webDraft {
+                    ResumeDraftPanel(model: model, draft: webDraft)
+                }
+                if visibleRecords.isEmpty && !showWebVisit {
                     ContentUnavailableView {
-                        Label("No Observations", systemImage: "drop.circle")
+                        Label(model.records.isEmpty && webDraft == nil ? "No Submissions on This Phone" : "No Matching Observations", systemImage: "drop.circle")
                     } description: {
-                        Text(filter == .all ? "Start a field observation from Home." : "No records match this filter.")
+                        Text(model.records.isEmpty && webDraft == nil ? "Open Collector to see visits completed on the web." : "Check the search and filter.")
                     }
                     .padding(.vertical, 64)
                 } else {

@@ -169,6 +169,7 @@ data class CachedSiteEntity(
     val longitude: Double,
     val active: Boolean,
     @ColumnInfo(name = "updated_at") val updatedAt: Long,
+    @ColumnInfo(name = "selection_scope") val selectionScope: String? = null,
 )
 
 @Entity(tableName = "sync_queue", indices = [Index("owner_uid"), Index("state")])
@@ -228,6 +229,9 @@ interface MobileDao {
     @Query("UPDATE attachments SET transfer_state=:state, remote_storage_path=:remotePath, last_error=:error WHERE attachment_id=:attachmentId AND owner_uid=:ownerUid")
     suspend fun updateAttachmentTransfer(ownerUid: String, attachmentId: String, state: String, remotePath: String?, error: String?)
 
+    @Query("SELECT * FROM observations WHERE owner_uid = :ownerUid ORDER BY updated_at DESC")
+    fun observeRecords(ownerUid: String): kotlinx.coroutines.flow.Flow<List<ObservationEntity>>
+
     @Query("SELECT * FROM observations WHERE owner_uid = :ownerUid ORDER BY updated_at DESC") suspend fun observations(ownerUid: String): List<ObservationEntity>
     @Query("SELECT * FROM observations WHERE submission_id = :submissionId AND owner_uid = :ownerUid") suspend fun observation(ownerUid: String, submissionId: String): ObservationEntity?
     @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun putObservation(value: ObservationEntity)
@@ -240,7 +244,7 @@ interface MobileDao {
     @Query("SELECT * FROM revisions WHERE revision_id = :revisionId AND owner_uid = :ownerUid") suspend fun revision(ownerUid: String, revisionId: String): RevisionEntity?
     @Insert(onConflict = OnConflictStrategy.ABORT) suspend fun insertRevision(value: RevisionEntity)
 
-    @Query("SELECT * FROM sites WHERE active = 1 ORDER BY name") suspend fun sites(): List<CachedSiteEntity>
+    @Query("SELECT * FROM sites WHERE active = 1 AND selection_scope = :scope ORDER BY name, site_id") suspend fun sites(scope: String): List<CachedSiteEntity>
     @Query("SELECT * FROM sites WHERE site_id = :siteId") suspend fun site(siteId: String): CachedSiteEntity?
     @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun putSites(values: List<CachedSiteEntity>)
     @Query("UPDATE sites SET active = 0") suspend fun deactivateSites()
@@ -266,7 +270,7 @@ interface MobileDao {
 
 @Database(
     entities = [DraftEntity::class, ObservationEntity::class, RevisionEntity::class, LocalMeasurementEntity::class, LocalAttachmentEntity::class, CachedSiteEntity::class, SyncQueueEntity::class, ValidationFlagEntity::class],
-    version = 6,
+    version = 7,
     exportSchema = true,
 )
 abstract class WatershedDatabase : RoomDatabase() {
@@ -347,9 +351,16 @@ abstract class WatershedDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_6_7 = object : Migration(6, 7) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                // Older caches did not retain fixture markers or the authorizing account.
+                db.execSQL("ALTER TABLE sites ADD COLUMN selection_scope TEXT")
+            }
+        }
+
         fun open(context: Context): WatershedDatabase = try {
             Room.databaseBuilder(context, WatershedDatabase::class.java, "pa_watershed_watch.db")
-                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6)
+                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7)
                 .build()
         } catch (error: Exception) {
             throw LocalStoreUnavailableException(error)
@@ -466,12 +477,14 @@ class RoomMobileRepository(private val db: WatershedDatabase) : DraftRepository,
         sync: SyncState,
         correctionReason: String?,
         validation: ValidationSummary?,
-        flags: List<ValidationFlag>,
+        flags: List<ValidationFlag>?,
+        revisionId: RevisionId?,
     ) = db.withTransaction {
+        val currentRevision = dao.observation(ownerUid, submissionId.value)?.currentRevisionId ?: return@withTransaction
+        if (revisionId != null && revisionId.value != currentRevision) return@withTransaction
         dao.updateObservation(ownerUid, submissionId.value, workflow.name, sync.name, correctionReason, System.currentTimeMillis())
         if (validation != null) dao.updateValidation(ownerUid, submissionId.value, validation.errorCount, validation.warningCount, validation.infoCount, validation.overallQualityScore)
-        val currentRevision = dao.observation(ownerUid, submissionId.value)?.currentRevisionId
-        if (currentRevision != null && (validation != null || flags.isNotEmpty())) {
+        if (flags != null) {
             dao.deleteValidationFlags(ownerUid, currentRevision)
             dao.putValidationFlags(flags.map { ValidationFlagEntity(ownerUid, currentRevision, it.id, it.severity, it.ruleCode, it.message) })
         }
