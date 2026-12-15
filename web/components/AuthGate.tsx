@@ -11,6 +11,7 @@
  * Admin-SDK token verification. Hiding the UI proves nothing on its own.
  */
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
+import { usePathname } from 'next/navigation';
 import { GoogleAuthProvider, OAuthProvider, signInWithPopup, createUserWithEmailAndPassword, onIdTokenChanged, sendEmailVerification, sendPasswordResetEmail, signInWithEmailAndPassword, signOut, type User } from 'firebase/auth';
 import './entry.css';
 import AccountAccessPanel from '@/components/AccountAccessPanel';
@@ -84,6 +85,36 @@ function initials(session: ReviewerSession): string {
 }
 
 function AppBar({ session }: { session: ReviewerSession | null }) {
+  const path = usePathname();
+  const [open, setOpen] = useState(false);
+  const toggle = useRef<HTMLButtonElement>(null);
+  const container = useRef<HTMLDivElement>(null);
+  const reviewer = session?.role === 'QC_REVIEWER' || session?.role === 'ADMIN';
+
+  useEffect(() => {
+    if (!open) return;
+    const dismiss = (e: Event) => {
+      if (e.target instanceof Node && !container.current?.contains(e.target)) setOpen(false);
+    };
+    const wide = window.matchMedia('(min-width: 1200px)');
+    const close = () => setOpen(false);
+    wide.addEventListener('change', close);
+    document.addEventListener('pointerdown', dismiss);
+    document.addEventListener('focusin', dismiss);
+    return () => {
+      wide.removeEventListener('change', close);
+      document.removeEventListener('pointerdown', dismiss);
+      document.removeEventListener('focusin', dismiss);
+    };
+  }, [open]);
+
+  const destinations = [
+    ['/collect', 'Collector'],
+    ...(reviewer ? [['/calendar', 'Calendar'], ['/import', 'Import'], ['/export', 'Export']] : []),
+    ...(session?.role === 'ADMIN' ? [['/admin/access', 'Access requests']] : []),
+    ['/help', 'Help'],
+  ];
+
   return (
     <header className="appbar">
       <a className="brand" href="/review">
@@ -99,36 +130,56 @@ function AppBar({ session }: { session: ReviewerSession | null }) {
       </a>
 
       <div className="appbar-spacer" />
-      {process.env.NEXT_PUBLIC_USE_FIREBASE_EMULATORS === 'true' && <span className="count-chip">Local emulator · test records</span>}
-
-      {session ? (
-        <div className="appbar-actions">
-          <a className="btn" href="/collect">Collector</a>
-          {(session.role === 'QC_REVIEWER' || session.role === 'ADMIN') && <a className="btn" href="/calendar">Calendar</a>}
-          {(session.role === 'QC_REVIEWER' || session.role === 'ADMIN') && <a className="btn" href="/import">Import spreadsheet</a>}
-          {(session.role === 'QC_REVIEWER' || session.role === 'ADMIN') && <a className="btn" href="/export">Data export</a>}
-          {session.role === 'ADMIN' && <a className="btn" href="/admin/access">Access requests</a>}
-          <a className="icon-btn" href="/help" aria-label="Reviewer help" data-tooltip="Reviewer help">
-            <Icon name="help" size={17} />
-          </a>
-          <div className="user-chip">
-            <span className="avatar" aria-hidden="true">
-              {initials(session)}
-            </span>
-            <span className="user-chip-text">
-              <strong>{session.user.displayName ?? session.user.email ?? session.user.uid}</strong>
-              <span>
-                <span className="sr-only">Role: </span>
-                {session.role === 'ADMIN' ? 'Administrator' : session.role === 'QC_REVIEWER' ? 'QC reviewer' : session.role}
-              </span>
-            </span>
-          </div>
-          <button type="button" className="signout" onClick={() => void signOut(clientAuth())} title="Sign out">
-            <Icon name="logOut" size={14} />
-            <span className="signout-label">Sign out</span>
+      {process.env.NEXT_PUBLIC_USE_FIREBASE_EMULATORS === 'true' && (
+        <span className="review-test"><span>Local emulator · </span>Test records</span>
+      )}
+      {session && (
+        <div
+          ref={container}
+          className="review-menu"
+          onKeyDown={(e) => {
+            if (open && e.key === 'Escape') {
+              setOpen(false);
+              toggle.current?.focus();
+            }
+          }}
+        >
+          <button
+            type="button"
+            className="review-toggle"
+            ref={toggle}
+            aria-expanded={open}
+            aria-controls="review-actions"
+            onClick={() => setOpen(!open)}
+          >
+            Menu <Icon name="chevronDown" size={15} />
           </button>
+          <div id="review-actions" className="appbar-actions" data-open={open}>
+            <nav aria-label="Workspace">
+              <a className="review-home" href="/review">{reviewer ? 'Review queue' : 'Account and access'}</a>
+              {destinations.map(([href, label]) => (
+                <a key={href} href={href} aria-current={path === href ? 'page' : undefined}>
+                  {label}
+                </a>
+              ))}
+            </nav>
+            <div className="user-chip">
+              <span className="avatar" aria-hidden="true">{initials(session)}</span>
+              <span className="user-chip-text">
+                <strong>{session.user.displayName || session.user.email || session.user.uid}</strong>
+                <span>
+                  <span className="sr-only">Role: </span>
+                  {session.role === 'ADMIN' ? 'Administrator' : reviewer ? 'QC reviewer' : 'Collector'}
+                </span>
+              </span>
+            </div>
+            <button type="button" className="signout" onClick={() => void signOut(clientAuth())}>
+              <Icon name="logOut" size={15} />
+              Sign out
+            </button>
+          </div>
         </div>
-      ) : null}
+      )}
     </header>
   );
 }

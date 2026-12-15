@@ -2,7 +2,7 @@
 // Public safety and uptime check. Anonymous and read-only: it asks each public ArcGIS view for its
 // own metadata and compares the fields with the exact public allowlist in
 // config/arcgis_publication_schema.json, the same rule scripts/provision_arcgis_publication.py
-// applies before sharing. It also checks that the website, dashboard and review console answer.
+// applies before sharing. It also checks that the website, dashboard, collector and review console answer.
 // Any unexpected field, extra capability or unreachable page fails the run, so GitHub emails the
 // failure. No credentials are used or needed.
 //
@@ -18,6 +18,7 @@ const TIMEOUT_MS = 25_000;
 export const PAGES = [
   { name: 'Website', url: 'https://watershedwatch.app/', expect: 'Watershed Watch' },
   { name: 'Dashboard', url: 'https://watershedwatch.app/dashboard', expect: 'Watershed Watch' },
+  { name: 'Collector', url: 'https://watershedwatch.app/collect', expect: 'Field observations' },
   { name: 'Review console', url: 'https://review.watershedwatch.app/review', expect: 'Watershed Watch' },
 ];
 
