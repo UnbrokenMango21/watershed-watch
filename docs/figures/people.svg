@@ -1,0 +1,45 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="900" viewBox="0 0 1600 900" role="img" aria-labelledby="title desc" font-family="Public Sans, Arial, sans-serif">
+<title id="title">Who does what with a visit?</title>
+<desc id="desc">Field collectors, lab editors and reviewers work on an observation with different permissions. Administrators manage access, operators maintain publication, and the public can explore approved results.</desc>
+<defs><marker id="end-green" markerWidth="12" markerHeight="12" viewBox="0 0 12 12" refX="10" refY="6" orient="auto-start-reverse" markerUnits="userSpaceOnUse"><path d="M2 1L10 6L2 11" fill="none" stroke="#6CC3AA" stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5"/></marker><marker id="end-blue" markerWidth="12" markerHeight="12" viewBox="0 0 12 12" refX="10" refY="6" orient="auto-start-reverse" markerUnits="userSpaceOnUse"><path d="M2 1L10 6L2 11" fill="none" stroke="#6CC2D1" stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5"/></marker><marker id="end-gold" markerWidth="12" markerHeight="12" viewBox="0 0 12 12" refX="10" refY="6" orient="auto-start-reverse" markerUnits="userSpaceOnUse"><path d="M2 1L10 6L2 11" fill="none" stroke="#E6A941" stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5"/></marker><marker id="end-mute" markerWidth="12" markerHeight="12" viewBox="0 0 12 12" refX="10" refY="6" orient="auto-start-reverse" markerUnits="userSpaceOnUse"><path d="M2 1L10 6L2 11" fill="none" stroke="#C3CFC8" stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5"/></marker></defs>
+<rect width="1600" height="900" fill="#0F1A17"/>
+<g transform="translate(52 30) scale(.34)"><g id="mark" transform="translate(0 -5)"><g id="streams" fill="none" stroke="#F4EFE6" stroke-linecap="round" stroke-linejoin="round"><path id="tributary-left" stroke-width="9" d="M22 18C28 36 40 50 53.8 60.4"></path><path id="tributary-middle" stroke-width="9" d="M64 30L64 57"></path><path id="tributary-right" stroke-width="9" d="M106 18C100 36 88 50 74.2 60.4"></path><path id="river" stroke-width="12" d="M64 91C64 104 55 107 55 118"></path></g><circle id="monitoring-point" cx="64" cy="74" r="9.5" fill="#E6A941"></circle></g></g>
+<text x="109" y="60" font-size="27" fill="#ECE8DF" font-weight="700" text-anchor="start" letter-spacing="-0.5">Watershed Watch</text>
+<text x="1542" y="60" font-size="23" fill="#C3CFC8" font-weight="500" text-anchor="end" letter-spacing="0">People and responsibilities</text>
+<path d="M58 94H1542" fill="none" stroke="#486356" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="56" y="164" font-size="53" fill="#ECE8DF" font-weight="700" text-anchor="start" letter-spacing="-1.8">Who does what with a visit?</text>
+<path d="M663 455C538 455 538 287 465 287" fill="none" stroke="#6CC3AA" stroke-width="3.4" stroke-linecap="round" stroke-linejoin="round"/>
+<circle cx="465" cy="287" r="7" fill="#6CC3AA"/>
+<text x="56" y="247" font-size="29" fill="#6CC3AA" font-weight="700" text-anchor="start" letter-spacing="-0.5">Field collectors</text>
+<text x="56" y="294" font-size="22" fill="#ECE8DF" font-weight="400" text-anchor="start" letter-spacing="0">Record conditions and readings.</text>
+<text x="56" y="325" font-size="22" fill="#ECE8DF" font-weight="400" text-anchor="start" letter-spacing="0">Sync a private visit from a phone.</text>
+<path d="M663 516C538 516 538 516 465 516" fill="none" stroke="#6CC2D1" stroke-width="3.4" stroke-linecap="round" stroke-linejoin="round"/>
+<circle cx="465" cy="516" r="7" fill="#6CC2D1"/>
+<text x="56" y="476" font-size="29" fill="#6CC2D1" font-weight="700" text-anchor="start" letter-spacing="-0.5">Lab editors</text>
+<text x="56" y="523" font-size="22" fill="#ECE8DF" font-weight="400" text-anchor="start" letter-spacing="0">Resume an authorized visit.</text>
+<text x="56" y="554" font-size="22" fill="#ECE8DF" font-weight="400" text-anchor="start" letter-spacing="0">Add results, check units and submit.</text>
+<path d="M663 577C538 577 538 745 465 745" fill="none" stroke="#E6A941" stroke-width="3.4" stroke-linecap="round" stroke-linejoin="round"/>
+<circle cx="465" cy="745" r="7" fill="#E6A941"/>
+<text x="56" y="705" font-size="29" fill="#E6A941" font-weight="700" text-anchor="start" letter-spacing="-0.5">Reviewers</text>
+<text x="56" y="752" font-size="22" fill="#ECE8DF" font-weight="400" text-anchor="start" letter-spacing="0">Evaluate other people’s work.</text>
+<text x="56" y="783" font-size="22" fill="#ECE8DF" font-weight="400" text-anchor="start" letter-spacing="0">Approve, return or reject a revision.</text>
+<path d="M937 455C1048 455 1048 287 1097 287" fill="none" stroke="#6CC2D1" stroke-width="3.4" stroke-linecap="round" stroke-linejoin="round"/>
+<circle cx="1097" cy="287" r="7" fill="#6CC2D1"/>
+<text x="1134" y="247" font-size="29" fill="#6CC2D1" font-weight="700" text-anchor="start" letter-spacing="-0.5">Administrators</text>
+<text x="1134" y="294" font-size="22" fill="#ECE8DF" font-weight="400" text-anchor="start" letter-spacing="0">Check accounts and lab grants.</text>
+<text x="1134" y="325" font-size="22" fill="#ECE8DF" font-weight="400" text-anchor="start" letter-spacing="0">Keep reviewer roles in sync.</text>
+<path d="M937 516C1048 516 1048 516 1097 516" fill="none" stroke="#E6A941" stroke-width="3.4" stroke-linecap="round" stroke-linejoin="round"/>
+<circle cx="1097" cy="516" r="7" fill="#E6A941"/>
+<text x="1134" y="476" font-size="29" fill="#E6A941" font-weight="700" text-anchor="start" letter-spacing="-0.5">Release operators</text>
+<text x="1134" y="523" font-size="22" fill="#ECE8DF" font-weight="400" text-anchor="start" letter-spacing="0">Monitor validation and publication.</text>
+<text x="1134" y="554" font-size="22" fill="#ECE8DF" font-weight="400" text-anchor="start" letter-spacing="0">Maintain recovery procedures.</text>
+<path d="M937 577C1048 577 1048 745 1097 745" fill="none" stroke="#6CC3AA" stroke-width="3.4" stroke-linecap="round" stroke-linejoin="round"/>
+<circle cx="1097" cy="745" r="7" fill="#6CC3AA"/>
+<text x="1134" y="705" font-size="29" fill="#6CC3AA" font-weight="700" text-anchor="start" letter-spacing="-0.5">Public visitors</text>
+<text x="1134" y="752" font-size="22" fill="#ECE8DF" font-weight="400" text-anchor="start" letter-spacing="0">Explore approved site readings.</text>
+<text x="1134" y="783" font-size="22" fill="#ECE8DF" font-weight="400" text-anchor="start" letter-spacing="0">Compare dates and export data.</text>
+<rect x="601" y="397" width="398" height="238" rx="119" fill="#17261F" stroke="#486356" stroke-width="1.6"/>
+<text x="800" y="489" font-size="45" fill="#ECE8DF" font-weight="700" text-anchor="middle" letter-spacing="-1.8">One visit</text>
+<text x="800" y="538" font-size="22" fill="#C3CFC8" font-weight="400" text-anchor="middle" letter-spacing="0">A stable identity and a</text>
+<text x="800" y="569" font-size="22" fill="#C3CFC8" font-weight="400" text-anchor="middle" letter-spacing="0">history of scientific revisions</text>
+</svg>
