@@ -21,7 +21,10 @@ const csp = [
 ].join("; ");
 
 const localTesting = process.env.NEXT_PUBLIC_USE_FIREBASE_EMULATORS === 'true' &&
-  process.env.NEXT_PUBLIC_FIREBASE_PROJECT_ID?.startsWith('demo-');
+  (process.env.NEXT_PUBLIC_FIREBASE_PROJECT_ID?.startsWith('demo-') ||
+    (process.env.NEXT_PUBLIC_FIREBASE_APP_ID === 'emulator-only-app' &&
+      process.env.FIREBASE_AUTH_EMULATOR_HOST === '127.0.0.1:9099' &&
+      process.env.FIRESTORE_EMULATOR_HOST === '127.0.0.1:8080'));
 const securityHeaders = [
   { key: "Content-Security-Policy", value: localTesting
     ? csp.replace("connect-src 'self'", "connect-src 'self' http://127.0.0.1:* ws://127.0.0.1:*").replace('upgrade-insecure-requests', '')

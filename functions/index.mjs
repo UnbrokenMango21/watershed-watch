@@ -36,7 +36,9 @@ const ARCGIS_PORTAL_URL = defineString('ARCGIS_PORTAL_URL', {
 void ENABLE_ARCGIS_PUBLICATION_FUNCTION;
 // Firebase resolves every declared secret in a codebase before applying --only or
 // omit. Do not declare the publisher's secrets in a disabled deployment.
-const publisherConfigured = process.env.ENABLE_ARCGIS_PUBLICATION_FUNCTION === 'true'
+const publisherConfigured = process.env.FUNCTIONS_EMULATOR !== 'true'
+  && !process.env.FIRESTORE_EMULATOR_HOST
+  && process.env.ENABLE_ARCGIS_PUBLICATION_FUNCTION === 'true'
   && Boolean(process.env.ARCGIS_PUBLICATION_FEATURE_SERVICE_URL);
 const ARCGIS_OAUTH_CLIENT_ID = publisherConfigured ? defineSecret('ARCGIS_OAUTH_CLIENT_ID') : null;
 const ARCGIS_OAUTH_CLIENT_SECRET = publisherConfigured ? defineSecret('ARCGIS_OAUTH_CLIENT_SECRET') : null;

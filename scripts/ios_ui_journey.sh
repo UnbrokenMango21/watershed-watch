@@ -15,7 +15,12 @@ export NEXT_PUBLIC_FIREBASE_APP_ID=emulator-only-app
 qc_log="${TMPDIR:-/tmp}/pww-ios-ui-qc.log"
 printf 'QC Console log: %s\n' "$qc_log"
 qc_pid=''
+lab_pid=''
 cleanup() {
+  if [[ -n "$lab_pid" ]]; then
+    kill "$lab_pid" 2>/dev/null || true
+    wait "$lab_pid" 2>/dev/null || true
+  fi
   if [[ -n "$qc_pid" ]]; then
     kill "$qc_pid" 2>/dev/null || true
     wait "$qc_pid" 2>/dev/null || true
@@ -40,7 +45,19 @@ if [[ "$ready" != true ]]; then
   printf 'QC server did not become ready. See %s\n' "$qc_log" >&2
   exit 1
 fi
+if [[ "${WW_TEST_WEB_HANDOFF:-}" == 1 ]]; then
+  export GCLOUD_PROJECT="$GOOGLE_CLOUD_PROJECT"
+  WW_MOBILE_TEST_PASSWORD="$(openssl rand -hex 18)Xq7"
+  export WW_MOBILE_TEST_PASSWORD
+  node tests/collector/native-journey.cjs prepare
+  node tests/collector/native-journey.cjs ios --wait &
+  lab_pid=$!
+fi
 cd 'Phone App/iPhone App/PAWatershedWatch'
 # Ad-hoc simulator signing supplies the keychain used by Firebase Auth. It does not sign a release.
 xcodebuild test -project PAWatershedWatch.xcodeproj -scheme PAWatershedWatchUITests \
   -destination "id=$destination_id" CODE_SIGN_IDENTITY=- -collect-test-diagnostics never "$@"
+if [[ -n "$lab_pid" ]]; then
+  wait "$lab_pid"
+  lab_pid=''
+fi

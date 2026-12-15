@@ -11,11 +11,14 @@ const inspect = `
   }));
 `;
 
-function discover(enabled, featureServiceUrl) {
+function discover(enabled, featureServiceUrl, isolation = {}) {
   const output = execFileSync(process.execPath, ['--input-type=module', '-e', inspect], {
     cwd: new URL('../..', import.meta.url),
     env: {
       ...process.env,
+      FUNCTIONS_EMULATOR: 'false',
+      FIRESTORE_EMULATOR_HOST: '',
+      ...isolation,
       ENABLE_ARCGIS_PUBLICATION_FUNCTION: enabled ? 'true' : 'false',
       ARCGIS_PUBLICATION_FEATURE_SERVICE_URL: featureServiceUrl,
     },
@@ -30,6 +33,14 @@ test('validation-only deployments do not declare publisher secrets', () => {
     assert.equal(build.publisher, 'undefined');
     assert.ok(build.params.includes('ENABLE_ARCGIS_PUBLICATION_FUNCTION'));
     assert.ok(!build.params.includes('ARCGIS_OAUTH_CLIENT_ID'));
+    assert.ok(!build.params.includes('ARCGIS_OAUTH_CLIENT_SECRET'));
+  }
+});
+
+test('local native runs cannot register the real publisher even with production settings', () => {
+  for (const env of [{ FUNCTIONS_EMULATOR: 'true' }, { FIRESTORE_EMULATOR_HOST: '127.0.0.1:8080' }]) {
+    const build = discover(true, 'https://example.test/FeatureServer', env);
+    assert.equal(build.publisher, 'undefined');
     assert.ok(!build.params.includes('ARCGIS_OAUTH_CLIENT_SECRET'));
   }
 });
