@@ -61,7 +61,7 @@ async function visit(browser, width, height, scheme) {
     colorScheme: scheme,
     reducedMotion: 'reduce',
   });
-  page.on('pageerror', (err) => issues.push({ width, pageerror: err.message.slice(0, 180) }));
+  page.on('pageerror', (err) => issues.push({ width, pageerror: (err.stack || err.message).slice(0, 720) }));
   page.setDefaultTimeout(30000);
   const browserErrors = [];
   page.on('console', (msg) => {
@@ -101,6 +101,7 @@ async function visit(browser, width, height, scheme) {
       null,
       { timeout: 90000 },
     );
+    assert.equal(await page.getByRole('link', { name: 'Watershed Watch home' }).getAttribute('href'), '/');
     await check(page, 'map-' + tag);
     await button(page, 'Layers').click();
     await page.locator('.map-tool-panel[data-map-panel="layers"]').waitFor();
@@ -108,7 +109,34 @@ async function visit(browser, width, height, scheme) {
     if (phone) await button(page, 'Sites').click();
     const name = await page.locator('.site-row strong').first().innerText();
     const filter = page.locator('.site-search-input');
+    // A filter is a local visibility change. Keep the live basemap, zoom and chosen layers.
+    const map = await page.locator('arcgis-map').elementHandle();
+    const zoom = await map.evaluate((el) => el.zoom);
+    const total = await page.locator('.site-row').count();
+    async function expectSites(count) {
+      await page.waitForFunction(
+        async ({ map, count }) => {
+          const layer = map.map?.layers.find((l) => l.title === 'Monitoring sites');
+          return (
+            document.querySelectorAll('.site-row').length === count &&
+            layer?.loaded &&
+            (await layer.queryFeatureCount()) === count
+          );
+        },
+        { map, count },
+        { timeout: 12000 },
+      );
+      assert(await map.evaluate((el) => el === document.querySelector('arcgis-map')));
+      if (!phone) assert.equal(await map.evaluate((el) => el.zoom), zoom);
+      assert.equal(await page.locator('[data-map-notice]').count(), 0);
+    }
+    await filter.fill('no-matching-station-325471');
+    await expectSites(0);
+    await button(page, 'Clear filters').click();
+    await expectSites(total);
     await filter.fill(name);
+    await expectSites(1);
+    console.log('Search preserved map and matching site counts', tag);
     await page.locator('.site-row').first().click();
     if (phone) await button(page, 'Time series').click();
     await button(page, 'All').click();
@@ -117,6 +145,15 @@ async function visit(browser, width, height, scheme) {
     else await button(page, 'pH').click();
     await page.locator('.export-button').waitFor();
     await check(page, 'time-series-' + tag);
+    const dates = await page.locator('.trend-chart > .chart-axis-label').evaluateAll((nodes) =>
+      nodes.map((el) => {
+        const { left, right } = el.getBoundingClientRect();
+        return { left, right };
+      }),
+    );
+    assert(dates.length >= 1, 'Missing time series dates');
+    for (let i = 1; i < dates.length; i++)
+      assert(dates[i].left >= dates[i - 1].right, 'Chart dates must not overlap');
     if (!phone) {
       const fits = await page
         .locator('.chart-caption')
@@ -131,8 +168,9 @@ async function visit(browser, width, height, scheme) {
       await select.selectOption('sediment');
       await page.waitForFunction(
         () =>
-          document.querySelector('.record-summary')?.textContent?.toLowerCase().includes('sediment') ||
-          !!document.querySelector('.export-button'),
+          document.querySelector('.chart-empty')?.textContent?.toLowerCase().includes('sediment') ||
+          (document.querySelector('#trend-heading')?.textContent === 'Sediment' &&
+            !!document.querySelector('.export-button')),
       );
       await check(page, 'sediment-' + tag);
     }

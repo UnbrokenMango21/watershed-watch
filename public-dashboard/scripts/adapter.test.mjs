@@ -200,6 +200,17 @@ test('production public sites become map markers without demo mode, and an empty
   assert.ok(!/demoMode/.test(mapSource), 'site plotting must not depend on demo mode');
 });
 
+test('site search filters by stable local object IDs and never embeds search strings', async () => {
+  const { markerFilter, siteMarkerAttributes } = await import('../components/dashboard/siteMarkers.ts');
+  const sites = [{ id: 'one' }, { id: "site's own ID" }, { id: 'three' }];
+  const markers = siteMarkerAttributes(sites, () => 'Reviewed');
+  assert.equal(markerFilter(markers, new Set(sites.map(site => site.id))), '');
+  assert.equal(markerFilter(markers, new Set(["site's own ID"])), 'ObjectID IN (2)');
+  assert.equal(markerFilter(markers, new Set(['one', 'three'])), 'ObjectID IN (1,3)');
+  assert.equal(markerFilter(markers, new Set(['not-in-view'])), '1=0');
+  assert.equal(markerFilter([], new Set()), '1=0');
+});
+
 test('browser watershed lookups use the same-origin route, validate responses strictly and never cache failures', async () => {
   // Map outlines come from CORS-enabled Esri copies of the USGS WBD; identification never calls USGS from the browser.
   for (const url of [REGIONAL_OUTLINE_LAYER_URL, LOCAL_OUTLINE_LAYER_URL]) assert.match(url, /^https:\/\/services\.arcgis\.com\/.+\/FeatureServer\/0$/);
