@@ -21,10 +21,10 @@ The application release combines [#82](https://github.com/UnbrokenMango21/waters
 | --- | --- | --- |
 | Human gate | Lab access | Confirm each account and grant only the intended lab membership. Keep an independent reviewer available. Confirm the shared visit under separate authorized accounts. |
 | Human gate | Dedicated collector address | Complete the staged DNS-only A and TXT records through the zone owner. Verify ownership, DNS, TLS and redirect. Keep the existing path in circulation until then. |
-| Human gate | Workbook | Resolve station identity, nutrient basis, below-detection handling, questionable values, missing times and corrections. Stage only confirmed drafts. Require independent review. |
+| Human gate | Workbook | Check the flagged published reading against the field notebook first. Resolve station identity, nutrient basis, below-detection handling, questionable values, missing times and corrections. Stage only confirmed drafts. Require independent review. |
 | Human gate | Physical devices | Install the intended test builds through the authorized channels. Check location, offline recovery and handoff with an approved protocol. |
 | Human gate | [Recovery drill](https://github.com/UnbrokenMango21/watershed-watch/issues/37) | Authorize and verify a restricted restore to a separate target. Keep the live database untouched. |
 | Deferred | Media capture and public store release | Each needs a privacy review and its own acceptance evidence. Field photography on the website is curated separately. |
 | Deferred | Broader operations | Automatic deployment identity, historical test retention, secondary ownership and data licensing require owner decisions. Retired test visits stay excluded from the normal queue. |
 
-Past proposals and [scientific questions](SUPERVISOR_QUESTIONS.md) remain available for context. Keep the published feed separate from later lab work. No new website direction has been approved for implementation.
+Past proposals and [scientific questions](SUPERVISOR_QUESTIONS.md) remain available for context. Keep the published feed separate from later lab work. The website proposal is ready for review. No new website direction has been approved for implementation.
