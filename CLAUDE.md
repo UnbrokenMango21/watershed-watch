@@ -1,5 +1,5 @@
-# Shared Watershed engineering environment
+# Watershed Watch continuity
 
-Read and follow @AGENTS.md and @docs/ENGINEERING_COCKPIT.md.
+Read @AGENTS.md first. It is the shared engineering policy for Claude Code, Codex and human developers. Use @docs/ROADMAP.md for the current release, then [the ledger](docs/ENGINEERING_LEDGER.md) and [verification history](docs/DELIVERY.md). Resolve discrepancies with the implementation and a read-only release check.
 
-Use `bash scripts/dev.sh doctor` to check the project-scoped environment. Both agents use the same Git history, Firebase project aliases, command wrapper, and scientific contracts. Independent review should report findings against an exact commit or diff; it is not authorization to approve science, activate publication, or certify semester hours.
+Run `bash scripts/dev.sh doctor` in the selected checkout. Record the exact commit, tests, deployment readback and any unresolved gate. Keep raw conversations, private data and credentials out of Git. Engineering access never grants scientific approval.

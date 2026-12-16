@@ -1,0 +1,62 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="900" viewBox="0 0 1600 900" role="img" aria-labelledby="title desc" font-family="Public Sans, Arial, sans-serif">
+<title id="title">How a reading reaches the map</title>
+<desc id="desc">A saved visit stays private until explicit submission, validation, independent approval and publication. A blocked or returned record requires a new revision. Rejection ends review. A failed publication needs investigation. Only restricted ArcGIS views supply the public dashboard.</desc>
+<defs><marker id="end-green" markerWidth="12" markerHeight="12" viewBox="0 0 12 12" refX="10" refY="6" orient="auto-start-reverse" markerUnits="userSpaceOnUse"><path d="M2 1L10 6L2 11" fill="none" stroke="#0D5C4B" stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5"/></marker><marker id="end-blue" markerWidth="12" markerHeight="12" viewBox="0 0 12 12" refX="10" refY="6" orient="auto-start-reverse" markerUnits="userSpaceOnUse"><path d="M2 1L10 6L2 11" fill="none" stroke="#167A8B" stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5"/></marker><marker id="end-gold" markerWidth="12" markerHeight="12" viewBox="0 0 12 12" refX="10" refY="6" orient="auto-start-reverse" markerUnits="userSpaceOnUse"><path d="M2 1L10 6L2 11" fill="none" stroke="#955600" stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5"/></marker><marker id="end-mute" markerWidth="12" markerHeight="12" viewBox="0 0 12 12" refX="10" refY="6" orient="auto-start-reverse" markerUnits="userSpaceOnUse"><path d="M2 1L10 6L2 11" fill="none" stroke="#4C5854" stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5"/></marker></defs>
+<rect width="1600" height="900" fill="#FBFAF6"/>
+<g transform="translate(52 30) scale(.34)"><g id="mark" transform="translate(0 -5)"><g id="streams" fill="none" stroke="#0D5C4B" stroke-linecap="round" stroke-linejoin="round"><path id="tributary-left" stroke-width="9" d="M22 18C28 36 40 50 53.8 60.4"></path><path id="tributary-middle" stroke-width="9" d="M64 30L64 57"></path><path id="tributary-right" stroke-width="9" d="M106 18C100 36 88 50 74.2 60.4"></path><path id="river" stroke-width="12" d="M64 91C64 104 55 107 55 118"></path></g><circle id="monitoring-point" cx="64" cy="74" r="9.5" fill="#A76100"></circle></g></g>
+<text x="109" y="60" font-size="27" fill="#1C2522" font-weight="700" text-anchor="start" letter-spacing="-0.5">Watershed Watch</text>
+<text x="1542" y="60" font-size="23" fill="#4C5854" font-weight="500" text-anchor="end" letter-spacing="0">Observation lifecycle</text>
+<path d="M58 94H1542" fill="none" stroke="#D6CEBF" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="56" y="164" font-size="53" fill="#1C2522" font-weight="700" text-anchor="start" letter-spacing="-1.8">How a reading reaches the map</text>
+<rect x="56" y="244" width="331" height="151" rx="10" fill="#F6F3EC" stroke="none" stroke-width="1.6"/>
+<text x="78" y="287" font-size="27" fill="#1C2522" font-weight="700" text-anchor="start" letter-spacing="-0.5">Private draft</text>
+<text x="78" y="327" font-size="21" fill="#4C5854" font-weight="400" text-anchor="start" letter-spacing="0">Save a field visit or start</text>
+<text x="78" y="357" font-size="21" fill="#4C5854" font-weight="400" text-anchor="start" letter-spacing="0">one in the lab.</text>
+<rect x="442" y="244" width="331" height="151" rx="10" fill="#F6F3EC" stroke="none" stroke-width="1.6"/>
+<text x="464" y="287" font-size="27" fill="#1C2522" font-weight="700" text-anchor="start" letter-spacing="-0.5">Submit</text>
+<text x="464" y="327" font-size="21" fill="#4C5854" font-weight="400" text-anchor="start" letter-spacing="0">Freeze the readings and</text>
+<text x="464" y="357" font-size="21" fill="#4C5854" font-weight="400" text-anchor="start" letter-spacing="0">keep their original units.</text>
+<rect x="828" y="244" width="331" height="151" rx="10" fill="#F6F3EC" stroke="none" stroke-width="1.6"/>
+<text x="850" y="287" font-size="27" fill="#1C2522" font-weight="700" text-anchor="start" letter-spacing="-0.5">Validate</text>
+<text x="850" y="327" font-size="21" fill="#4C5854" font-weight="400" text-anchor="start" letter-spacing="0">Check values, timing</text>
+<text x="850" y="357" font-size="21" fill="#4C5854" font-weight="400" text-anchor="start" letter-spacing="0">and completeness.</text>
+<rect x="1214" y="244" width="331" height="151" rx="10" fill="#F6F3EC" stroke="none" stroke-width="1.6"/>
+<text x="1236" y="287" font-size="27" fill="#1C2522" font-weight="700" text-anchor="start" letter-spacing="-0.5">Review</text>
+<text x="1236" y="327" font-size="21" fill="#4C5854" font-weight="400" text-anchor="start" letter-spacing="0">An independent reviewer</text>
+<text x="1236" y="357" font-size="21" fill="#4C5854" font-weight="400" text-anchor="start" letter-spacing="0">examines the evidence.</text>
+<path d="M390 320h44" fill="none" stroke="#0D5C4B" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#end-green)"/>
+<path d="M776 320h44" fill="none" stroke="#0D5C4B" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#end-green)"/>
+<path d="M1162 320h44" fill="none" stroke="#0D5C4B" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#end-green)"/>
+<text x="1187" y="224" font-size="20" fill="#0D5C4B" font-weight="600" text-anchor="middle" letter-spacing="-0.5">Ready for review</text>
+<path d="M1380 398V580" fill="none" stroke="#0D5C4B" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#end-green)"/>
+<text x="1400" y="481" font-size="22" fill="#0D5C4B" font-weight="600" text-anchor="start" letter-spacing="-0.5">Approve</text>
+<path d="M995 397V477H625Q608 477 608 460V400" fill="none" stroke="#955600" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#end-gold)"/>
+<path d="M1245 397V460Q1245 477 1228 477H1000" fill="none" stroke="#955600" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#end-gold)"/>
+<text x="917" y="518" font-size="22" fill="#955600" font-weight="600" text-anchor="middle" letter-spacing="-0.5">Blocking error or returned for correction</text>
+<text x="789" y="449" font-size="20" fill="#955600" font-weight="600" text-anchor="middle" letter-spacing="-0.5">Revise and resubmit</text>
+<text x="1124" y="449" font-size="20" fill="#955600" font-weight="600" text-anchor="middle" letter-spacing="-0.5">Return</text>
+<path d="M73 425V490Q73 508 91 508H368" fill="none" stroke="#D6CEBF" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="96" y="458" font-size="20" fill="#4C5854" font-weight="400" text-anchor="start" letter-spacing="0">A phone must finish syncing</text>
+<text x="96" y="487" font-size="20" fill="#4C5854" font-weight="400" text-anchor="start" letter-spacing="0">before the lab can continue.</text>
+<rect x="1214" y="586" width="331" height="151" rx="10" fill="#E2EEE6" stroke="none" stroke-width="1.6"/>
+<text x="1236" y="629" font-size="27" fill="#0D5C4B" font-weight="700" text-anchor="start" letter-spacing="-0.5">Publish</text>
+<text x="1236" y="669" font-size="21" fill="#4C5854" font-weight="400" text-anchor="start" letter-spacing="0">Recheck the approval and</text>
+<text x="1236" y="699" font-size="21" fill="#4C5854" font-weight="400" text-anchor="start" letter-spacing="0">write to private ArcGIS.</text>
+<rect x="828" y="586" width="331" height="151" rx="10" fill="#F6F3EC" stroke="none" stroke-width="1.6"/>
+<text x="850" y="629" font-size="27" fill="#1C2522" font-weight="700" text-anchor="start" letter-spacing="-0.5">Public views</text>
+<text x="850" y="669" font-size="21" fill="#4C5854" font-weight="400" text-anchor="start" letter-spacing="0">Expose only approved</text>
+<text x="850" y="699" font-size="21" fill="#4C5854" font-weight="400" text-anchor="start" letter-spacing="0">fields for querying.</text>
+<rect x="442" y="586" width="331" height="151" rx="10" fill="#E2EEE6" stroke="none" stroke-width="1.6"/>
+<text x="464" y="629" font-size="27" fill="#0D5C4B" font-weight="700" text-anchor="start" letter-spacing="-0.5">Dashboard</text>
+<text x="464" y="669" font-size="21" fill="#4C5854" font-weight="400" text-anchor="start" letter-spacing="0">Show the current result in</text>
+<text x="464" y="699" font-size="21" fill="#4C5854" font-weight="400" text-anchor="start" letter-spacing="0">the map, charts and CSV.</text>
+<path d="M1211 663h-45" fill="none" stroke="#167A8B" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#end-blue)"/>
+<path d="M825 663h-45" fill="none" stroke="#167A8B" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#end-blue)"/>
+<text x="1185" y="565" font-size="20" fill="#167A8B" font-weight="600" text-anchor="middle" letter-spacing="-0.5">Success</text>
+<text x="56" y="626" font-size="24" fill="#1C2522" font-weight="700" text-anchor="start" letter-spacing="-0.5">If a reviewer rejects</text>
+<text x="56" y="666" font-size="21" fill="#4C5854" font-weight="400" text-anchor="start" letter-spacing="0">The revision stays private.</text>
+<text x="56" y="696" font-size="21" fill="#4C5854" font-weight="400" text-anchor="start" letter-spacing="0">Keep the decision on file.</text>
+<path d="M56 777H1544" fill="none" stroke="#D6CEBF" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="56" y="827" font-size="24" fill="#955600" font-weight="700" text-anchor="start" letter-spacing="-0.5">If publishing fails</text>
+<text x="335" y="827" font-size="23" fill="#1C2522" font-weight="400" text-anchor="start" letter-spacing="0">Keep the approval on file. Inspect the failure and retry through the controlled publisher.</text>
+</svg>

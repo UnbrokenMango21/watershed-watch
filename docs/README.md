@@ -1,35 +1,28 @@
-# Documentation
-
-This index separates documents that describe the system as it is today from dated records that were accurate when written. Reviewed on 2026-12-13 against commit `88cc768`. A dated record is not deleted when it ages; it stays as evidence of what was true on its date.
-
-When prose and code disagree, the machine-readable contracts in [`../config/`](../config) and the tests in [`../tests/`](../tests) win. Security rules in [`../firebase/`](../firebase) and server code in [`../functions/`](../functions), [`../validation/`](../validation) and [`../publication/`](../publication) are the real authorization and validation boundary.
-
-Specific stale lines in current documents are listed in the [repository audit](REPO_AUDIT_2026-11-28.md).
+# Watershed Watch documentation
 
 ## Start here
 
-| Document | What it covers | Status |
-| --- | --- | --- |
-| [`../README.md`](../README.md) | What Watershed Watch is, status with evidence classes, how to run checks | Current, 2026-11-28 |
-| [`ARCHITECTURE.md`](ARCHITECTURE.md) | Trust boundaries, revision model, workflow states | Current. Written in August 2026; its measurement rule and publisher status are superseded, see the note at its top |
-| [`ARCHITECTURE_OVERVIEW.md`](ARCHITECTURE_OVERVIEW.md) | One-page pipeline from phone to public dashboard | Current |
-| [`website/WEBSITE.md`](website/WEBSITE.md) | Public website routes, components, photos, distribution status, build | Current, 2026-11-28 |
-| [`website/PHOTO_ASSETS.md`](website/PHOTO_ASSETS.md) | Field photograph derivatives and captions used on the website | Current, 2026-11-28 |
-| [`DESIGN_SYSTEM.md`](DESIGN_SYSTEM.md) | Shared brand tokens, status grammar and how each surface consumes them | Current, 2026-10-20 |
-| [`RUNBOOK.md`](RUNBOOK.md) | Monthly checklist, deploys, backups, web addresses, releases, people, sites, imports, incidents | Current, 2026-12-13 |
-| [`ROADMAP.md`](ROADMAP.md) | What is live and what is left to finish, each with an exit test | Current, 2026-12-13 |
-| [`ENGINEERING_COCKPIT.md`](ENGINEERING_COCKPIT.md) | Local workspace, `scripts/dev.sh` commands, Firebase MCP, worktree rules | Current, 2026-11-20 |
+| Need | Reference |
+| --- | --- |
+| Show the system to a colleague | [Overview](../README.md), [people map](ARCHITECTURE_OVERVIEW.md) and [screen gallery](figures/README.md) |
+| Check a release or finish an external step | [Current release status](ROADMAP.md), [dated verification](DELIVERY.md) and [operating guide](RUNBOOK.md) |
+| Understand a correction | [Architecture](ARCHITECTURE.md) and [data flow](figures/data-flow.svg) |
+| Pick up an engineering session | [Shared instructions](../AGENTS.md), [project map](../PROJECT_MAP.md), [toolchain](ENGINEERING_COCKPIT.md) and [ledger](ENGINEERING_LEDGER.md) |
+| Maintain the interface | [Design system](DESIGN_SYSTEM.md), [website](website/WEBSITE.md), [photograph catalog](website/PHOTO_ASSETS.md) and [brand](../brand/README.md) |
+| Describe the project accurately | [Measurements and evidence](PROJECT_METRICS.md) and [project descriptions](PORTFOLIO_SUMMARY.md) |
+
+Read claims against their dates. [Contracts](../config), [tests](../tests), [rules](../firebase), [membership and lab services](../profile), [function registration](../functions), [validation](../validation) and [publication](../publication) describe the implemented system. Read back the deployed environment separately.
 
 ## Science and data contracts
 
 | Document | What it covers | Status |
 | --- | --- | --- |
-| [`SCIENTIFIC_SCHEMA_RECONCILIATION_2026-10-15.md`](SCIENTIFIC_SCHEMA_RECONCILIATION_2026-10-15.md) | Schema 0.2.0: optional measurements, required site observations, lab analysis stage | Current contract, dated 2026-10-15 |
-| [`SUPERVISOR_QUESTIONS.md`](SUPERVISOR_QUESTIONS.md) | Open scientific decisions and what the software does today | Current register, 2026-10-16 |
+| [`SCIENTIFIC_SCHEMA_RECONCILIATION_2026-10-15.md`](SCIENTIFIC_SCHEMA_RECONCILIATION_2026-10-15.md) | Schema 0.2.0: optional measurements, required site observations, lab analysis stage | Historical schema. New work uses 0.3.0 |
+| [`SUPERVISOR_QUESTIONS.md`](SUPERVISOR_QUESTIONS.md) | Open scientific decisions and what the software does today | Dated questions. Check the code and later decisions |
 | [`QUALITY_SCORE.md`](QUALITY_SCORE.md) | Quality score semantics (version 1.0.0) | Current reference; `config/quality_score.json` is authoritative |
 | [`DEFERRED_MEDIA_FEATURE.md`](DEFERRED_MEDIA_FEATURE.md) | Decision to keep photo, audio and media capture out of the release | Current decision |
 | [`SITE_COORDINATE_PROPOSALS.md`](SITE_COORDINATE_PROPOSALS.md) | Private workflow for proposing site coordinate corrections and new sites | Current, 2026-10-15 |
-| [`REAL_SITE_IMPORT_PLAN.md`](REAL_SITE_IMPORT_PLAN.md) | How the program's workbook will be reconciled into the site catalog | Current plan, still waiting on the workbook |
+| [`REAL_SITE_IMPORT_PLAN.md`](REAL_SITE_IMPORT_PLAN.md) | How the program's workbook will be reconciled into the site catalog | Earlier plan. See the current runbook for authorized intake |
 | [`DATA_DICTIONARY.md`](DATA_DICTIONARY.md) | Field definitions and provenance (version 0.1.1 draft) | Historical. Predates the native workflow and schema 0.2.0; see its note |
 
 ## Review, publication and operations
@@ -42,20 +35,13 @@ Specific stale lines in current documents are listed in the [repository audit](R
 | [`PHYSICAL_IPHONE_HAPPY_PATH_2026-09-28.md`](PHYSICAL_IPHONE_HAPPY_PATH_2026-09-28.md) | Operator runbook for one real observation end to end | Pending human gate. Written for build 17 and the 0.1.0 contract |
 | [`ARCGIS_LEGACY_INVENTORY.md`](ARCGIS_LEGACY_INVENTORY.md) | Read-only profiling of the older ArcGIS dataset | Reference runbook, 2026-08-16 |
 
-## Roadmap and release
+## Earlier release checklists
 
-| Document | What it covers | Status |
-| --- | --- | --- |
-| [`../project-control/RELEASE_GATES.md`](../project-control/RELEASE_GATES.md) | Finish and publish checklist with linked evidence | Snapshot, 2026-09-25. Open items still apply |
-| [`IOS_1.0_RELEASE_CHECKLIST.md`](IOS_1.0_RELEASE_CHECKLIST.md) | Human release, privacy and TestFlight gates for iOS 1.0 | Snapshot, 2026-09-28 |
-| [`IOS_1.0_RELEASE_NOTES.md`](IOS_1.0_RELEASE_NOTES.md) | Draft notes for 1.0.0 (17) | Snapshot, 2026-09-28 |
-| [`IOS_PRODUCT_CONTRACT.md`](IOS_PRODUCT_CONTRACT.md) | Collector behavior and terms that Android must match | Snapshot of the 1.0 (0.1.0) contract, 2026-09-27. Required-measurement and verification rules are superseded by schema 0.2.0 |
-| [`PROJECT_METRICS.md`](PROJECT_METRICS.md) | Dated, source-linked claim ledger | Snapshot, evidence cutoff 2026-09-28 |
-| [`PORTFOLIO_SUMMARY.md`](PORTFOLIO_SUMMARY.md) | Reusable project descriptions | Snapshot, 2026-09-28 |
+[September release gates](../project-control/RELEASE_GATES.md), [iOS checklist](IOS_1.0_RELEASE_CHECKLIST.md), [build 17 notes](IOS_1.0_RELEASE_NOTES.md) and [iOS product contract](IOS_PRODUCT_CONTRACT.md) describe prior milestones. Use the release status above for current builds.
 
 ## Dated records
 
-These were accurate on their date and are kept as evidence. Do not read them as current status.
+These preserve prior decisions, assumptions and test results. Later evidence may supersede their conclusions.
 
 | Document | Date | Content |
 | --- | --- | --- |

@@ -39,7 +39,7 @@ test('preflight passes only when every reviewer/admin claim has an active review
   }));
   assert.equal(ok.pass, true);
   assert.equal(ok.rows.length, 2, 'collectors are not listed');
-  assert.ok(!JSON.stringify(ok).match(/person@|reviewer@|u-admin|u-reviewer/), 'no emails or UIDs in the report');
+  assert.ok(!JSON.stringify(ok).match(/@|example\.edu|u-admin|u-reviewer/), 'no emails, domains or UIDs in the report');
 
   const missing = await reviewerAccessReport(fakes(users, { 'u-admin': { active: true, role: 'ADMIN' } }));
   assert.equal(missing.pass, false);
@@ -47,4 +47,15 @@ test('preflight passes only when every reviewer/admin claim has an active review
 
   const none = await reviewerAccessReport(fakes([users[2]], {}));
   assert.equal(none.pass, false, 'no reviewer at all must not pass');
+});
+
+test('preflight rejects changed membership or mismatched role even when both roles can review', async () => {
+  const profiles = { reviewer: { active: true, role: 'QC_REVIEWER', access_version: 'current' } };
+  const check = (role, version) => reviewerAccessReport(fakes([{
+    uid: 'reviewer', disabled: false, customClaims: { role, access_version: version },
+  }], profiles));
+  assert.equal((await check('QC_REVIEWER', 'current')).pass, true);
+  assert.equal((await check('ADMIN', 'current')).pass, false);
+  assert.equal((await check('QC_REVIEWER', 'prior')).pass, false);
+  assert.equal((await check('QC_REVIEWER', undefined)).pass, false);
 });

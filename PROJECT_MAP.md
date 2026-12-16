@@ -1,24 +1,20 @@
-# PA Watershed Watch: where things are
+# Project map
 
-Open this repository in IntelliJ as **PA Watershed Watch — Engineering**. On this Mac the repository lives at `~/Desktop/Watershed Watch/Engineering`; On GitHub it is `UnbrokenMango21/watershed-watch` (renamed from `watershed-water-quality-dashboard` in December 2026; old links redirect).
+[GitHub main](https://github.com/UnbrokenMango21/watershed-watch) holds the shared history. Start with [release status](docs/ROADMAP.md) and the [engineering guide](docs/ENGINEERING_COCKPIT.md). Check the selected worktree, branch and diff before editing. A merge, a live rollout and a distributed mobile build each have their own evidence.
 
-| What you want | Open this folder | What it contains |
+| Work | Source | Start with |
 | --- | --- | --- |
-| iPhone field app | `Phone App/iPhone App/PAWatershedWatch` | Active SwiftUI app; use Xcode for native testing and signing |
-| Android field app | `Phone App/Android App` | Active Kotlin/Compose app; use Android Studio for emulator/device work |
-| Private reviewer website | `web` | QC Console, where authorized humans review submissions |
-| Public water-quality website | `public-dashboard` | Only approved, public-safe ArcGIS observations |
-| Scientific checks | `validation` and `config` | Validation code and measurement/workflow contracts |
-| Private Firebase backend | `firebase` and `functions` | Security rules, indexes and cloud function entry points |
-| ArcGIS release path | `publication` | Server-side approved-only publisher |
-| Project decisions and current status | `project-control` | Release gates, test matrix and evidence index |
-| Technical explanation | `docs` | Architecture, roadmap, runbooks and semester records |
-| Submission package | `submission` | Curated semester hand-in material |
-| Repeatable actions | `.run` | Plain-language IntelliJ Run menu actions |
-| Shared tool commands | `scripts/dev.sh` | Same test environment for Codex and Claude |
+| iPhone field collection | [Phone App/iPhone App](Phone%20App/iPhone%20App) | SwiftUI project in Xcode |
+| Android field collection | [Phone App/Android App](Phone%20App/Android%20App) | Compose project and Gradle wrapper in Android Studio |
+| Desktop lab workflow | [web/app/collect](web/app/collect) | List, editor, compare and import |
+| Shared access and changes | [profile](profile) and [workbook](workbook) | Collector service, membership, scientific edits and visit matching |
+| Review and administration | [web](web) | Review API, decision logic, site proposals and lab grants |
+| Scientific checks | [validation](validation) and [config](config) | Validation engine, measurement catalog and quality rules |
+| Private backend | [firebase](firebase) and [functions](functions) | Rules, indexes and function registration |
+| Approved publication | [publication](publication) | Eligibility, transformation, leases and ArcGIS readback |
+| Public site and map | [public-dashboard](public-dashboard) | Next.js routes and restricted ArcGIS reader |
+| Visual identity | [brand](brand), [design system](docs/DESIGN_SYSTEM.md) | Shared mark, motion and generated tokens |
+| Evidence and maintenance | [docs](docs/README.md), [tests](tests), [scripts](scripts) | Handoff, release record, runbook, checks and diagram sources |
+| Earlier milestones | [project-control](project-control), [submission](submission) | Dated release gates and semester hand-in material |
 
-Folders beginning with a dot are tool settings. `node_modules` is downloaded JavaScript dependencies. `mobile` is preserved retired Expo output; it is not the active field app. `artifacts` holds local evidence and must be reviewed before sharing. The sibling `GIS Workbench/MyProject` is the separate ArcGIS Pro workbench and geodatabases.
-
-Use the top bar's **Run configurations** menu for **Check this Mac**, **Check science and publication rules**, **Check reviewer and public websites**, **Test private Firebase workflow**, **Build and check Android app**, or **Test iPhone app in Simulator**. The [engineering cockpit guide](docs/ENGINEERING_COCKPIT.md) explains those actions and the Git/agent/Firebase connections.
-
-The current `setup/project-navigation` branch contains these cockpit and naming changes. Branch names are technical labels in Git; the actions above are the normal way to run checks. `integration/pa-watershed-watch-2026-09` is the draft release integration line. `main` is the GitHub default branch. Keep scientific completion and verified semester hours in separate records.
+Run `bash scripts/dev.sh doctor` for a toolchain check. The IntelliJ run configurations use the same wrapper. Use Xcode and Android Studio for native debugging. Keep GIS workbench files, real workbook comparisons, signed artifacts and raw audit material outside Git.

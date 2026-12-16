@@ -1,5 +1,7 @@
 # PA Watershed Watch — finish and publish checklist
 
+> Historical September snapshot. Use [current release status](../docs/ROADMAP.md), [dated verification](../docs/DELIVERY.md) and the [operating guide](../docs/RUNBOOK.md) for today’s system. The original record follows.
+
 Updated 2026-09-25. Check a box only after its evidence is linked in this repository or GitHub. Software checks, human review, scientific publication, and verified semester hours are separate claims.
 
 ## 1. Keep the engineering line green
