@@ -2,7 +2,7 @@
 
 ## December 16, 2026
 
-The application release includes #82–#88 on `main` through `907ace9`. Check [release status](ROADMAP.md), [verification](DELIVERY.md), Git and serving builds before subsequent work. The local Collector Portal checkout is linked to the engineering repository. Preserve local changes in earlier checkouts.
+The application release includes #82–#88 on `main` through `907ace9`. Documentation continues on `main` after it. Check [release status](ROADMAP.md), [verification](DELIVERY.md), Git and serving builds before subsequent work. The local Collector Portal checkout is linked to the engineering repository. Preserve local changes in earlier checkouts.
 
 | Work | Reviewed result |
 | --- | --- |
@@ -13,6 +13,7 @@ The application release includes #82–#88 on `main` through `907ace9`. Check [r
 | Dashboard release fixes | #86, `f785952`. Search, marker visibility and chart layout. |
 | Handover and access checks | #87, `fd7cb5d`. Shared engineering guidance, diagrams, screenshots, reviewer role checks and the deployment runbook. |
 | Private quality review | #88, `907ace9`. Preserve exception reasons, measurement notes and the full converted value on small screens. |
+| Release record | #89, `b185ef3`. Dated deployment, TestFlight and narrow-screen review evidence. |
 
 TestFlight 1.0.0 (21) is in internal testing. Check [current distribution limits](ROADMAP.md) before inviting a demonstration audience.
 
