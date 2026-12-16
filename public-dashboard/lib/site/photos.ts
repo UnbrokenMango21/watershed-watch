@@ -24,5 +24,5 @@ export type FieldPhotoId = keyof typeof fieldPhotos;
 /** Gallery order. */
 export const galleryOrder: FieldPhotoId[] = ["riparian-buffer", "rinse-and-sample", "forested-riffle", "streambank-stabilization", "fallen-log-run", "winter-meander", "young-buffer-plantings", "wading-measurement", "meter-case", "sample-bottle", "restored-channel", "culvert-crossing", "farmland-valley", "dairy-barn", "sampling-upstream"];
 
-/** Four photographs previewed on the home page; each links to its place in the gallery. */
-export const galleryPreview: FieldPhotoId[] = ["rinse-and-sample", "forested-riffle", "wading-measurement", "young-buffer-plantings"];
+/** Five photographs on the home page; each links to its place in the gallery. */
+export const galleryPreview: FieldPhotoId[] = ["rinse-and-sample", "meter-case", "fallen-log-run", "young-buffer-plantings", "riparian-buffer"];

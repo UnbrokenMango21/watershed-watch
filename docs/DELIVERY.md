@@ -120,3 +120,10 @@ Use the checkout prerequisites and browser dependencies above. Keep local public
 - The local website review is complete. It combines the three earlier studies in one working page that uses approved readings, with notes on the live site. Automated accessibility checks found no violations at 1440, 1024, 390 and 320 px. It remains a proposal. The live site is unchanged.
 - Small website corrections to include with the next approved public release. Correct the heading order on How It Works, replace the blurred reviewer row with a crop, give the readings area a useful message without JavaScript, and shorten the first image load on slow phones.
 - The private handover has one starting page for the meeting and a list of decisions for the lab. No record, role, rule, signing key or tester group changed. Signed-in pages, physical phones and a new production publication were outside this check.
+
+## December 16 home page
+
+- Implemented the approved home page in `public-dashboard/` on `claude/home-page`, based on `9e403c3`. It replaces the latest reading cards. The header, footer, dashboard and other routes keep their design. Nothing was deployed by this change.
+- Flow at Site 1 and the Sites 3 and 4 temperatures load from the anonymous public views through the dashboard adapter. Headline values, dates and counts are calculated from those rows. A named constant leaves one date out of the comparison. No record changed.
+- How It Works now steps from h1 to h2. A solid block replaces the blurred reviewer row in its screenshot.
+- Checks on Node 24: 24 unit tests, typecheck and production build. Chrome with live public data at 320, 390, 768, 1024, 1440 and 1920 px in light and dark found no horizontal overflow, no axe violations and no layout shift when data arrived. Keyboard, mouse and emulated touch on the visit slider, the guessing steps, blocked data with retry, empty views and JavaScript off passed. Safari and physical phones were outside this check.
