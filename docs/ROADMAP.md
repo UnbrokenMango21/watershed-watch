@@ -1,6 +1,6 @@
 # Release status
 
-December 15, 2026 · [Evidence](DELIVERY.md) · [Runbook](RUNBOOK.md) · [People and responsibilities](ARCHITECTURE_OVERVIEW.md)
+December 16, 2026 · [Evidence](DELIVERY.md) · [Runbook](RUNBOOK.md) · [People and responsibilities](ARCHITECTURE_OVERVIEW.md)
 
 ## What the team can use
 
@@ -10,10 +10,10 @@ December 15, 2026 · [Evidence](DELIVERY.md) · [Runbook](RUNBOOK.md) · [People
 | Live | [Collector](https://review.watershedwatch.app/collect) and [review](https://review.watershedwatch.app/) | One private deployment. Personal drafts, lab collaboration, flow, sediment, comparison, correction and independent review. The public [collector shortcut](https://watershedwatch.app/collect) redirects here. |
 | Live | Firebase and ArcGIS | Authentication, active rules, validation, review and publisher checked. A verified publisher deployment does not prove a new live publication. No records were created for verification. |
 | Verified | Native to desktop | Simulator and emulator → Chrome lab → independent reviewer → isolated publisher → phone relaunch. No physical field test of these candidates recorded. |
-| Release candidate | iPhone | [TestFlight 1.0.0 build 20](https://github.com/UnbrokenMango21/watershed-watch/actions/runs/49461840580) was in beta testing. Build 21 contains the new handoff. See [release run](https://github.com/UnbrokenMango21/watershed-watch/actions/runs/49657793224) and check App Store Connect before announcing availability. |
+| Internal beta | iPhone | TestFlight 1.0.0 (21) includes field handoff. [Apple readback](https://github.com/UnbrokenMango21/watershed-watch/actions/runs/49728155473) confirms internal testing. External beta review has yet to be submitted. Expires March 15, 2027. |
 | Release candidate | Android | 1.0.2 (10002) release bundle built from `3d0fde3`. Requires the existing upload key and Play internal track verification. No store rollout claimed. |
 
-The application release combines [#82](https://github.com/UnbrokenMango21/watershed-watch/pull/82) through [#86](https://github.com/UnbrokenMango21/watershed-watch/pull/86). Both App Hosting backends served the December 15 second builds from `5108833` at full traffic. The four changed functions came from the #82 release and Firestore rules from #83. The automatic deployment jobs skipped. Verify serving traffic after any later merge.
+The application release combines [#82](https://github.com/UnbrokenMango21/watershed-watch/pull/82) through [#88](https://github.com/UnbrokenMango21/watershed-watch/pull/88). [December 16 readback](DELIVERY.md#december-16-release-handover) confirmed full traffic on the private `907ace9` release and the public `5108833` release. The four changed functions came from the #82 release and Firestore rules from #83. The automatic deployment jobs skipped. Verify serving traffic after any later merge.
 
 ## Decisions and exit checks
 
