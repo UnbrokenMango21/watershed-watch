@@ -27,4 +27,4 @@ The application release combines [#82](https://github.com/UnbrokenMango21/waters
 | Deferred | Media capture and public store release | Each needs a privacy review and its own acceptance evidence. Field photography on the website is curated separately. |
 | Deferred | Broader operations | Automatic deployment identity, historical test retention, secondary ownership and data licensing require owner decisions. Retired test visits stay excluded from the normal queue. |
 
-Past proposals and [scientific questions](SUPERVISOR_QUESTIONS.md) remain available for context. Keep the published feed separate from later lab work. The website proposal is ready for review. No new website direction has been approved for implementation.
+Past proposals and [scientific questions](SUPERVISOR_QUESTIONS.md) remain available for context. Keep the published feed separate from later lab work. The owner approved the new home page on December 16. It is [implemented and checked locally](DELIVERY.md#december-16-home-page) and is live only after a separate release.

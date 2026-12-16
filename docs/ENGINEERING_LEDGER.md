@@ -17,7 +17,7 @@ The application release includes #82–#88 on `main` through `907ace9`. Document
 
 TestFlight 1.0.0 (21) is in internal testing. Check [current distribution limits](ROADMAP.md) before inviting a demonstration audience.
 
-The public website creative review is a separate local proposal. No implementation of those concepts is authorized by this release. The ownership table below records earlier collaboration.
+The owner approved the home page from the public website creative review on December 16. Work is on `claude/home-page`. The other concepts remain proposals. The ownership table below records earlier collaboration.
 
 ## November and December handoff history
 

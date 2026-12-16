@@ -10,7 +10,7 @@ All pages except `/dashboard` share the site frame in `components/site/SitePage.
 
 | Route | Source | What it shows |
 | --- | --- | --- |
-| `/` | `app/page.tsx` | Field photograph, latest approved readings, land-use context, gallery preview and routes for the field team |
+| `/` | `app/page.tsx` | Field photograph, flow at Sampling Site 1 visit by visit, a temperature comparison of Sites 3 and 4, land-use context, gallery preview and routes for the field team. Styles are in `app/home.css` |
 | `/research` | `app/research/page.tsx` | Scientific context and references |
 | `/gallery` | `app/gallery/page.tsx` | Field photographs, captions and keyboard viewer |
 | `/support` | `app/support/page.tsx` | Help and account guidance |
@@ -36,7 +36,7 @@ Shared pieces live in [`public-dashboard/components/site/`](../../public-dashboa
 | `SiteHeader.tsx` | Logo, main navigation and the mobile menu. The menu traps focus, closes on Escape and on resize to desktop. The logo mark draws itself once per browser session |
 | `SiteFooter.tsx` | Footer navigation, policy links and credits for photographs, USGS watershed boundaries and Esri basemaps |
 | `DashboardLink.tsx` | Link to `/dashboard` that starts loading the map code on hover, focus or touch |
-| `LiveStreams.tsx` | Latest approved measurements by site with sample dates and a `PublicRecordLine` fallback |
+| `HomeReadings.tsx` | The two home page sections that read approved results, with loading, error and empty states. The calculations are in `lib/site/homeReadings.ts` |
 | `FieldStory.tsx` | The four steps from stream to map. On wide screens the visual stays pinned and changes as each step scrolls past (IntersectionObserver); on narrow screens each step carries its own visual |
 | `GalleryGrid.tsx` | Field photo grid with a full-screen `dialog` viewer for the whole set. Arrow keys step through photos, the counter is announced politely and focus returns to the opener on close |
 | `Photo.tsx` | One field photograph as a `picture` with AVIF and WebP sources, a blurred inline placeholder, intrinsic size and native lazy loading |
@@ -45,16 +45,14 @@ The dashboard's network charts (median by site, discharge against water chemistr
 
 The dashboard's own components are in `components/dashboard/` (map surface, map loading veil, site browser and rows, site detail, parameter rows, trend chart, CSV export). The identity reveal is `components/brand/IdentityReveal.tsx`, generated from the motion kit in [`brand/`](../../brand/README.md).
 
-## The public record line
+## Readings on the home page
 
-`PublicRecordLine` sends one anonymous count query to the public sites view in `lib/data/productionResources.ts` and shows one sentence with `role="status"`:
+`HomeReadings` reads the site list and four series (flow and water temperature at Site 1, water temperature at Sites 3 and 4) through the same checked adapter as the dashboard. No measured value is written into the page. `lib/site/homeReadings.ts` works out the largest and latest flow, the visit count, the square size, the paired days and the three days to guess. `npm test` covers it with invented values.
 
-- while loading: "Checking the public record…"
-- zero sites: "No readings have been published yet. The map shows reference geography until the first approved sample."
-- one or more: the number of monitoring sites with published readings
-- on error: a short message and a Try again button
-
-The zero-count observation on November 28 is historical. Check [current approved totals](../PROJECT_METRICS.md) or run the public monitor. The home page normally shows the latest published observations, with a sampling date and up to four available results per site.
+- While loading, the layout is drawn empty at its final size so nothing moves when the readings arrive.
+- An error, or 20 seconds without a result, shows a short message with Try again and a link to the dashboard.
+- An empty view says that nothing has been published yet. With JavaScript off, a message links to the dashboard.
+- `HELD_COMPARISON_DATES` leaves a day out of the Sites 3 and 4 comparison while the lab reviews it. Remove the date after the lab confirms or corrects the record.
 
 ## Data boundary
 
