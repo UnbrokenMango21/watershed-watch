@@ -26,6 +26,7 @@ Captioned on the site as interface illustrations with test data. None is a publi
 | --- | --- |
 | `phone-correction-revision.webp` | `Phone App/iPhone App/PAWatershedWatch-Previews/05-Correction-Revision.png`, resized |
 | `phone-offline-sync.webp` | `.../06-Offline-Waiting.png`, cropped to the sync steps (no site label) |
+| `phone-ready-on-web.webp` | iPhone simulator with a practice account and visit, resized |
 | `phone-optional-measurements.webp` | `.../08-Optional-Measurements.png`, resized |
 | `qc-review-decision.webp`, `qc-entered-canonical.webp` | `docs/images/portfolio/qc-console-record.png` (emulator test record), cropped to panels without identities |
 

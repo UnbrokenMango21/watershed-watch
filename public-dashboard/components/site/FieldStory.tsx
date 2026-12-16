@@ -21,7 +21,7 @@ const steps = [
     title: "Publish Approved Information",
     body: "The dashboard shows the latest published revision of each visit. Names, notes and private site details stay inside the project.",
     visual: <Image src="/media/interface/qc-real-record.webp" alt="" width={706} height={374} sizes="(min-width: 960px) 40vw, 90vw" className="ww-story-shot" />,
-    note: "What reviewers see, and the public name the dashboard uses. The private name is blurred.",
+    note: "What reviewers see, and the public name the dashboard uses. The private name is covered.",
   },
   {
     title: "Explore the Results",
@@ -63,7 +63,7 @@ export function FieldStory() {
         {steps.map((step, i) => (
           <li key={step.title} ref={(node) => { refs.current[i] = node; }} data-step={i} data-active={i === active ? "true" : undefined}>
             <div className="ww-story-inline" aria-hidden="true">{step.visual}</div>
-            <h3>{step.title}</h3>
+            <h2>{step.title}</h2>
             <p>{step.body}</p>
           </li>
         ))}
