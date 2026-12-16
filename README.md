@@ -30,7 +30,7 @@ The native apps and private web tools use Firebase. An approved revision passes 
 
 ## Release and maintenance
 
-The [website](https://watershedwatch.app/), dashboard, collector and review console are live. The two field apps use invitation-based testing. See [current release status](docs/ROADMAP.md) for the exact builds and outstanding administrative steps. Both phone-to-lab workflows have been exercised on virtual devices using isolated records.
+The [website](https://watershedwatch.app/), dashboard, collector and review console are live. The iPhone handoff is in internal TestFlight testing. The Android update awaits signing. See [current release status](docs/ROADMAP.md) for the exact builds and outstanding administrative steps. Both phone-to-lab workflows have been exercised on virtual devices using isolated records.
 
 - **Researchers** can use the [field and lab guide](docs/RUNBOOK.md#a-real-visit) and [reviewer guide](docs/QC_REVIEWER_GUIDE.md).
 - **Maintainers** can follow the [operating guide](docs/RUNBOOK.md), [test evidence](docs/DELIVERY.md) and [release checks](docs/RUNBOOK.md#release-checks).
