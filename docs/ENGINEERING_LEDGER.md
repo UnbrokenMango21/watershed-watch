@@ -14,10 +14,11 @@ The application release includes #82–#88 on `main` through `907ace9`. Document
 | Handover and access checks | #87, `fd7cb5d`. Shared engineering guidance, diagrams, screenshots, reviewer role checks and the deployment runbook. |
 | Private quality review | #88, `907ace9`. Preserve exception reasons, measurement notes and the full converted value on small screens. |
 | Release record | #89, `b185ef3`. Dated deployment, TestFlight and narrow-screen review evidence. |
+| Public home page | #91, `3337c5e`. Live flow and temperature readings, with loading, error and empty states. |
 
 TestFlight 1.0.0 (21) is in internal testing. Check [current distribution limits](ROADMAP.md) before inviting a demonstration audience.
 
-The owner approved the home page from the public website creative review on December 16. Work is on `claude/home-page`. The other concepts remain proposals. The ownership table below records earlier collaboration.
+The owner approved the home page from the public website creative review on December 16. #91 merged as `3337c5e` and is live. The other concepts remain proposals. The ownership table below records earlier collaboration.
 
 ## November and December handoff history
 
