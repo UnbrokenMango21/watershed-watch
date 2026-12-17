@@ -3,7 +3,7 @@
 /** Server rows, unsaved cells, live merging, undo and saving for the spreadsheet. */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { collectorAction } from '@/lib/firebase-client';
-import { changedKeys, copyScience, editCell, locked, mergeIncoming, rebase, type SheetColumn, type SheetScience } from '@/lib/sheet.mjs';
+import { canSaveEdit, changedKeys, copyScience, editCell, locked, mergeIncoming, rebase, resolveSheetConflicts, type SheetColumn, type SheetScience } from '@/lib/sheet.mjs';
 import { asScience, patch, problem, type Incoming, type Payload, type Site, type Visit } from './model';
 
 export type Row = {
@@ -85,7 +85,7 @@ export function useSheet({ uid, visits, nudges, offline, columns, sites, seeds }
       }
       if (old && data && !old.error && !mine.current.delete(wire.id)) {
         const changed = changedKeys(old.science, row.science);
-        if (changed.length) news.set(wire.id, new Set(changed));
+        if (changed.length) { news.set(wire.id, new Set(changed)); past.current = []; future.current = []; }
       }
     }
     writeBase(rows);
@@ -157,14 +157,27 @@ export function useSheet({ uid, visits, nudges, offline, columns, sites, seeds }
       delete errors[column.key];
       const edit: Edit = {
         science: result.science, errors, siteId: result.siteId ?? old.siteId,
-        conflicts: old.conflicts.filter((k) => k !== column.key && k !== 'reading:' + column.key),
+        conflicts: old.conflicts,
       };
-      if (!row.isNew && !Object.keys(errors).length && !changedKeys(row.science, edit.science).length) next.delete(id);
+      if (!row.isNew && canSaveEdit(edit) && !changedKeys(row.science, edit.science).length) next.delete(id);
       else next.set(id, edit);
     }
     commit(next);
     return refused;
   }, [columns, sites, commit]);
+
+  /** A separate user action resolves a conflict against the latest saved row. */
+  const resolve = useCallback((id: string, keepMine: boolean) => {
+    const row = baseRef.current.get(id), edit = editsRef.current.get(id);
+    if (!row?.canEdit || !edit?.conflicts.length) return;
+    const next = new Map(editsRef.current);
+    const science = resolveSheetConflicts(row.science, edit.science, edit.conflicts, keepMine);
+    const resolved = { ...edit, science, conflicts: [] };
+    if (canSaveEdit(resolved) && !changedKeys(row.science, science).length) next.delete(id);
+    else next.set(id, resolved);
+    past.current = []; future.current = [];
+    writeEdits(next);
+  }, [writeEdits]);
 
   /** Applies ready-made science, for calculations that also record a method and notes. */
   const replace = useCallback((changes: [string, SheetScience][]) => {
@@ -173,7 +186,7 @@ export function useSheet({ uid, visits, nudges, offline, columns, sites, seeds }
       const row = baseRef.current.get(id);
       if (!row?.canEdit) continue;
       const old = next.get(id) ?? { errors: {}, conflicts: [], siteId: row.isNew ? '' : undefined };
-      if (row.isNew || changedKeys(row.science, science).length) next.set(id, { ...old, science });
+      if (row.isNew || old.conflicts.length || Object.keys(old.errors).length || changedKeys(row.science, science).length) next.set(id, { ...old, science });
       else next.delete(id);
     }
     commit(next);
@@ -212,7 +225,7 @@ export function useSheet({ uid, visits, nudges, offline, columns, sites, seeds }
 
   /** Each visit saves on its own, so one refusal never holds back the rest. */
   const save = useCallback(async () => {
-    const queue = [...editsRef.current].filter(([, e]) => !Object.keys(e.errors).length);
+    const queue = [...editsRef.current].filter(([, e]) => canSaveEdit(e));
     const failed: Record<string, string> = {};
     let saved = 0;
     setSaving(true);
@@ -220,6 +233,7 @@ export function useSheet({ uid, visits, nudges, offline, columns, sites, seeds }
       for (let item = queue.shift(); item; item = queue.shift()) {
         const [id, edit] = item, row = baseRef.current.get(id);
         if (!row) continue;
+        if (editsRef.current.get(id) !== edit || !canSaveEdit(edit)) { failed[id] = 'This visit changed while saving. Review it and save again.'; continue; }
         try {
           if (row.isNew) {
             if (!edit.siteId) throw Error('Choose a monitoring site.');
@@ -254,7 +268,7 @@ export function useSheet({ uid, visits, nudges, offline, columns, sites, seeds }
   }, [writeEdits]);
 
   return {
-    base, edits, flash, messages, loadError, saving, apply, replace, addRows, discard, save,
+    base, edits, flash, messages, loadError, saving, apply, replace, addRows, discard, save, resolve,
     undo: useCallback(() => step(past, future), [step]), redo: useCallback(() => step(future, past), [step]),
     retry: useCallback(() => setAttempt((x) => x + 1), []),
     canUndo: past.current.length > 0, canRedo: future.current.length > 0,
