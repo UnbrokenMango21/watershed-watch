@@ -19,6 +19,8 @@ export function editCell(science: SheetScience, column: SheetColumn, text: strin
 export function sameReading(a?: SheetReading, b?: SheetReading): boolean;
 export function changedKeys(before: SheetScience, after: SheetScience): string[];
 export function rebase(oldBase: SheetScience, newBase: SheetScience, edited: SheetScience): { science: SheetScience; conflicts: string[] };
+export function canSaveEdit(edit: { errors: Record<string, unknown>; conflicts: string[] }): boolean;
+export function resolveSheetConflicts(base: SheetScience, edited: SheetScience, conflicts: string[], keepMine: boolean): SheetScience;
 export function mergeIncoming(row: LockRow, science: SheetScience, incoming: { temp: number | null; air: number | null; readings: Record<string, SheetReading> }, columns: SheetColumn[], note?: string): SheetScience;
 export function parseClipboard(text: string): string[][];
 export function toClipboard(rows: string[][]): string;
