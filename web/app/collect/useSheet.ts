@@ -238,7 +238,7 @@ export function useSheet({ uid, visits, nudges, offline, columns, sites, seeds }
           if (row.isNew) {
             if (!edit.siteId) throw Error('Choose a monitoring site.');
             if (!edit.science.fields.collected) throw Error('Enter the collection date.');
-            await collectorAction({ action: 'create', siteId: edit.siteId, changes: patch(edit.science, blank(), true) });
+            await collectorAction({ action: 'create', requestId: id, siteId: edit.siteId, changes: patch(edit.science, blank(), true) });
           } else {
             if (!row.version) throw Error('Still reading the last save. Try again in a moment.');
             await collectorAction({ action: 'save', id, version: row.version, changes: patch(edit.science, row.science, false) });
