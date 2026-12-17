@@ -314,8 +314,9 @@ test('network chart downloads keep values exact, dates sortable and formulas ine
 test('chart sound: higher readings play higher, long gaps rest, one shared scale', async () => {
   const { toneSteps } = await import('../components/dashboard/network-data.ts');
   const day = 86_400_000;
-  const { steps, duration } = toneSteps([{ t: 0, value: 0 }, { t: 30 * day, value: 10 }, { t: 120 * day, value: 5 }], 0, 10);
+  const { steps, duration } = toneSteps([{ t: 0, value: 0 }, { t: 21 * day, value: 10 }, { t: 43 * day, value: 5 }], 0, 10);
   assert.deepEqual(steps.map((s) => s.frequency), [220, 1244.51, null, 523.25]);
+  assert.deepEqual(toneSteps([{ t: 0, value: 0 }, { t: 30 * day, value: 10 }, { t: 120 * day, value: 5 }], 0, 10).steps.map((s) => s.frequency), [220, null, 1244.51, null, 523.25], 'gaps beyond 21 days are represented by rests');
   assert.ok(steps[1].frequency > steps[0].frequency);
   assert.equal(duration, 0.62);
   assert.equal(toneSteps([{ t: 0, value: 3 }], 3, 3).steps[0].frequency, 523.25, 'a flat scale plays the middle note');
