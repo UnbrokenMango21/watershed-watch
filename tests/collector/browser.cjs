@@ -54,7 +54,7 @@ async function seed() {
       role,
       display_name: displayName,
       verified_email: props.email,
-      lab_access: uid === 'lab',
+      lab_access: ['field', 'lab'].includes(uid),
       updated_at: new Date(),
     });
   }
@@ -138,7 +138,8 @@ const wait = async (page, locator) => {
   }
 };
 const failures = [];
-async function view(page, name, fullPage = false) {
+// `scope` limits the accessibility scan, for an open menu that covers part of the page behind it.
+async function view(page, name, fullPage = false, scope = null) {
   await page.evaluate(() => document.fonts.ready);
   await page.waitForTimeout(360);
   const width = await page.evaluate(() => document.documentElement.scrollWidth - innerWidth);
@@ -147,9 +148,9 @@ async function view(page, name, fullPage = false) {
     await page.screenshot({ path: path.join(output, name + '.png'), animations: 'disabled', fullPage });
   if (process.env.COLLECTOR_AXE) {
     await page.evaluate(require('axe-core').source);
-    const problems = await page.evaluate(async () =>
+    const problems = await page.evaluate(async (scope) =>
       (
-        await axe.run(document, {
+        await axe.run(scope ? document.querySelector(scope) : document, {
           runOnly: { type: 'tag', values: ['wcag2a', 'wcag2aa', 'wcag21aa', 'wcag22aa'] },
         })
       ).violations.map((v) => [
@@ -157,6 +158,7 @@ async function view(page, name, fullPage = false) {
         v.nodes.length,
         v.nodes.slice(0, 2).map((n) => [n.target, n.failureSummary]),
       ]),
+      scope,
     );
     if (problems.length) failures.push({ name, problems });
   }
@@ -196,11 +198,11 @@ async function login(browser, who, route = '/collect', options = {}) {
   if (who === 'lab' || who === 'review') {
     await page.waitForLoadState('load');
     await page.locator('.ww-entry-photo img').evaluate((img) => img.decode());
-    await view(page, who === 'lab' ? 'collector-sign-in' : 'review-sign-in');
+    await view(page, 'sign-in-' + who);
     if (who === 'lab') {
       await page.setViewportSize({ width: 390, height: 844 });
       await page.emulateMedia({ colorScheme: 'dark' });
-      await view(page, 'collector-sign-in-mobile');
+      await view(page, 'sign-in-mobile');
       await page.emulateMedia({ colorScheme: 'light' });
       await page.setViewportSize({ width: 1440, height: 960 });
     }
@@ -213,9 +215,11 @@ async function login(browser, who, route = '/collect', options = {}) {
 async function exercise(browser) {
   const field = await login(browser, 'field', '/collect#' + id);
   await wait(field, button(field, 'Lab and flow'));
-  assert.equal(await button(field, 'Import').count(), 0);
   const page = await login(browser, 'lab');
   await wait(page, button(page, 'New observation'));
+  assert.deepEqual(await workspaceLinks(page), ['Data', 'Sites', 'Messages', 'Help']);
+  await spreadsheet(page);
+  await button(page, 'List').click();
   await wait(page, page.getByRole('row').filter({ hasText: 'Mill Creek' }));
   await view(page, 'observations');
   await page.emulateMedia({ colorScheme: 'dark' });
@@ -298,6 +302,7 @@ async function exercise(browser) {
     assert.equal(reply.status(), 200, await reply.text());
   };
   await wait(review, review.locator('[data-decision="APPROVE"]'));
+  assert.deepEqual(await workspaceLinks(review), ['Data', 'Review', 'Calendar', 'Sites', 'Messages', 'Help']);
   await review.waitForTimeout(1000);
   const temperatures = review.locator('.temp-figures .figure');
   assert.equal(await temperatures.first().textContent(), '11.4°C');
@@ -312,8 +317,8 @@ async function exercise(browser) {
     await menu.focus();
     await review.keyboard.press('Enter');
     await review.keyboard.press('Tab');
-    assert.equal(await review.evaluate(() => document.activeElement.getAttribute('href')), '/review');
-    await view(review, 'review-menu-' + width);
+    assert.equal(await review.evaluate(() => document.activeElement.getAttribute('href')), '/collect');
+    await view(review, 'review-menu-' + width, false, '.appbar');
     await review.keyboard.press('Escape');
     assert.equal(await menu.getAttribute('aria-expanded'), 'false');
     assert.equal(await menu.evaluate((el) => el === document.activeElement), true);
@@ -379,7 +384,8 @@ async function exercise(browser) {
   assert.equal((await ref.collection('revisions').get()).size, 2);
   console.log('Independent reviewer requested changes and approved revision 2.');
   await review.close();
-  await button(page, 'Import').click();
+  await page.goto(root + '/collect#import');
+  await wait(page, page.locator('input[type=file]'));
   await view(page, 'import');
   await importAndManage(page);
   await membership(browser);
@@ -403,8 +409,8 @@ async function importAndManage(page) {
   await page.getByLabel('Nitrate').selectOption('mg-no3-l');
   await page.getByLabel('Phosphate').selectOption('mg-po4-l');
   await button(page, 'Check rows').click();
-  await wait(page, button(page, 'Select first 2'));
-  await button(page, 'Select first 2').click();
+  await wait(page, button(page, 'Select all 2'));
+  await button(page, 'Select all 2').click();
   await view(page, 'import-preview');
   page.once('dialog', (d) => d.accept());
   await button(page, 'Save 2 drafts').click();
@@ -417,10 +423,9 @@ async function importAndManage(page) {
   await button(page, 'Use selected in draft').click();
   assert.equal(await page.locator('#value-SEDIMENT_MG_L').inputValue(), '1.5');
   page.once('dialog', (d) => d.accept());
-  await page
-    .getByRole('navigation', { name: 'Collector' })
-    .getByRole('button', { name: 'Observations' })
-    .click();
+  await button(page, 'Observations').first().click();
+  await page.locator('input[type=file]').waitFor({ state: 'detached' });
+  if (await button(page, 'List').getAttribute('aria-pressed') !== 'true') await button(page, 'List').click();
   await page.getByLabel('Search observations').fill('2026-09');
   await wait(page, page.getByText('Mill Creek', { exact: true }).and(page.locator('td')));
   await button(page, 'Select visits').click();
@@ -466,23 +471,152 @@ async function importAndManage(page) {
   );
 }
 
+const workspaceLinks = (page) =>
+  page.getByRole('navigation', { name: 'Workspace' }).getByRole('link').evaluateAll((links) => links.map((a) => a.firstChild.textContent));
+const cell = (page, site, day, title) =>
+  page.evaluate(
+    ([site, day, title]) => {
+      const c = [...document.querySelectorAll('.sheet-title')].findIndex((h) => h.querySelector('span').textContent.replace(/ [↑↓]$/, '') === title);
+      const row = [...document.querySelectorAll('.sheet-row')].find((r) => r.children[1].textContent.startsWith(site) && r.children[2].textContent.startsWith(day));
+      return row?.children[c + 1]?.id ?? null;
+    },
+    [site, day, title],
+  );
+const shown = async (page, ...at) => (await page.locator('#' + (await cell(page, ...at))).evaluate((el) => el.firstChild?.nodeType === 3 ? el.firstChild.textContent : ''));
+async function spreadsheet(page) {
+  const creek = ['Mill Creek', '2026-07-29'], cedar = ['Cedar Run', '2026-08-04'];
+  const grid = page.getByRole('grid');
+  await page.waitForFunction(() => document.querySelectorAll('.sheet-row').length === 11);
+  await view(page, 'sheet');
+  const pick = async (...at) => page.locator('#' + (await cell(page, ...at))).click();
+  // Typing, a refused entry, undo, and a correction that asks first.
+  await pick(...creek, 'TDS');
+  await page.keyboard.type('41.5');
+  await page.keyboard.press('Enter');
+  assert.equal(await shown(page, ...creek, 'TDS'), '41.5');
+  await pick(...creek, 'Nitrate');
+  await page.keyboard.type('BDL');
+  await page.keyboard.press('Tab');
+  assert.equal(await button(page, 'Saved').isDisabled(), true, 'a visit with a cell to fix does not save');
+  await page.keyboard.press('Meta+z');
+  assert.equal(await shown(page, ...creek, 'Nitrate'), '');
+  // A block copied from Excel fills neighbouring cells.
+  await pick(...creek, 'Chloride');
+  await page.evaluate(() => {
+    const data = new DataTransfer();
+    data.setData('text/plain', '9.1\t8.2\t0.48 mg/L as NO3');
+    document.querySelector('.sheet-grid').dispatchEvent(new ClipboardEvent('paste', { clipboardData: data, bubbles: true, cancelable: true }));
+  });
+  assert.equal(await shown(page, ...creek, 'Sulfate'), '8.2');
+  assert.equal(await shown(page, ...creek, 'Nitrate'), '0.48 mg/L as NO₃');
+  await view(page, 'sheet-unsaved');
+  await button(page, 'Save 1 visit').click();
+  const ask = page.getByRole('dialog');
+  await wait(page, ask.getByText('Published values stay as they are', { exact: false }));
+  await view(page, 'sheet-correction');
+  await button(page, 'Save drafts').click();
+  await wait(page, page.getByText('1 visit saved as drafts', { exact: false }));
+  const visit = (await db.collection('submissions').where('site_id', '==', 'brook-0').get()).docs.find((d) => d.get('latest_collected_at').toDate().toISOString().startsWith('2026-07-29'));
+  assert.equal(visit.get('status'), 'PUBLISHED', 'the published record stays published');
+  assert.equal(visit.get('current_revision_no'), 1);
+  const draft = visit.ref.collection('revisions').doc(visit.get('desktop_revision_id'));
+  const nitrate = (await draft.collection('measurements').where('parameter_code', '==', 'NITRATE_MG_L').get()).docs[0];
+  assert.equal(nitrate.get('entered_value'), 0.48);
+  assert.equal(nitrate.get('entered_unit_code'), 'mg-no3-l');
+  // A phone saves a different reading of the same visit while this desk has unsaved cells.
+  await page.waitForTimeout(800);
+  await pick(...creek, 'Discharge');
+  await page.keyboard.type('0.31');
+  await page.keyboard.press('Enter');
+  const tds = (await draft.collection('measurements').where('parameter_code', '==', 'TDS_MG_L').get()).docs[0];
+  await tds.ref.update({ entered_value: 44, value: 44 });
+  await visit.ref.update({ updated_at: new Date() });
+  await page.waitForFunction((id) => document.getElementById(id).textContent.startsWith('44'), await cell(page, ...creek, 'TDS'));
+  assert.equal(await shown(page, ...creek, 'Discharge'), '0.31', 'an incoming change keeps unsaved cells');
+  await page.reload();
+  await page.waitForFunction(() => document.querySelectorAll('.sheet-row').length === 11);
+  await page.waitForFunction(() => [...document.querySelectorAll('.sheet-cell[data-tone=changed]')].some((c) => c.textContent.startsWith('0.31')));
+  await button(page, 'Save 1 visit').click();
+  await wait(page, page.getByText('1 visit saved as drafts', { exact: false }));
+  // Visits in review stay closed, and the reason is stated.
+  const inReview = await page.evaluate(() => [...document.querySelectorAll('.sheet-row')].find((r) => r.children[0].textContent === 'In review').children[6].id);
+  await page.locator('#' + inReview).click();
+  await page.keyboard.type('9');
+  await wait(page, page.getByText('in review or closed', { exact: false }));
+  // Sort, filter and clear.
+  await page.locator('.sheet-title button').first().click();
+  await page.getByRole('dialog', { name: 'Site column' }).getByLabel('Show').selectOption('mill creek');
+  await page.waitForFunction(() => [...document.querySelectorAll('.sheet-row')].every((r) => r.children[1].textContent.startsWith('Mill Creek')));
+  await view(page, 'sheet-filter');
+  await button(page, 'Clear filter').click();
+  await button(page, 'Check data').click();
+  await view(page, 'sheet-checks');
+  await button(page, 'Hide checks').click();
+  // Sediment for several visits from filter masses.
+  await pick(...cedar, 'Sediment');
+  await button(page, 'Sediment…').click();
+  const masses = page.getByRole('dialog').getByRole('textbox');
+  for (const [i, v] of ['0.1000', '0.1025', '250'].entries()) await masses.nth(i).fill(v);
+  await view(page, 'sheet-sediment');
+  await button(page, 'Use 1 result').click();
+  assert.equal(await shown(page, ...cedar, 'Sediment'), '10');
+  await page.keyboard.press('Escape');
+  const [file] = await Promise.all([page.waitForEvent('download'), button(page, 'Excel').click()]);
+  assert.match(file.suggestedFilename(), /^watershed-watch-lab-.*\.xlsx$/);
+  const ExcelJS = require('exceljs');
+  const book = new ExcelJS.Workbook();
+  await book.xlsx.readFile(await file.path());
+  assert.equal(book.worksheets[0].rowCount, 12);
+  assert.equal(book.worksheets[0].getRow(1).getCell(2).value, 'SiteName');
+  page.once('dialog', (d) => d.accept());
+  await button(page, 'Discard').click();
+  // A new visit typed in the sheet.
+  await button(page, 'Add visit').click();
+  await page.waitForTimeout(150);
+  for (const text of ['Stone Bridge', '2026-08-30 09:15', '17.2']) {
+    await page.keyboard.type(text);
+    await page.keyboard.press('Tab');
+  }
+  await page.keyboard.press('Meta+s');
+  await wait(page, page.getByText('1 visit saved as drafts', { exact: false }));
+  await page.waitForFunction(() => [...document.querySelectorAll('.sheet-row')].some((r) => r.children[2].textContent === '2026-08-30 09:15' && r.children[0].textContent === 'Draft'));
+  await grid.focus();
+  await page.emulateMedia({ colorScheme: 'dark' });
+  await view(page, 'sheet-dark');
+  await page.setViewportSize({ width: 1024, height: 768 });
+  await view(page, 'sheet-1024');
+  await page.setViewportSize({ width: 1440, height: 960 });
+  await page.emulateMedia({ colorScheme: 'light' });
+  console.log('Edited, pasted, undid, merged, corrected, filtered, calculated, exported and created visits in the sheet.');
+}
+
 async function membership(browser) {
   const manager = await login(browser, 'manager', '/admin/access');
   const guest = await login(browser, 'guest');
+  await wait(guest, guest.getByRole('heading', { name: 'Your account is ready' }));
+  assert.deepEqual(await workspaceLinks(guest), ['Sites', 'Messages', 'Help']);
+  await guest.getByLabel('Your role in the project').fill('Lab analyst');
+  await view(guest, 'volunteer');
+  await button(guest, 'Ask for access').click();
+  await wait(guest, guest.getByRole('heading', { name: 'Your request is with the lab' }));
+  await manager.reload();
+  await wait(manager, manager.getByText('“Lab analyst”', { exact: false }));
+  await view(manager, 'people');
+  const role = manager.getByLabel('Role for New collector');
+  await role.selectOption('LAB');
+  await wait(manager, manager.getByText('New collector is now a lab member.'));
   await wait(guest, button(guest, 'New observation'));
-  assert.equal(await button(guest, 'Import').count(), 0);
-  const row = manager.getByText('New collector', { exact: true }).locator('../..');
-  await wait(manager, row);
-  manager.once('dialog', (d) => d.accept());
-  await button(row, 'Grant lab access').click();
-  await wait(guest, button(guest, 'Import'));
-  await wait(guest, guest.getByRole('row').filter({ hasText: 'Mill Creek' }));
-  await view(manager, 'access');
-  manager.once('dialog', (d) => d.accept());
-  await button(row, 'Remove lab access').click();
-  await wait(guest, guest.getByText('No observations yet'));
-  assert.equal(await button(guest, 'Import').count(), 0);
-  console.log('Granted and revoked isolated lab access, with live removal of shared observations.');
+  await role.selectOption('SUPERVISOR');
+  await wait(manager, manager.getByText('New collector is now a supervisor.'));
+  await wait(guest, guest.getByRole('link', { name: /^Review/ }));
+  await role.selectOption('VOLUNTEER');
+  await wait(guest, guest.getByRole('heading', { name: 'Your account is ready' }));
+  await manager.getByLabel('Add someone by email').fill('colleague@example.org');
+  await button(manager, 'Add').click();
+  await wait(manager, manager.getByRole('heading', { name: 'Not signed in yet' }));
+  await manager.setViewportSize({ width: 390, height: 844 });
+  await view(manager, 'people-mobile');
+  console.log('Asked for, granted, raised and ended access with the workspace opening and closing live.');
   await manager.close();
   await guest.close();
 }

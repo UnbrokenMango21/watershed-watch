@@ -8,6 +8,7 @@ import { HttpsError, onCall } from 'firebase-functions/v2/https';
 import { DisplayNameError, updateOwnDisplayName } from '../profile/display_name.mjs';
 import { proposeCoordinates, decideCoordinates, lookupGeography } from '../profile/coordinate_proposals.mjs';
 import { AccessError, initializeMembership, requestReviewerAccess, decideReviewerAccess } from '../profile/access.mjs';
+import { managePeople, redeemInvite } from '../profile/people.mjs';
 import { postSubmissionMessage } from '../profile/discussion.mjs';
 import { collectorWorkspace as workspace } from '../profile/collector.mjs';
 import { runWorkbookImport } from '../profile/workbook_import.mjs';
@@ -125,7 +126,17 @@ function membershipCallable(operation, options = {}) {
 }
 
 export const collectorWorkspace = membershipCallable(workspace, { timeoutSeconds: 180, memory: '1GiB', maxInstances: 3 });
-export const initializeMyAccount = membershipCallable(initializeMembership);
+// Saving a verified profile also accepts a waiting invitation. A failed invitation never blocks the profile.
+export const initializeMyAccount = membershipCallable(async function initializeMyAccount(input) {
+  const profile = await initializeMembership(input);
+  try {
+    return { ...profile, level: await redeemInvite(input) };
+  } catch (error) {
+    logger.warn('Invitation not applied', { code: error.code ?? 'unknown' });
+    return { ...profile, level: null };
+  }
+});
+export const managePeopleAccess = membershipCallable(managePeople);
 export const requestMyReviewerAccess = membershipCallable(requestReviewerAccess);
 export const decideReviewerMembership = membershipCallable(decideReviewerAccess);
 

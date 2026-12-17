@@ -22,7 +22,7 @@ export default function ReviewLayout({ children }: { children: ReactNode }) {
   const selectedId = segment && segment !== 'sites' ? decodeURIComponent(segment) : null;
 
   return (
-    <AuthGate>
+    <AuthGate area="review">
       <QueueProvider>
         {/* data-mode drives the narrow-screen behaviour: below 1024px the rail
             and the record take turns rather than squeezing side by side. */}

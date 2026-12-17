@@ -136,5 +136,5 @@ function ExportWorkspace() {
 }
 
 export default function ExportPage() {
-  return <AuthGate><ExportWorkspace /></AuthGate>;
+  return <AuthGate area="review"><ExportWorkspace /></AuthGate>;
 }

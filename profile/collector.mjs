@@ -1,9 +1,11 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { GeoPoint } from 'firebase-admin/firestore';
-import { currentAccount } from './access.mjs';
+import { AccessError, currentAccount } from './access.mjs';
+import { accountLevel, canOpen } from './roles.mjs';
 import { editScience, editable, eastern, formConfig, fail, only, text } from './collector_science.mjs';
 import { checkDay, visitDay } from '../workbook/visits.mjs';
 import { collectorImport } from './collector_import.mjs';
+import { sheetWorkbook } from './sheet_workbook.mjs';
 
 const allowedStates = new Set(['DRAFT', 'NEEDS_CORRECTION', 'PUBLISHED']);
 const denied = () => fail('This observation is unavailable to this account.', 'permission-denied');
@@ -21,16 +23,12 @@ function id(value) {
 }
 async function permissions(tx, db, account) {
   const p = (await tx.get(db.collection('users').doc(account.uid))).data();
-  if (!p || p.active !== true || !p.role)
+  const level = accountLevel({ claims: account.customClaims, profile: p, emailVerified: account.emailVerified });
+  if (!level)
     fail('Complete your verified collector profile or contact your administrator.', 'permission-denied');
-  const admin =
-    p.role === 'ADMIN' &&
-    account.customClaims?.role === 'ADMIN' &&
-    (!p.access_version || p.access_version === account.customClaims?.access_version);
-  return { admin, lab: admin || (p.lab_access === true && account.emailVerified === true) };
-}
-function authorize(parent, uid, access) {
-  if (!parent || (!access.lab && parent.collector_user_id !== uid)) denied();
+  if (!canOpen(level, 'collector'))
+    fail('The Collector is for lab members. Ask an administrator for lab access.', 'permission-denied');
+  return { admin: level === 'ADMIN', level };
 }
 async function siteFor(tx, db, siteId) {
   const site = (await tx.get(db.collection('siteCatalog').doc(id(siteId)))).data();
@@ -43,10 +41,10 @@ async function siteFor(tx, db, siteId) {
   return { ...site, site_id: siteId };
 }
 
-async function readVisit(tx, ref, uid, access) {
+async function readVisit(tx, ref) {
   const snap = await tx.get(ref);
   const parent = snap.data();
-  authorize(parent, uid, access);
+  if (!parent) denied();
   const revisions = await tx.get(ref.collection('revisions'));
   const draft = revisions.docs.filter(
     (d) =>
@@ -130,6 +128,22 @@ function createDraft(tx, db, uid, rev, readings, now, source) {
   return ref.id;
 }
 
+function sheetRow({ parent, rev, readings, version }) {
+  return {
+    id: parent.submission_id,
+    siteId: parent.site_id,
+    status: parent.status,
+    number: rev.revision_no,
+    schema: rev.schema_version,
+    draft: rev.revision_status === 'DRAFT',
+    locked: Boolean(parent.desktop_revision_id),
+    canEdit: allowedStates.has(parent.status) && ['0.2.0', '0.3.0'].includes(rev.schema_version),
+    version,
+    data: editable(rev, readings),
+    feedback: parent.review_comment ?? '',
+  };
+}
+
 async function openVisit(tx, record) {
   const { parent, rev, readings, version, revisions } = record;
   const history = await Promise.all(
@@ -169,10 +183,10 @@ async function openVisit(tx, record) {
   };
 }
 
-async function saveVisit({ tx, db, account, data, access, now }) {
+async function saveVisit({ tx, db, account, data, now }) {
   const uid = account.uid;
   const ref = db.collection('submissions').doc(id(data.id));
-  const old = await readVisit(tx, ref, uid, access);
+  const old = await readVisit(tx, ref);
   const { parent, rev, readings, current, rows } = old;
   if (old.version !== data.version) conflict();
   if (!allowedStates.has(parent.status))
@@ -282,30 +296,30 @@ export async function collectorWorkspace({ db, auth, uid, data, now = new Date()
   if (!data || typeof data.action !== 'string') fail('Choose an action.');
   const accessFor = (tx) => permissions(tx, db, account);
   if (data.action === 'import') {
-    if (!(await db.runTransaction(accessFor)).lab) denied();
+    await db.runTransaction(accessFor);
     return collectorImport({ db, uid, data, now, accessFor, createDraft, siteFor });
   }
-  if (data.action === 'membership') {
-    only(data, ['action', 'target', 'grant']);
-    if (typeof data.grant !== 'boolean' || data.target === uid) denied();
-    if (!(await db.runTransaction(accessFor)).admin) denied();
-    const target = id(data.target);
-    if (data.grant && !(await currentAccount(auth, target)).emailVerified)
-      fail('Verify the account email first.');
-    return db.runTransaction(async (tx) => {
-      if (!(await accessFor(tx)).admin) denied();
-      const ref = db.collection('users').doc(target);
-      const profile = (await tx.get(ref)).data();
-      if (!profile || profile.role === 'ADMIN' || (data.grant && !profile.active)) denied();
-      tx.update(ref, { lab_access: data.grant, updated_at: now });
-      tx.create(db.collection('identityAudit').doc(), {
-        event: data.grant ? 'LAB_GRANTED' : 'LAB_REVOKED',
-        actor_uid: uid,
-        target_uid: target,
-        occurred_at: now,
-      });
-      return { granted: data.grant };
-    });
+  if (data.action === 'rows') {
+    // The spreadsheet's compact read. One unreadable visit never hides the others.
+    only(data, ['action', 'ids']);
+    if (!Array.isArray(data.ids) || !data.ids.length || data.ids.length > 40) fail('Open up to 40 visits at a time.');
+    const refs = [...new Set(data.ids)].map((value) => db.collection('submissions').doc(id(value)));
+    await db.runTransaction(accessFor, { readOnly: true });
+    return {
+      rows: await Promise.all(
+        refs.map((ref) =>
+          db.runTransaction(async (tx) => sheetRow(await readVisit(tx, ref)), { readOnly: true }).catch((error) => {
+            if (!(error instanceof AccessError)) throw error;
+            return { id: ref.id, error: error.message };
+          }),
+        ),
+      ),
+    };
+  }
+  if (data.action === 'workbook') {
+    only(data, ['action', 'columns', 'rows']);
+    await db.runTransaction(accessFor, { readOnly: true });
+    return { fileBase64: await sheetWorkbook(data, now) };
   }
   return db.runTransaction(async (tx) => {
     const access = await accessFor(tx);
@@ -314,7 +328,7 @@ export async function collectorWorkspace({ db, auth, uid, data, now = new Date()
         return { ...formConfig, ...access };
       case 'open':
         only(data, ['action', 'id']);
-        return openVisit(tx, await readVisit(tx, db.collection('submissions').doc(id(data.id)), uid, access));
+        return openVisit(tx, await readVisit(tx, db.collection('submissions').doc(id(data.id))));
       case 'create': {
         only(data, ['action', 'siteId', 'changes']);
         const site = await siteFor(tx, db, data.siteId);
@@ -352,7 +366,7 @@ export async function collectorWorkspace({ db, auth, uid, data, now = new Date()
           data,
           data.action === 'save' ? ['action', 'id', 'version', 'changes'] : ['action', 'id', 'version'],
         );
-        return saveVisit({ tx, db, data, access, now, account });
+        return saveVisit({ tx, db, data, now, account });
       default:
         fail('Unknown collector action.');
     }

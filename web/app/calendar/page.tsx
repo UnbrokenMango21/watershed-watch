@@ -168,5 +168,5 @@ function CalendarWorkspace() {
 }
 
 export default function CalendarPage() {
-  return <AuthGate><CalendarWorkspace /></AuthGate>;
+  return <AuthGate area="review"><CalendarWorkspace /></AuthGate>;
 }

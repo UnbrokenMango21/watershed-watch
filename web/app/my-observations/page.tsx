@@ -6,11 +6,12 @@ import AuthGate, { useSession } from '@/components/AuthGate';
 import DiscussionPanel from '@/components/DiscussionPanel';
 import { clientDb } from '@/lib/firebase-client';
 import { formatEastern } from '@/lib/format';
+import { canOpen } from '@/lib/roles.mjs';
 import type { SubmissionDoc } from '@/lib/types';
 import { Notice, StatusBadge } from '@/components/ui';
 
 function MyObservations() {
-  const { user } = useSession();
+  const { user, level } = useSession();
   const [records, setRecords] = useState<SubmissionDoc[] | null>(null);
   const [selectedId, setSelectedId] = useState('');
   const [error, setError] = useState('');
@@ -25,9 +26,8 @@ function MyObservations() {
   }, () => setError('Your observations could not be loaded. Check your connection and sign in again if needed.')), [user.uid]);
   const selected = records?.find(record => record.submission_id === selectedId);
   return <main className="record-inner" style={{ maxWidth: 1000, margin: '0 auto', overflow: 'auto' }}>
-    <h1>My observations</h1>
-    <p className="muted">Read feedback and reply to reviewers here. Open the observation to add results or make a correction.</p>
-    <p><a href="/review">Supervisor workspace and access requests</a> · <a href="/site-locations">Propose a site location</a></p>
+    <h1>Messages</h1>
+    <p className="muted">Read and answer reviewer comments on visits you collected. Make corrections in the field app, or ask the lab.</p>
     {error && <Notice kind="error" role="alert">{error}</Notice>}
     {records === null && !error && <p role="status">Loading observations…</p>}
     {records?.length === 0 && <p>No synchronized sampling records yet. Local offline drafts remain on the device until synchronization succeeds.</p>}
@@ -37,11 +37,11 @@ function MyObservations() {
     </select></label>
     {selected && <>
       <StatusBadge status={selected.status} />
-      <p><a href={'/collect#'+encodeURIComponent(selected.submission_id)}>Open in collector</a></p>
+      {canOpen(level, 'collector') && <p><a href={'/collect#'+encodeURIComponent(selected.submission_id)}>Open this visit</a></p>}
       <p>{siteNames[selected.site_id] ?? 'Monitoring site'} (<code>{selected.site_id}</code>) · Revision {selected.current_revision_no}</p>
       {selected.review_comment && <Notice kind="info">{selected.review_comment}</Notice>}
       <DiscussionPanel key={selected.submission_id} submissionId={selected.submission_id} revisionId={selected.current_revision_id} collectorUid={user.uid} />
     </>}
   </main>;
 }
-export default function MyObservationsPage() { return <AuthGate allowCollector><MyObservations /></AuthGate>; }
+export default function MyObservationsPage() { return <AuthGate><MyObservations /></AuthGate>; }
