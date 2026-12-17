@@ -210,6 +210,23 @@ export function rebase(oldBase, newBase, edited) {
   return { science: merged, conflicts };
 }
 
+/** Conflicts require a deliberate researcher decision, not another ordinary edit. */
+export const canSaveEdit = (edit) => Object.keys(edit.errors).length === 0 && edit.conflicts.length === 0;
+
+/** Keep other unsaved cells while choosing the latest saved values for conflicting keys. */
+export function resolveSheetConflicts(base, edited, conflicts, keepMine) {
+  const next = copyScience(edited);
+  if (!keepMine) for (const key of conflicts) {
+    if (key.startsWith('reading:')) {
+      const name = key.slice(8), saved = base.readings[name];
+      if (saved) next.readings[name] = { ...saved };
+      else delete next.readings[name];
+    } else if (Object.hasOwn(base.fields, key)) next.fields[key] = base.fields[key];
+    else delete next.fields[key];
+  }
+  return next;
+}
+
 /**
  * Lays workbook results over a saved visit as unsaved cells. Blank workbook cells never clear a saved
  * result, equal results are skipped whatever their unit, and values this visit cannot hold are ignored.
