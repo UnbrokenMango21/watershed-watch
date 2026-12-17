@@ -11,7 +11,7 @@ type Person = {
   uid: string; email: string; name: string; verified: boolean; disabled: boolean; profile: boolean; paused: boolean;
   level: Level | null; providers: string[]; lastSeen: number | null; request: { reason: string } | null;
 };
-type Directory = { people: Person[]; invites: { email: string; level: Level }[]; more: boolean };
+type Directory = { people: Person[]; invites: { email: string; level: Level; status?: 'PENDING' | 'APPLYING' | 'FAILED' }[]; more: boolean };
 const CHOICES: Level[] = ['VOLUNTEER', 'LAB', 'SUPERVISOR'];
 const MEANING: Record<Level, string> = {
   VOLUNTEER: 'Records visits in the phone app and sees only their own.',
@@ -75,8 +75,14 @@ function People() {
       {data && data.invites.length > 0 && <section aria-labelledby="waiting">
         <h2 id="waiting">Not signed in yet</h2>
         <ul className="people-list">{data.invites.map((i) => <li key={i.email}>
-          <div><strong>{i.email}</strong><span>{LEVEL_LABELS[i.level]}</span></div>
-          <button type="button" className="btn" disabled={Boolean(busy)} onClick={() => void run(i.email, { action: 'cancel', email: i.email }, `Invitation for ${i.email} cancelled.`)}>Cancel</button>
+          <div><strong>{i.email}</strong><span>{LEVEL_LABELS[i.level]}</span>
+            {i.status === 'APPLYING' && <span>Applying access. If this remains, check the actual account role and contact the administrator.</span>}
+            {i.status === 'FAILED' && <span>Access update failed or could not be confirmed. Check the actual account role before dismissing.</span>}
+          </div>
+          <button type="button" className="btn" disabled={Boolean(busy) || i.status === 'APPLYING'} onClick={() => {
+            if (i.status === 'FAILED' && !confirm('Have you checked this account’s actual role? Dismissing this invitation does not change access.')) return;
+            void run(i.email, { action: 'cancel', email: i.email }, `Invitation for ${i.email} dismissed. Account access was not changed.`);
+          }}>{i.status === 'FAILED' ? 'Dismiss' : 'Cancel'}</button>
         </li>)}</ul>
       </section>}
       {data && <section aria-labelledby="accounts">
