@@ -90,6 +90,8 @@
 @media (min-width: 961px) {
   .center-column[data-center-view="map"] { grid-template-rows: minmax(0, 1.8fr) minmax(min-content, 1fr); }
   .trend-panel:not(.trend-panel-context-empty) { min-height: min-content; grid-template-rows: auto auto auto minmax(150px, 1fr); }
+  /* Keep measured SVG dimensions out of the grid's intrinsic sizing calculation. */
+  .trend-panel .trend-chart, .trend-panel .chart-wrap { contain: size; min-height: 0; }
 }
 @media (max-height: 940px) and (min-width: 961px), (min-width: 961px) and (max-width: 1300px) {
   .parameter-tabs { display: none; }
