@@ -122,7 +122,8 @@ export default function AuthGate({ children, area = null, bare = false }: { chil
           const { claims } = await user.getIdTokenResult();
           if (!isCurrent()) return;
           const next = nextStep({ verified: user.emailVerified || Boolean(user.phoneNumber), emailVerified: user.emailVerified, profile, claims, area });
-          const version = String(profile?.access_version ?? '');
+          // A role change writes the profile before and after the claims. Refresh once for each write.
+          const version = `${profile?.access_version ?? ''}:${profile?.updated_at?.toMillis?.() ?? ''}`;
           if (next.step === 'refresh' && !refreshed.current.has(version)) {
             refreshed.current.add(version);
             await user.getIdToken(true); // onIdTokenChanged runs again with the new claims.
