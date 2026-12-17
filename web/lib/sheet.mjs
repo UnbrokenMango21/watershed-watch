@@ -198,7 +198,23 @@ const pick = (science, key) => (key.startsWith('reading:') ? science.readings[ke
 export function rebase(oldBase, newBase, edited) {
   const merged = copyScience(newBase);
   const conflicts = [];
-  for (const key of changedKeys(oldBase, edited)) {
+  const localKeys = changedKeys(oldBase, edited);
+  // Entered temperature and its unit are one physical quantity. Never combine
+  // one writer's magnitude with another writer's unit.
+  const handled = new Set();
+  for (const field of ['temp_entered_value', 'air_temp_entered_value']) {
+    const keys = [field, field.replace('value', 'unit')];
+    if (!keys.some((key) => localKeys.includes(key))) continue;
+    const pair = (science) => keys.map((key) => science.fields[key]);
+    if (!equal(pair(oldBase), pair(newBase)) && !equal(pair(edited), pair(newBase))) conflicts.push(...keys);
+    for (const key of keys) {
+      handled.add(key);
+      if (Object.hasOwn(edited.fields, key)) merged.fields[key] = edited.fields[key];
+      else delete merged.fields[key];
+    }
+  }
+  for (const key of localKeys) {
+    if (handled.has(key)) continue;
     const mine = pick(edited, key), theirs = pick(newBase, key), was = pick(oldBase, key);
     const agree = key.startsWith('reading:') ? sameReading : equal;
     if (!agree(theirs, was) && !agree(theirs, mine)) conflicts.push(key);
