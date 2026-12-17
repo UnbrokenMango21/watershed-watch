@@ -118,3 +118,16 @@ test('sediment uses the mass gained per volume filtered', () => {
   assert.equal(cleared.readings.PH, undefined);
   assert.equal(merged.science.readings.PH.value, 7.1, 'resolution does not mutate its input');
 });
+
+ test('concurrent temperature magnitude and unit edits conflict as one quantity', () => {
+  const original = put(blank(), 'temp_entered_value', '20 C');
+  const mine = put(original, 'temp_entered_value', '21 C');
+  const theirs = put(original, 'temp_entered_value', '68 F');
+  const merged = rebase(original, theirs, mine);
+  assert.deepEqual(merged.conflicts.sort(), ['temp_entered_unit', 'temp_entered_value']);
+  assert.equal(merged.science.fields.temp_entered_value, 21);
+  assert.equal(merged.science.fields.temp_entered_unit, 'C');
+  const saved = resolveSheetConflicts(theirs, merged.science, merged.conflicts, false);
+  assert.equal(saved.fields.temp_entered_value, 68);
+  assert.equal(saved.fields.temp_entered_unit, 'F');
+});
