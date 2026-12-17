@@ -57,6 +57,7 @@ async function applyLevel({ db, auth, actor, target, level, reason, serverTimest
   const lab = level === 'LAB';
   const freshActor = await requireAdmin(db, auth, actor);
   const freshTarget = await currentAccount(auth, target, { verified: level !== 'VOLUNTEER', allowDisabled: level === 'VOLUNTEER' });
+  if (level !== 'VOLUNTEER' && !freshTarget.emailVerified) fail('failed-precondition', 'The target must have a verified email.');
   if (expectedEmail && (!freshTarget.emailVerified || normalizeEmail(freshTarget.email) !== expectedEmail))
     fail('permission-denied', 'The verified invitation address has changed.');
   await db.runTransaction(async (tx) => {
