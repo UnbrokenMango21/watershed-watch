@@ -7,6 +7,7 @@ import androidx.work.CoroutineWorker
 import androidx.work.ExistingWorkPolicy
 import androidx.work.NetworkType
 import androidx.work.OneTimeWorkRequestBuilder
+import androidx.work.WorkInfo
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import androidx.work.workDataOf
@@ -19,12 +20,20 @@ import com.google.firebase.functions.FirebaseFunctions
 import com.google.firebase.firestore.DocumentSnapshot
 import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
+import com.google.firebase.firestore.FirebaseFirestoreException
 import com.google.firebase.firestore.MetadataChanges
 import com.google.firebase.firestore.Source
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.callbackFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import java.util.concurrent.TimeUnit
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
@@ -158,30 +167,34 @@ class FirebaseSyncRepository(
     private val auth: FirebaseAuth,
     private val firestore: FirebaseFirestore,
     private val dao: MobileDao,
-    private val local: ObservationRepository,
+    private val local: RoomMobileRepository,
 ) : SyncRepository {
+    /** One send at a time, so a draft write can never land between the two halves of a submission. */
+    private val gate = Mutex()
+
     override suspend fun saveFieldDraft(snapshot: CanonicalObservationSnapshot) {
-        require(auth.currentUser?.uid == snapshot.ownerUid) { "Authenticated account does not own this draft" }
+        if (auth.currentUser?.uid != snapshot.ownerUid) throw VisitSyncException(SyncProblem.SignIn, SyncText.SIGN_IN)
         val parent = firestore.collection("submissions").document(snapshot.submissionId.value)
         val revision = parent.collection("revisions").document(snapshot.revisionId.value)
         val existing = parent.get(Source.SERVER).awaitResult()
         val batch = firestore.batch()
         if (existing.exists()) {
             require(existing.getString("collector_user_id") == snapshot.ownerUid &&
-                existing.getString("event_id") == snapshot.eventId.value &&
-                existing.getString("site_id") == snapshot.siteId.value) { "Remote draft identity mismatch" }
-            check(existing.getString("desktop_revision_id") == null) { "Continue this observation on the web." }
-            require(existing.getString("status") == if (snapshot.correction) "NEEDS_CORRECTION" else "DRAFT") {
-                "Remote record is no longer an editable draft"
+                existing.getString("event_id") == snapshot.eventId.value) { "This visit belongs to another account or event." }
+            if (existing.getString("desktop_revision_id") != null) throw VisitSyncException(SyncProblem.LabEdited, SyncText.LAB_EDITED)
+            if (existing.getString("status") != if (snapshot.correction) "NEEDS_CORRECTION" else "DRAFT") {
+                throw VisitSyncException(SyncProblem.LabEdited, SyncText.LAB_EDITED)
+            }
+            if (existing.getString("site_id") != snapshot.siteId.value) {
+                val site = existing.getString("site_id")?.let { dao.site(it)?.name } ?: "another site"
+                throw VisitSyncException(SyncProblem.Refused, "This visit is already online at $site, and its site can't change there. Switch it back to $site, or start a new visit.")
             }
             if (snapshot.correction) {
-                require(existing.getLong("current_revision_no")?.plus(1) == snapshot.revisionNo.toLong()) {
-                    "This correction is out of date."
+                if (existing.getLong("current_revision_no")?.plus(1) != snapshot.revisionNo.toLong()) {
+                    throw VisitSyncException(SyncProblem.LabEdited, "The lab already has a later revision of this visit. This copy stays here for reference.")
                 }
             } else {
-                require(existing.getString("current_revision_id") == snapshot.revisionId.value) {
-                    "Another revision is current."
-                }
+                require(existing.getString("current_revision_id") == snapshot.revisionId.value) { "Another revision of this visit is already online." }
                 batch.update(parent, "latest_collected_at", com.google.firebase.Timestamp(java.util.Date(snapshot.collectedAt)))
             }
             batch.update(parent, "updated_at", FieldValue.serverTimestamp())
@@ -193,7 +206,7 @@ class FirebaseSyncRepository(
             revision.collection("measurements").get(Source.SERVER).awaitResult().documents
                 .filter { it.id !in desired }.forEach { batch.delete(it.reference) }
         } else {
-            require(!snapshot.correction) { "Correction parent is missing" }
+            require(!snapshot.correction) { "The visit this corrects is not on the server." }
             batch.set(parent, FirestoreObservationMapper.submission(snapshot, "DRAFT"))
         }
         // A desktop listener must see either the previous complete visit or this one.
@@ -205,79 +218,218 @@ class FirebaseSyncRepository(
         batch.commit().awaitResult()
     }
 
-    override suspend fun enqueue(ownerUid: String, submissionId: SubmissionId, revisionId: RevisionId) {
-        dao.putQueue(SyncQueueEntity(submissionId.value, revisionId.value, ownerUid, "WAITING", 0, 0, null))
-        val request = OneTimeWorkRequestBuilder<ObservationSyncWorker>()
+    override suspend fun enqueue(ownerUid: String, submissionId: SubmissionId, revisionId: RevisionId, now: Boolean) {
+        val queued = dao.queue(ownerUid, submissionId.value)
+        if (queued?.revisionId == revisionId.value) {
+            if (queued.state == QueueState.CONFIRMED || (queued.state in QueueState.stopped && !now)) return
+            if (queued.state in QueueState.stopped) {
+                dao.updateQueue(ownerUid, submissionId.value, QueueState.WAITING, queued.attempts, 0, null)
+                dao.updateSyncState(ownerUid, submissionId.value, SyncState.Waiting.name)
+            }
+        } else dao.putQueue(SyncQueueEntity(submissionId.value, revisionId.value, ownerUid, QueueState.WAITING, 0, 0, null))
+        val started = start<ObservationSyncWorker>("sync-$ownerUid-${submissionId.value}", "observation-sync", ownerUid, submissionId, again = false)
+        // Work that is not running has been interrupted, so the record is waiting rather than sending.
+        if (started) dao.updateSyncState(ownerUid, submissionId.value, SyncState.Waiting.name)
+        Reminders.schedule(application, ownerUid)
+    }
+
+    override suspend fun enqueueDraft(ownerUid: String, submissionId: SubmissionId, now: Boolean) {
+        val draft = local.loadDraft(ownerUid, submissionId) ?: return
+        val delivery = local.delivery(ownerUid, submissionId)
+        if (draft.fieldCollectedAt == null || delivery?.state == Delivery.OnWeb) return
+        val base = delivery ?: DraftDelivery(draft.id, Delivery.OnPhone)
+        draft.sendBlocker?.let { return local.putDelivery(ownerUid, base.copy(state = Delivery.OnPhone, message = it, triedSavedAt = null)) }
+        if (!needsSending(draft, delivery) && !(now && delivery?.state == Delivery.Attention)) return
+        val started = start<FieldDraftSyncWorker>("draft-$ownerUid-${draft.id}", "draft-sync", ownerUid, submissionId, again = true)
+        if (started) local.putDelivery(ownerUid, base.copy(state = Delivery.Waiting, message = null))
+        Reminders.schedule(application, ownerUid)
+    }
+
+    override suspend fun resume(ownerUid: String) {
+        dao.pendingQueue(ownerUid).filter { it.state !in QueueState.stopped }
+            .forEach { enqueue(ownerUid, SubmissionId(it.submissionId), RevisionId(it.revisionId)) }
+        local.loadDrafts(ownerUid).forEach { enqueueDraft(ownerUid, it.submissionId) }
+    }
+
+    /**
+     * Schedules one visit under a stable name. Work that is only waiting out its backoff is replaced so it
+     * runs at the next connection; work already running is left alone, or followed by one more pass when
+     * [again]. Returns false when a send was already running.
+     */
+    private suspend inline fun <reified W : CoroutineWorker> start(name: String, tag: String, ownerUid: String, submissionId: SubmissionId, again: Boolean): Boolean {
+        val manager = WorkManager.getInstance(application)
+        val running = manager.getWorkInfosForUniqueWorkFlow(name).first().any { it.state == WorkInfo.State.RUNNING }
+        if (running && !again) return false
+        val request = OneTimeWorkRequestBuilder<W>()
             .setInputData(workDataOf("ownerUid" to ownerUid, "submissionId" to submissionId.value))
             .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
             .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 30, TimeUnit.SECONDS)
-            .addTag("observation-sync")
+            .addTag(tag)
             .build()
-        WorkManager.getInstance(application).enqueueUniqueWork("sync-$ownerUid-${submissionId.value}", ExistingWorkPolicy.KEEP, request)
+        manager.enqueueUniqueWork(name, if (running) ExistingWorkPolicy.APPEND_OR_REPLACE else ExistingWorkPolicy.REPLACE, request)
+        return !running
     }
 
-    override suspend fun sync(ownerUid: String, submissionId: SubmissionId): SyncAttempt {
-        if (auth.currentUser?.uid != ownerUid) return SyncAttempt(false, true, "Authenticated account does not own this queue item")
-        val parent = dao.observation(ownerUid, submissionId.value) ?: return SyncAttempt(false, false, "Local submission is missing")
-        val revision = dao.revision(ownerUid, parent.currentRevisionId) ?: return SyncAttempt(false, false, "Local revision is missing")
-        val queue = dao.queue(ownerUid, submissionId.value) ?: return SyncAttempt(false, false, "Sync queue item is missing")
-        val snapshot = revision.snapshot(dao.measurements(ownerUid, revision.revisionId))
-        val parentRef = firestore.collection("submissions").document(submissionId.value)
-        val revisionRef = parentRef.collection("revisions").document(snapshot.revisionId.value)
-        return try {
-            dao.updateQueue(ownerUid, submissionId.value, "SYNCING", queue.attempts + 1, 0, null)
-            local.updateRemoteState(ownerUid, submissionId, parent.workflowState.enumOr(WorkflowState.Submitted), SyncState.Syncing)
-            val remoteParent = parentRef.get(Source.SERVER).awaitResult()
-            if (remoteParent.exists()) {
-                require(remoteParent.getString("collector_user_id") == ownerUid) { "Remote ownership mismatch" }
-                require(remoteParent.getString("event_id") == snapshot.eventId.value) { "Remote event identity mismatch" }
-                val remoteStatus = remoteParent.getString("status")
-                val remoteRevision = remoteParent.getString("current_revision_id")
-                if (!remoteParent.metadata.hasPendingWrites() && remoteRevision == snapshot.revisionId.value && remoteStatus in SERVER_ACK_STATES) {
-                    return confirm(ownerUid, submissionId, remoteStatus, remoteParent.getString("review_comment"))
-                }
-                if (snapshot.correction) require(remoteStatus == "NEEDS_CORRECTION") { "Correction parent is not awaiting correction" }
-            } else {
-                require(!snapshot.correction) { "Correction parent does not exist" }
-            }
-
-            val remoteRevision = if (remoteParent.exists()) revisionRef.get(Source.SERVER).awaitResult() else null
-            val final = firestore.batch()
-            if (remoteRevision?.getString("revision_status") != "SUBMITTED") {
-                saveFieldDraft(snapshot)
-                final.update(revisionRef, mapOf("revision_status" to "SUBMITTED", "submitted_at" to FieldValue.serverTimestamp()))
-            }
-            val target = if (snapshot.correction) "RESUBMITTED" else "SUBMITTED"
-            final.update(parentRef,
-                mapOf(
-                    "status" to target,
-                    "current_revision_id" to snapshot.revisionId.value,
-                    "current_revision_no" to snapshot.revisionNo,
-                    "latest_collected_at" to com.google.firebase.Timestamp(java.util.Date(snapshot.collectedAt)),
-                    "updated_at" to FieldValue.serverTimestamp(),
-                    "submitted_at" to FieldValue.serverTimestamp(),
-                    "mobile_app_version" to snapshot.appVersion,
-                ),
-            )
-            final.commit().awaitResult()
-            val acknowledged = parentRef.get(Source.SERVER).awaitResult()
-            val status = acknowledged.getString("status")
-            require(!acknowledged.metadata.hasPendingWrites() && acknowledged.getString("current_revision_id") == snapshot.revisionId.value && status in SERVER_ACK_STATES) { "Server did not acknowledge submission" }
-            confirm(ownerUid, submissionId, status, acknowledged.getString("review_comment"))
+    override suspend fun sendDraft(ownerUid: String, submissionId: SubmissionId): SyncAttempt = gate.withLock {
+        val draft = local.loadDraft(ownerUid, submissionId) ?: return@withLock SyncAttempt(true, false)
+        val before = local.delivery(ownerUid, submissionId) ?: DraftDelivery(draft.id, Delivery.OnPhone)
+        // Submitted while this waited, or taken over by the lab: the draft must not be written again.
+        if (draft.fieldCollectedAt == null || before.state == Delivery.OnWeb || dao.revision(ownerUid, draft.revisionId.value) != null) {
+            return@withLock SyncAttempt(true, false)
+        }
+        if (before.receivedSavedAt == draft.lastSavedAt) return@withLock SyncAttempt(true, false)
+        suspend fun put(value: DraftDelivery) {
+            // The listener can report a web save while this is still finishing. That answer is final.
+            if (local.delivery(ownerUid, submissionId)?.state != Delivery.OnWeb) local.putDelivery(ownerUid, value)
+        }
+        suspend fun record(state: Delivery, message: String?) = put(before.copy(state = state, message = message, triedSavedAt = draft.lastSavedAt))
+        draft.sendBlocker?.let { record(Delivery.OnPhone, it); return@withLock SyncAttempt(false, false, it) }
+        if (auth.currentUser?.uid != ownerUid) {
+            record(Delivery.Waiting, SyncText.SIGN_IN)
+            return@withLock SyncAttempt(false, false, SyncText.SIGN_IN, SyncProblem.SignIn)
+        }
+        try {
+            record(Delivery.Sending, null)
+            val snapshot = draft.toCanonicalSnapshot(ownerUid, BuildConfig.VERSION_NAME, forDraft = true)
+            timed { saveFieldDraft(snapshot) }
+            put(DraftDelivery(draft.id, Delivery.Received, null, draft.lastSavedAt, draft.lastSavedAt, snapshot.siteId.value))
+            SyncAttempt(true, false)
+        } catch (error: CancellationException) {
+            withContext(NonCancellable) { record(Delivery.Waiting, null) }
+            throw error
         } catch (error: Exception) {
-            val attempts = queue.attempts + 1
-            val message = error.message?.take(300)
-            dao.updateQueue(ownerUid, submissionId.value, "FAILED", attempts, System.currentTimeMillis() + 30_000, message)
-            local.updateRemoteState(ownerUid, submissionId, parent.workflowState.enumOr(WorkflowState.Submitted), SyncState.Failed)
-            SyncAttempt(false, error !is IllegalArgumentException && error !is IllegalStateException, message)
+            val failure = explain(error, submissionId, draft.siteId)
+            record(
+                when (failure.problem) {
+                    SyncProblem.Connection, SyncProblem.SignIn -> Delivery.Waiting
+                    SyncProblem.LabEdited -> Delivery.OnWeb
+                    SyncProblem.Refused -> Delivery.Attention
+                },
+                failure.message.takeIf { failure.problem != SyncProblem.LabEdited },
+            )
+            SyncAttempt(false, failure.problem == SyncProblem.Connection, failure.message, failure.problem)
         }
     }
 
-    override fun observe(ownerUid: String, onWeb: (SubmissionId, Int, WorkflowState) -> Unit, onChange: (RemoteSubmissionState) -> Unit): AutoCloseable {
+    override suspend fun sync(ownerUid: String, submissionId: SubmissionId): SyncAttempt = gate.withLock {
+        val id = submissionId.value
+        val parent = dao.observation(ownerUid, id) ?: return@withLock SyncAttempt(false, false, "Local submission is missing")
+        val revision = dao.revision(ownerUid, parent.currentRevisionId) ?: return@withLock SyncAttempt(false, false, "Local revision is missing")
+        val queue = dao.queue(ownerUid, id) ?: return@withLock SyncAttempt(false, false, "Sync queue item is missing")
+        if (queue.state == QueueState.CONFIRMED && queue.revisionId == revision.revisionId) return@withLock SyncAttempt(true, false)
+        val attempts = queue.attempts + 1
+        suspend fun record(state: String, sync: SyncState, message: String?) {
+            dao.updateQueue(ownerUid, id, state, attempts, 0, message)
+            dao.updateSyncState(ownerUid, id, sync.name)
+        }
+        if (auth.currentUser?.uid != ownerUid) {
+            record(QueueState.WAITING, SyncState.Waiting, SyncText.SIGN_IN)
+            return@withLock SyncAttempt(false, false, SyncText.SIGN_IN, SyncProblem.SignIn)
+        }
+        val snapshot = revision.snapshot(dao.measurements(ownerUid, revision.revisionId))
+        try {
+            record(QueueState.SYNCING, SyncState.Syncing, null)
+            val acknowledged = try {
+                timed { submit(snapshot) }
+            } catch (error: FirebaseFirestoreException) {
+                if (classifySyncFailure(error).problem != SyncProblem.Refused) throw error
+                // A write left over from a dropped connection can land between the read and this one. The
+                // second pass reads the server again and either finds the visit received or is refused for good.
+                timed { submit(snapshot) }
+            }
+            confirm(ownerUid, submissionId, acknowledged.getString("status"), acknowledged.getString("review_comment"))
+        } catch (error: CancellationException) {
+            withContext(NonCancellable) { record(QueueState.WAITING, SyncState.Waiting, null) }
+            throw error
+        } catch (error: Exception) {
+            val failure = explain(error, submissionId, snapshot.siteId.value.takeIf { !snapshot.correction })
+            val state = QueueState.after(failure.problem)
+            record(state, if (state in QueueState.stopped) SyncState.Failed else SyncState.Waiting, failure.message)
+            SyncAttempt(false, failure.problem == SyncProblem.Connection, failure.message, failure.problem)
+        }
+    }
+
+    override suspend fun reopen(ownerUid: String, submissionId: SubmissionId): ObservationDraft = gate.withLock {
+        val remote = timed { firestore.collection("submissions").document(submissionId.value).get(Source.SERVER).awaitResult() }
+        check(!remote.metadata.hasPendingWrites()) { "This visit is still being sent. Try again in a minute." }
+        if (remote.exists()) {
+            check(remote.getString("desktop_revision_id") == null) { SyncText.LAB_EDITED }
+            val local = requireNotNull(dao.observation(ownerUid, submissionId.value))
+            check(remote.getString("current_revision_id") != local.currentRevisionId || remote.getString("status") == "DRAFT") {
+                "The server already has this visit. Try sending again to confirm it."
+            }
+        }
+        local.reopenUnsent(ownerUid, submissionId)
+    }
+
+    /** Writes one submitted revision, or returns the server's acknowledgement when it already has it. */
+    private suspend fun submit(snapshot: CanonicalObservationSnapshot): DocumentSnapshot {
+        val parentRef = firestore.collection("submissions").document(snapshot.submissionId.value)
+        val revisionRef = parentRef.collection("revisions").document(snapshot.revisionId.value)
+        val remoteParent = parentRef.get(Source.SERVER).awaitResult()
+        if (remoteParent.exists()) {
+            require(remoteParent.getString("collector_user_id") == snapshot.ownerUid &&
+                remoteParent.getString("event_id") == snapshot.eventId.value) { "This visit belongs to another account or event." }
+            if (!remoteParent.metadata.hasPendingWrites() && remoteParent.getString("current_revision_id") == snapshot.revisionId.value &&
+                remoteParent.getString("status") in SERVER_ACK_STATES) return remoteParent
+        } else {
+            require(!snapshot.correction) { "The visit this corrects is not on the server." }
+        }
+        val remoteRevision = if (remoteParent.exists()) revisionRef.get(Source.SERVER).awaitResult() else null
+        val final = firestore.batch()
+        if (remoteRevision?.getString("revision_status") != "SUBMITTED") {
+            saveFieldDraft(snapshot)
+            final.update(revisionRef, mapOf("revision_status" to "SUBMITTED", "submitted_at" to FieldValue.serverTimestamp()))
+        }
+        final.update(parentRef,
+            mapOf(
+                "status" to if (snapshot.correction) "RESUBMITTED" else "SUBMITTED",
+                "current_revision_id" to snapshot.revisionId.value,
+                "current_revision_no" to snapshot.revisionNo,
+                "latest_collected_at" to com.google.firebase.Timestamp(java.util.Date(snapshot.collectedAt)),
+                "updated_at" to FieldValue.serverTimestamp(),
+                "submitted_at" to FieldValue.serverTimestamp(),
+                "mobile_app_version" to snapshot.appVersion,
+            ),
+        )
+        final.commit().awaitResult()
+        val acknowledged = parentRef.get(Source.SERVER).awaitResult()
+        if (acknowledged.metadata.hasPendingWrites() || acknowledged.getString("current_revision_id") != snapshot.revisionId.value ||
+            acknowledged.getString("status") !in SERVER_ACK_STATES) throw VisitSyncException(SyncProblem.Connection, SyncText.CONNECTION)
+        return acknowledged
+    }
+
+    /**
+     * Firestore holds a write until it can be delivered, so without a limit a dropped signal would leave a
+     * visit "Sending" forever. Every write uses fixed IDs, so one that still arrives later is harmless.
+     */
+    private suspend fun <T : Any> timed(block: suspend () -> T): T =
+        withTimeoutOrNull(ATTEMPT_LIMIT_MS) { block() } ?: throw VisitSyncException(SyncProblem.Connection, SyncText.CONNECTION)
+
+    /** A refusal is explained by reading what the server has now; the rules give no reason themselves. */
+    private suspend fun explain(error: Exception, submissionId: SubmissionId, siteId: String?): SyncFailure {
+        val failure = classifySyncFailure(error)
+        if (error !is FirebaseFirestoreException || failure.problem != SyncProblem.Refused) return failure
+        return runCatching {
+            timed {
+                val parent = firestore.collection("submissions").document(submissionId.value).get(Source.SERVER).awaitResult()
+                val site = siteId?.let { firestore.collection("siteCatalog").document(it).get(Source.SERVER).awaitResult() }
+                when {
+                    parent.getString("desktop_revision_id") != null -> SyncFailure(SyncProblem.LabEdited, SyncText.LAB_EDITED)
+                    !parent.exists() && site != null && site.getBoolean("active") != true -> SyncFailure(SyncProblem.Refused, SyncText.SITE_INACTIVE)
+                    else -> failure
+                }
+            }
+        }.getOrElse { if (it is CancellationException) throw it else failure }
+    }
+
+    override fun observe(ownerUid: String, onWeb: (SubmissionId, Int, WorkflowState) -> Unit, onLost: () -> Unit, onChange: (RemoteSubmissionState) -> Unit): AutoCloseable {
         val pending = mutableMapOf<String, Any>()
         val registration = firestore.collection("submissions")
             .whereEqualTo("collector_user_id", ownerUid)
-            .addSnapshotListener(MetadataChanges.INCLUDE) { snapshot, _ ->
+            .addSnapshotListener(MetadataChanges.INCLUDE) { snapshot, error ->
+                // Firestore ends a listener after an error such as an expired sign-in.
+                if (error != null) onLost()
                 if (snapshot == null || snapshot.metadata.isFromCache) return@addSnapshotListener
                 // A cached query can become server-confirmed with only query-level metadata changes.
                 snapshot.documents.forEach { document ->
@@ -321,12 +473,13 @@ class FirebaseSyncRepository(
 
     private suspend fun confirm(ownerUid: String, submissionId: SubmissionId, remoteStatus: String?, reason: String?): SyncAttempt {
         val workflow = requireNotNull(WorkflowState.fromBackend(remoteStatus.orEmpty())) { "Unknown server workflow state" }
-        dao.updateQueue(ownerUid, submissionId.value, "CONFIRMED", dao.queue(ownerUid, submissionId.value)?.attempts ?: 1, 0, null)
+        dao.updateQueue(ownerUid, submissionId.value, QueueState.CONFIRMED, dao.queue(ownerUid, submissionId.value)?.attempts ?: 1, 0, null)
         local.updateRemoteState(ownerUid, submissionId, workflow, SyncState.Synced, reason)
         return SyncAttempt(true, false)
     }
 
     companion object {
+        private const val ATTEMPT_LIMIT_MS = 60_000L
         private val SERVER_ACK_STATES = setOf(
             "SUBMITTED", "VALIDATING", "PENDING_REVIEW", "NEEDS_CORRECTION", "RESUBMITTED", "APPROVED", "REJECTED", "PUBLISHING", "PUBLISH_FAILED", "PUBLISHED",
         )
@@ -344,6 +497,16 @@ class ObservationSyncWorker(application: android.content.Context, params: Worker
             attempt.retryable -> Result.retry()
             else -> Result.failure(workDataOf("error" to attempt.message))
         }
+    }
+}
+
+class FieldDraftSyncWorker(application: android.content.Context, params: WorkerParameters) : CoroutineWorker(application, params) {
+    override suspend fun doWork(): Result {
+        val ownerUid = inputData.getString("ownerUid") ?: return Result.failure()
+        val submissionId = inputData.getString("submissionId") ?: return Result.failure()
+        val attempt = (applicationContext as PAWatershedApplication).graph.sync.sendDraft(ownerUid, SubmissionId(submissionId))
+        // A stopped visit keeps its reason in Room; success here only means there is nothing to repeat.
+        return if (attempt.retryable) Result.retry() else Result.success()
     }
 }
 

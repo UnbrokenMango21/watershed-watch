@@ -149,7 +149,7 @@ fun PrimaryAction(
 }
 
 @Composable
-fun WorkflowFooter(step: Int, title: String, enabled: Boolean = true, savedText: String = "Saved locally", onNext: () -> Unit) {
+fun WorkflowFooter(step: Int, title: String, enabled: Boolean = true, savedText: String = "Saved on this phone", onNext: () -> Unit) {
     Surface(shadowElevation = 10.dp, tonalElevation = 2.dp) {
         Column(
             modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp),

@@ -16,6 +16,7 @@ import androidx.room.withTransaction
 import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.map
 
 @Entity(tableName = "drafts", indices = [Index("owner_uid")])
 data class DraftEntity(
@@ -59,6 +60,9 @@ data class DraftEntity(
     @ColumnInfo(name = "air_temperature", defaultValue = "''") val airTemperature: String = "",
     @ColumnInfo(name = "air_temperature_unit", defaultValue = "'celsius'") val airTemperatureUnitId: String = "celsius",
     @ColumnInfo(name = "organization", defaultValue = "''") val organization: String = "",
+    // Where the position came from (Room v8). Blank on drafts from earlier builds, which only used GPS.
+    @ColumnInfo(name = "location_source", defaultValue = "''") val locationSource: String = "",
+    @ColumnInfo(name = "location_at") val locationAt: Long? = null,
 )
 
 @Entity(tableName = "observations", indices = [Index("owner_uid"), Index("sync_state")])
@@ -77,6 +81,19 @@ data class ObservationEntity(
     @ColumnInfo(name = "validation_warning_count") val validationWarningCount: Int? = null,
     @ColumnInfo(name = "validation_info_count") val validationInfoCount: Int? = null,
     @ColumnInfo(name = "overall_quality_score") val overallQualityScore: Double? = null,
+    @ColumnInfo(name = "newer_on_web", defaultValue = "0") val newerOnWeb: Boolean = false,
+)
+
+/** Cloud state of an unsubmitted visit. Kept apart from drafts so an autosave can never overwrite it. */
+@Entity(tableName = "draft_delivery", indices = [Index("owner_uid")])
+data class DraftDeliveryEntity(
+    @androidx.room.PrimaryKey @ColumnInfo(name = "submission_id") val submissionId: String,
+    @ColumnInfo(name = "owner_uid") val ownerUid: String,
+    val state: String,
+    val message: String?,
+    @ColumnInfo(name = "received_saved_at") val receivedSavedAt: Long?,
+    @ColumnInfo(name = "tried_saved_at") val triedSavedAt: Long?,
+    @ColumnInfo(name = "remote_site_id") val remoteSiteId: String?,
 )
 
 @Entity(tableName = "revisions", indices = [Index("submission_id"), Index("owner_uid")])
@@ -203,8 +220,9 @@ interface MobileDao {
     @Transaction
     suspend fun purgeOwner(ownerUid: String) {
         purgeDrafts(ownerUid); purgeObservations(ownerUid); purgeRevisions(ownerUid); purgeMeasurements(ownerUid)
-        purgeAttachments(ownerUid); purgeQueue(ownerUid); purgeFlags(ownerUid)
+        purgeAttachments(ownerUid); purgeQueue(ownerUid); purgeFlags(ownerUid); purgeDeliveries(ownerUid)
     }
+    @Query("DELETE FROM draft_delivery WHERE owner_uid = :ownerUid") suspend fun purgeDeliveries(ownerUid: String)
     @Query("DELETE FROM drafts WHERE owner_uid = :ownerUid") suspend fun purgeDrafts(ownerUid: String)
     @Query("DELETE FROM observations WHERE owner_uid = :ownerUid") suspend fun purgeObservations(ownerUid: String)
     @Query("DELETE FROM revisions WHERE owner_uid = :ownerUid") suspend fun purgeRevisions(ownerUid: String)
@@ -215,6 +233,15 @@ interface MobileDao {
 
     @Query("SELECT * FROM drafts WHERE owner_uid = :ownerUid ORDER BY last_saved_at DESC LIMIT 1")
     suspend fun draft(ownerUid: String): DraftEntity?
+    @Query("SELECT * FROM drafts WHERE owner_uid = :ownerUid AND submission_id = :submissionId")
+    suspend fun draft(ownerUid: String, submissionId: String): DraftEntity?
+    @Query("SELECT * FROM drafts WHERE owner_uid = :ownerUid ORDER BY created_at DESC") suspend fun drafts(ownerUid: String): List<DraftEntity>
+    @Query("SELECT * FROM drafts WHERE owner_uid = :ownerUid ORDER BY created_at DESC") fun observeDrafts(ownerUid: String): Flow<List<DraftEntity>>
+    @Query("SELECT * FROM draft_delivery WHERE owner_uid = :ownerUid") fun observeDeliveries(ownerUid: String): Flow<List<DraftDeliveryEntity>>
+    @Query("SELECT * FROM draft_delivery WHERE owner_uid = :ownerUid AND submission_id = :submissionId")
+    suspend fun delivery(ownerUid: String, submissionId: String): DraftDeliveryEntity?
+    @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun putDelivery(value: DraftDeliveryEntity)
+    @Query("DELETE FROM draft_delivery WHERE owner_uid = :ownerUid AND submission_id = :submissionId") suspend fun deleteDelivery(ownerUid: String, submissionId: String)
     @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun putDraft(value: DraftEntity)
     @Query("DELETE FROM drafts WHERE owner_uid = :ownerUid AND submission_id = :submissionId") suspend fun deleteDraft(ownerUid: String, submissionId: String)
 
@@ -237,6 +264,14 @@ interface MobileDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun putObservation(value: ObservationEntity)
     @Query("UPDATE observations SET workflow_state=:workflow, sync_state=:sync, correction_reason=:reason, updated_at=:updatedAt WHERE owner_uid=:ownerUid AND submission_id=:submissionId")
     suspend fun updateObservation(ownerUid: String, submissionId: String, workflow: String, sync: String, reason: String?, updatedAt: Long)
+    /** Progress of a send. Leaves the review state, reason and list order alone. */
+    @Query("UPDATE observations SET sync_state=:sync WHERE owner_uid=:ownerUid AND submission_id=:submissionId")
+    suspend fun updateSyncState(ownerUid: String, submissionId: String, sync: String)
+    @Query("UPDATE observations SET newer_on_web=:newer WHERE owner_uid=:ownerUid AND submission_id=:submissionId")
+    suspend fun setNewerOnWeb(ownerUid: String, submissionId: String, newer: Boolean)
+    @Query("DELETE FROM observations WHERE owner_uid=:ownerUid AND submission_id=:submissionId") suspend fun deleteObservation(ownerUid: String, submissionId: String)
+    @Query("DELETE FROM revisions WHERE owner_uid=:ownerUid AND revision_id=:revisionId") suspend fun deleteRevision(ownerUid: String, revisionId: String)
+    @Query("DELETE FROM sync_queue WHERE owner_uid=:ownerUid AND submission_id=:submissionId") suspend fun deleteQueue(ownerUid: String, submissionId: String)
     @Query("UPDATE observations SET validation_error_count=:errors, validation_warning_count=:warnings, validation_info_count=:info, overall_quality_score=:score WHERE owner_uid=:ownerUid AND submission_id=:submissionId")
     suspend fun updateValidation(ownerUid: String, submissionId: String, errors: Int, warnings: Int, info: Int, score: Double?)
 
@@ -269,8 +304,8 @@ interface MobileDao {
 }
 
 @Database(
-    entities = [DraftEntity::class, ObservationEntity::class, RevisionEntity::class, LocalMeasurementEntity::class, LocalAttachmentEntity::class, CachedSiteEntity::class, SyncQueueEntity::class, ValidationFlagEntity::class],
-    version = 7,
+    entities = [DraftEntity::class, ObservationEntity::class, RevisionEntity::class, LocalMeasurementEntity::class, LocalAttachmentEntity::class, CachedSiteEntity::class, SyncQueueEntity::class, ValidationFlagEntity::class, DraftDeliveryEntity::class],
+    version = 8,
     exportSchema = true,
 )
 abstract class WatershedDatabase : RoomDatabase() {
@@ -358,9 +393,19 @@ abstract class WatershedDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_7_8 = object : Migration(7, 8) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE drafts ADD COLUMN location_source TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE drafts ADD COLUMN location_at INTEGER")
+                db.execSQL("ALTER TABLE observations ADD COLUMN newer_on_web INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("CREATE TABLE IF NOT EXISTS draft_delivery (submission_id TEXT NOT NULL, owner_uid TEXT NOT NULL, state TEXT NOT NULL, message TEXT, received_saved_at INTEGER, tried_saved_at INTEGER, remote_site_id TEXT, PRIMARY KEY(submission_id))")
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_draft_delivery_owner_uid ON draft_delivery(owner_uid)")
+            }
+        }
+
         fun open(context: Context): WatershedDatabase = try {
             Room.databaseBuilder(context, WatershedDatabase::class.java, "pa_watershed_watch.db")
-                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7)
+                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8)
                 .build()
         } catch (error: Exception) {
             throw LocalStoreUnavailableException(error)
@@ -379,8 +424,73 @@ class RoomMobileRepository(private val db: WatershedDatabase) : DraftRepository,
         return entity.toDomain(measurements, dao.attachments(ownerUid, entity.revisionId))
     }
 
+    override suspend fun loadDraft(ownerUid: String, submissionId: SubmissionId): ObservationDraft? {
+        val entity = dao.draft(ownerUid, submissionId.value) ?: return null
+        return entity.toDomain(dao.measurements(ownerUid, entity.revisionId), dao.attachments(ownerUid, entity.revisionId))
+    }
+
+    override suspend fun loadDrafts(ownerUid: String): List<ObservationDraft> =
+        dao.drafts(ownerUid).map { it.toDomain(dao.measurements(ownerUid, it.revisionId), dao.attachments(ownerUid, it.revisionId)) }
+
+    override fun observeVisits(ownerUid: String): Flow<List<SavedVisit>> = dao.observeDrafts(ownerUid).map { rows ->
+        rows.map { row ->
+            SavedVisit(
+                SubmissionId(row.submissionId), row.siteId, row.siteId?.let { dao.site(it)?.name }, row.collectedAt, row.currentStep,
+                row.isCorrection, row.latitude != null, row.fieldCollectedAt != null, row.lastSavedAt,
+            )
+        }
+    }
+
+    override fun observeDeliveries(ownerUid: String): Flow<Map<String, DraftDelivery>> =
+        dao.observeDeliveries(ownerUid).map { rows -> rows.associate { it.submissionId to it.toDomain() } }
+
+    override suspend fun delivery(ownerUid: String, submissionId: SubmissionId): DraftDelivery? = dao.delivery(ownerUid, submissionId.value)?.toDomain()
+
+    override suspend fun putDelivery(ownerUid: String, value: DraftDelivery) = dao.putDelivery(
+        DraftDeliveryEntity(value.submissionId, ownerUid, value.state.name, value.message, value.receivedSavedAt, value.triedSavedAt, value.remoteSiteId),
+    )
+
+    /** Visits meant for the server that it has not confirmed, for the reminder. */
+    suspend fun unsentCount(ownerUid: String): Int {
+        val submitted = dao.pendingQueue(ownerUid).count { it.state != QueueState.LAB_EDITED }
+        val saved = loadDrafts(ownerUid).count { draft ->
+            val delivery = delivery(ownerUid, draft.submissionId)
+            draft.fieldCollectedAt != null && delivery?.state != Delivery.OnWeb && delivery?.receivedSavedAt != draft.lastSavedAt
+        }
+        return submitted + saved
+    }
+
+    /**
+     * Returns a submission the server never accepted to the editable drafts, with the same IDs and every
+     * value. Only for a stopped queue item; the caller first checks that the server has no copy of it.
+     */
+    override suspend fun reopenUnsent(ownerUid: String, submissionId: SubmissionId): ObservationDraft = db.withTransaction {
+        val id = submissionId.value
+        val parent = requireNotNull(dao.observation(ownerUid, id)) { "This visit is not on this phone." }
+        check(dao.queue(ownerUid, id)?.state == QueueState.REFUSED) { "This visit is still being sent." }
+        check(dao.draft(ownerUid, id) == null) { "This visit is already open for editing." }
+        val record = requireNotNull(loadRecords(ownerUid).firstOrNull { it.id == id })
+        val revision = requireNotNull(dao.revision(ownerUid, parent.currentRevisionId))
+        check(revision.schemaVersion == FirestoreObservationMapper.SCHEMA_VERSION) { "An earlier version of the app recorded this visit. Show it to the lab." }
+        val earlier = dao.revisions(ownerUid, id).filter { it.revisionNo < revision.revisionNo }.maxByOrNull { it.revisionNo }
+        val draft = record.toDraft(record.currentRevisionId, record.revision, earlier != null).copy(
+            createdAt = revision.createdAt, baseRevision = earlier?.revisionNo,
+            revisionNote = if (earlier != null) revision.revisionNote else "",
+            collectionStage = if (revision.collectionStage == "LAB_COMPLETED") CollectionStage.LAB_COMPLETED else CollectionStage.FIELD_COLLECTED,
+        )
+        dao.deleteRevision(ownerUid, revision.revisionId)
+        dao.deleteQueue(ownerUid, id)
+        if (earlier == null) dao.deleteObservation(ownerUid, id)
+        else dao.putObservation(parent.copy(currentRevisionId = earlier.revisionId, currentRevisionNo = earlier.revisionNo,
+            workflowState = WorkflowState.NeedsCorrection.name, syncState = SyncState.Synced.name))
+        saveDraft(draft)
+        draft
+    }
+
     override suspend fun saveDraft(draft: ObservationDraft) = db.withTransaction {
         require(draft.ownerUid.isNotBlank())
+        // A late autosave must never bring back a visit that was already submitted or touch its readings.
+        if (dao.revision(draft.ownerUid, draft.revisionId.value) != null) return@withTransaction
         dao.putDraft(draft.toEntity())
         dao.deleteMeasurements(draft.ownerUid, draft.revisionId.value)
         dao.putMeasurements(draft.localMeasurements())
@@ -389,11 +499,12 @@ class RoomMobileRepository(private val db: WatershedDatabase) : DraftRepository,
     }
 
     override suspend fun deleteDraft(ownerUid: String, submissionId: SubmissionId) {
-        val draft = dao.draft(ownerUid)?.takeIf { it.submissionId == submissionId.value } ?: return
+        val draft = dao.draft(ownerUid, submissionId.value) ?: return
         db.withTransaction {
             dao.deleteMeasurements(ownerUid, draft.revisionId)
             dao.deleteAttachments(ownerUid, draft.revisionId)
             dao.deleteDraft(ownerUid, submissionId.value)
+            dao.deleteDelivery(ownerUid, submissionId.value)
         }
     }
 
@@ -403,6 +514,7 @@ class RoomMobileRepository(private val db: WatershedDatabase) : DraftRepository,
         val site = dao.site(parent.siteId)?.toDomain() ?: Site(parent.siteId, "Cached site unavailable", "", "", 0.0, 0.0, true, "")
         val measurements = dao.measurements(ownerUid, current.revisionId).mapNotNull(LocalMeasurementEntity::toDisplayValue)
         val attachments = dao.attachments(ownerUid, current.revisionId).map(LocalAttachmentEntity::toDomain)
+        val queue = dao.queue(ownerUid, parent.submissionId)
         ObservationRecord(
             id = parent.submissionId,
             eventId = EventId(parent.eventId),
@@ -437,6 +549,9 @@ class RoomMobileRepository(private val db: WatershedDatabase) : DraftRepository,
             validationFlags = dao.validationFlags(ownerUid, current.revisionId).map {
                 ValidationFlag(it.flagId, it.severity, it.ruleCode, it.message)
             },
+            syncMessage = queue?.lastError?.takeIf { queue.state != QueueState.CONFIRMED },
+            labEdited = queue?.state == QueueState.LAB_EDITED,
+            newerOnWeb = parent.newerOnWeb,
         )
     }
 
@@ -466,6 +581,7 @@ class RoomMobileRepository(private val db: WatershedDatabase) : DraftRepository,
             dao.putObservation(parent)
             dao.putQueue(SyncQueueEntity(snapshot.submissionId.value, snapshot.revisionId.value, snapshot.ownerUid, "WAITING", 0, 0, null))
             dao.deleteDraft(snapshot.ownerUid, snapshot.submissionId.value)
+            dao.deleteDelivery(snapshot.ownerUid, snapshot.submissionId.value)
         }
         return requireNotNull(loadRecords(snapshot.ownerUid).firstOrNull { it.id == snapshot.submissionId.value })
     }
@@ -481,8 +597,19 @@ class RoomMobileRepository(private val db: WatershedDatabase) : DraftRepository,
         revisionId: RevisionId?,
     ) = db.withTransaction {
         val currentRevision = dao.observation(ownerUid, submissionId.value)?.currentRevisionId ?: return@withTransaction
-        if (revisionId != null && revisionId.value != currentRevision) return@withTransaction
+        if (revisionId != null && revisionId.value != currentRevision) {
+            // Either this phone is still sending a later revision, or the lab has moved on without it.
+            // Follow the lab's status only in the second case, and never mix in its findings.
+            if (dao.queue(ownerUid, submissionId.value)?.state == QueueState.CONFIRMED) {
+                dao.updateObservation(ownerUid, submissionId.value, workflow.name, SyncState.Synced.name, correctionReason, System.currentTimeMillis())
+                dao.setNewerOnWeb(ownerUid, submissionId.value, true)
+            }
+            return@withTransaction
+        }
         dao.updateObservation(ownerUid, submissionId.value, workflow.name, sync.name, correctionReason, System.currentTimeMillis())
+        // The server answered for exactly this revision, so nothing is left to send even if a reply was lost.
+        dao.queue(ownerUid, submissionId.value)?.takeIf { sync == SyncState.Synced && it.revisionId == currentRevision && it.state != QueueState.CONFIRMED }
+            ?.let { dao.updateQueue(ownerUid, submissionId.value, QueueState.CONFIRMED, it.attempts, 0, null) }
         if (validation != null) dao.updateValidation(ownerUid, submissionId.value, validation.errorCount, validation.warningCount, validation.infoCount, validation.overallQualityScore)
         if (flags != null) {
             dao.deleteValidationFlags(ownerUid, currentRevision)
@@ -510,6 +637,7 @@ private fun DraftEntity.toDomain(measurements: List<LocalMeasurementEntity>, att
     attachments = attachments.map(LocalAttachmentEntity::toDomain), currentStep = currentStep, isCorrection = isCorrection,
     sourceRecordId = sourceSubmissionId, baseRevision = baseRevision, correctionReason = correctionReason,
     revisionNote = revisionNote, lastSavedAt = lastSavedAt,
+    locationSource = locationSource.enumOr(LocationSource.Device), locationAt = locationAt,
 )
 
 private fun ObservationDraft.toEntity() = DraftEntity(
@@ -517,8 +645,39 @@ private fun ObservationDraft.toEntity() = DraftEntity(
     latitude, longitude, accuracyMeters, gpsState.name, testType?.name, testTypeOther, method, instrument, labResultsPending,
     requestedAnalytes.joinToString(",") { it.name }, notes, currentStep, isCorrection, sourceRecordId, baseRevision,
     correctionReason, revisionNote, lastSavedAt, weatherCondition, waterColor, flowCondition, collectionStage.name, fieldCollectedAt, labCompletedAt,
-    waterClarity, precipitation, riparianBuffer, airTemperature, airTemperatureUnitId, organization,
+    waterClarity, precipitation, riparianBuffer, airTemperature, airTemperatureUnitId, organization, locationSource.name, locationAt,
 )
+
+private fun DraftDeliveryEntity.toDomain() =
+    DraftDelivery(submissionId, state.enumOr(Delivery.OnPhone), message, receivedSavedAt, triedSavedAt, remoteSiteId)
+
+/** An editable copy of a recorded revision: revision N+1 for a correction, or the same one if it was never sent. */
+internal fun ObservationRecord.toDraft(revisionId: RevisionId, revisionNo: Int, correction: Boolean): ObservationDraft {
+    val source = PositionNote.source(notes)
+    return ObservationDraft(
+        submissionId = SubmissionId(id), eventId = eventId, revisionId = revisionId,
+        revisionNo = revisionNo, ownerUid = ownerUid, siteId = site.id, collectedAt = collectedAt,
+        // Only a choice whose label is in the current vocabulary carries over; older choices are
+        // never translated and must be chosen again (visualObservationsComplete).
+        weatherCondition = weatherCondition.takeIf { it in FieldObservationVocabulary.weather }.orEmpty(),
+        flowCondition = flowCondition.takeIf { it in FieldObservationVocabulary.flow }.orEmpty(),
+        waterClarity = waterClarity, precipitation = precipitation, riparianBuffer = riparianBuffer,
+        airTemperature = airTemperature, airTemperatureUnitId = airTemperatureUnitId, organization = organization,
+        collector = collector, latitude = latitude, longitude = longitude, accuracyMeters = accuracyMeters,
+        gpsState = when {
+            accuracyMeters == null -> GpsState.Unavailable
+            source.isManual -> GpsState.Manual
+            accuracyMeters <= TARGET_ACCURACY_M -> GpsState.Good
+            else -> GpsState.Poor
+        },
+        locationSource = source,
+        testType = testType, testTypeOther = if (testType == TestType.Other) method else "", method = method, instrument = instrument,
+        values = measurements.associate { it.kind to it.value }, unitIds = measurements.associate { it.kind to it.unitId },
+        analysisDetails = measurements.mapNotNull { value -> value.analysis?.let { value.kind to it } }.toMap(),
+        notes = PositionNote.strip(notes), currentStep = if (correction) 4 else 6,
+        isCorrection = correction, sourceRecordId = id.takeIf { correction }, correctionReason = correctionReason.takeIf { correction },
+    )
+}
 
 private fun ObservationDraft.localMeasurements() = values.map { (kind, raw) ->
     val spec = ProductionMeasurementCatalog.spec(kind)

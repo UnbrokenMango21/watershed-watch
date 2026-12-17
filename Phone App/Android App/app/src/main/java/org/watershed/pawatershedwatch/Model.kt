@@ -14,11 +14,11 @@ enum class ConnectionState(val label: String) {
 }
 
 enum class SyncState(val label: String) {
-    SavedLocally("Saved locally"),
-    Waiting("Waiting to sync"),
-    Syncing("Syncing"),
-    Synced("Synced"),
-    Failed("Sync failed"),
+    SavedLocally("On this phone"),
+    Waiting("Waiting for connection"),
+    Syncing("Sending"),
+    Synced("Received"),
+    Failed("Needs attention"),
 }
 
 enum class WorkflowState(val label: String, val backendValue: String) {
@@ -46,6 +46,7 @@ enum class GpsState(val label: String) {
     Approximate("Approximate location"),
     Denied("Location denied"),
     Unavailable("Location unavailable"),
+    Manual("Entered by hand"),
 }
 
 data class Site(
@@ -293,6 +294,9 @@ data class ObservationDraft(
     val longitude: Double? = null,
     val accuracyMeters: Double? = null,
     val gpsState: GpsState = GpsState.Acquiring,
+    val locationSource: LocationSource = LocationSource.Device,
+    /** When the position was read or entered; null on drafts from earlier builds. */
+    val locationAt: Long? = null,
     val testType: TestType? = null,
     val testTypeOther: String = "",
     val method: String = "",
@@ -489,6 +493,12 @@ data class ObservationRecord(
     val airTemperature: String = "",
     val airTemperatureUnitId: String = Units.Celsius.id,
     val organization: String = "",
+    /** Why this record has not been received, in words for the collector; null once it has. */
+    val syncMessage: String? = null,
+    /** The lab saved this visit on the web before the phone's copy arrived, so it was not sent. */
+    val labEdited: Boolean = false,
+    /** The web has a later revision than the one on this phone. */
+    val newerOnWeb: Boolean = false,
 )
 
 fun formatEntry(value: Double): String {

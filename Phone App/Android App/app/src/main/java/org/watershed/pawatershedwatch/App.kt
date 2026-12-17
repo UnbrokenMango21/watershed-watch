@@ -7,14 +7,12 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AccountCircle
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.Home
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.Surface
-import androidx.compose.material3.TextButton
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.compose.runtime.Composable
@@ -39,6 +37,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.navigation.NavDestination.Companion.hierarchy
 import androidx.navigation.NavGraph.Companion.findStartDestination
 import androidx.navigation.compose.NavHost
@@ -103,16 +103,19 @@ fun PAWatershedApp(model: AppViewModel) {
     val backStack by navController.currentBackStackEntryAsState()
     val destination = backStack?.destination
     val mainRoute = tabs.any { tab -> destination?.hierarchy?.any { it.route == tab.route } == true }
-    var replaceDraft by remember { mutableStateOf(false) }
 
-    androidx.compose.runtime.LaunchedEffect(model.fieldHandoff, destination?.route) {
-        if (model.fieldHandoff == FieldHandoff.OnWeb &&
+    // Unsent visits go out again whenever the app comes to the front.
+    LifecycleEventEffect(Lifecycle.Event.ON_START) { model.resumeSending() }
+
+    LaunchedEffect(model.delivery, destination?.route) {
+        if (model.delivery == Delivery.OnWeb &&
             WorkflowStep.entries.any { destination?.route == Routes.step(it) }) {
             navController.popBackStack(Routes.Home, false)
         }
     }
 
     fun navigateToDraftStep() {
+        model.draft?.takeIf { it.isCorrection }?.let { return navController.navigate(Routes.correction(it.id)) }
         val step = WorkflowStep.entries.firstOrNull { it.number == model.draft?.currentStep } ?: WorkflowStep.Site
         navController.navigate(Routes.step(step))
     }
@@ -158,13 +161,8 @@ fun PAWatershedApp(model: AppViewModel) {
             composable(Routes.Home) {
                 HomeScreen(
                     model = model,
-                    onStart = {
-                        if (model.draft != null) replaceDraft = true
-                        else {
-                            navController.navigate(if (model.startNewObservation()) Routes.SelectSite else Routes.Account)
-                        }
-                    },
-                    onResume = ::navigateToDraftStep,
+                    onStart = { navController.navigate(if (model.startNewObservation()) Routes.SelectSite else Routes.Account) },
+                    onResume = { id -> model.openVisit(id, ::navigateToDraftStep) },
                     onRecord = { navController.navigate(Routes.detail(it)) },
                     onOpenAccount = {
                         navController.navigate(Routes.Account) {
@@ -204,7 +202,9 @@ fun PAWatershedApp(model: AppViewModel) {
             }
             composable(Routes.Detail) { entry ->
                 val id = entry.arguments?.getString("recordId").orEmpty()
-                ObservationDetailScreen(model, id, navController::popBackStack) {
+                ObservationDetailScreen(model, id, navController::popBackStack, onEdit = {
+                    navController.navigate(Routes.Review) { popUpTo(Routes.Home) }
+                }) {
                     navController.navigate(Routes.correction(id))
                 }
             }
@@ -233,28 +233,6 @@ fun PAWatershedApp(model: AppViewModel) {
         Dialog(onDismissRequest = model::finishOnboarding, properties = DialogProperties(usePlatformDefaultWidth = false)) {
             Surface(modifier = Modifier.fillMaxSize()) { OnboardingScreen(revisit = true, onDone = model::finishOnboarding) }
         }
-    }
-
-    if (replaceDraft) {
-        AlertDialog(
-            onDismissRequest = { replaceDraft = false },
-            title = { Text("Start a new observation?") },
-            text = {
-                Text(if (model.fieldHandoff == FieldHandoff.Ready || model.fieldHandoff == FieldHandoff.OnWeb)
-                    "This removes the copy on your phone. The synced visit stays in Collector."
-                else "Your unfinished observation is saved on this phone. Starting over will discard that draft.")
-            },
-            confirmButton = {
-                TextButton(onClick = {
-                    replaceDraft = false
-                    navController.navigate(if (model.startNewObservation()) Routes.SelectSite else Routes.Account)
-                }) {
-                    Text(if (model.fieldHandoff == FieldHandoff.Ready || model.fieldHandoff == FieldHandoff.OnWeb)
-                        "Keep on Web and Start New" else "Discard and Start")
-                }
-            },
-            dismissButton = { TextButton(onClick = { replaceDraft = false }) { Text("Cancel") } },
-        )
     }
 }
 
