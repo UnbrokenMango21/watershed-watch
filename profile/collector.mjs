@@ -330,7 +330,26 @@ export async function collectorWorkspace({ db, auth, uid, data, now = new Date()
         only(data, ['action', 'id']);
         return openVisit(tx, await readVisit(tx, db.collection('submissions').doc(id(data.id))));
       case 'create': {
-        only(data, ['action', 'siteId', 'changes']);
+        only(data, ['action', 'siteId', 'changes', 'requestId']);
+        // Old clients may omit the key; a sheet row retains its key across retries.
+        // A receipt and its visit commit together, under the same authorization and day guard.
+        let receipt, fingerprint;
+        if (data.requestId !== undefined) {
+          if (typeof data.requestId !== 'string' || !/^new-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(data.requestId))
+            fail('Invalid creation request identifier.');
+          const digest = createHash('sha256').update(JSON.stringify([uid, data.requestId])).digest('hex');
+          receipt = db.collection('collectorCreateRequests').doc(digest);
+          const canonical = JSON.stringify([data.siteId, data.changes], (_key, value) =>
+            value && typeof value === 'object' && !Array.isArray(value)
+              ? Object.fromEntries(Object.keys(value).sort().map((key) => [key, value[key]]))
+              : value);
+          fingerprint = createHash('sha256').update(canonical).digest('hex');
+          const prior = (await tx.get(receipt)).data();
+          if (prior) {
+            if (prior.fingerprint !== fingerprint) fail('This creation request already saved a different visit. Refresh and open the saved visit before making changes.', 'already-exists');
+            return { id: prior.submission_id };
+          }
+        }
         const site = await siteFor(tx, db, data.siteId);
         const base = {
           submission_id: randomUUID(),
@@ -358,7 +377,9 @@ export async function collectorWorkspace({ db, auth, uid, data, now = new Date()
             'already-exists',
           );
         reserve(now);
-        return { id: createDraft(tx, db, uid, revision, measurements, now) };
+        const createdId = createDraft(tx, db, uid, revision, measurements, now);
+        if (receipt) tx.create(receipt, { submission_id: createdId, fingerprint, created_at: now });
+        return { id: createdId };
       }
       case 'save':
       case 'submit':
