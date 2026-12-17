@@ -9,15 +9,14 @@ export const labLinks = {
   publications: "https://sites.psu.edu/waqumlab/publications/",
   projects: "https://sites.psu.edu/waqumlab/research-projects/",
   pi: "https://abe.psu.edu/directory/fpp5057",
-  pure: "https://pure.psu.edu/en/persons/femeena-pandara-valappil/",
   extension: "https://extension.psu.edu/water/watershed-protection-and-restoration/water-quality-and-management",
 } as const;
 
 export const themes = [
-  { title: "Stream Water Quality", body: "How nutrients and sediment move through streams, and how stream processes take up and transform them." },
-  { title: "Conservation Practices", body: "Field-scale effects of agricultural and urban best management practices on streams, soils and ecosystems." },
-  { title: "Watersheds and Land Use", body: "How land use and a changing climate shape water quality across a watershed, studied with monitoring, modeling and geospatial analysis." },
-  { title: "Community Engagement", body: "Outreach, citizen science and hands-on education that help communities look after their own watersheds." },
+  { title: "Stream water quality", body: "How nutrients and sediment move through streams, and how stream processes take up and transform them." },
+  { title: "Conservation practices", body: "Field-scale effects of agricultural and urban best management practices on streams, soils and ecosystems." },
+  { title: "Watersheds and land use", body: "How land use and a changing climate shape water quality across a watershed, studied with monitoring, modeling and geospatial analysis." },
+  { title: "Community engagement", body: "Outreach, citizen science and hands-on education that help communities look after their own watersheds." },
 ] as const;
 
 export const labProjects = [

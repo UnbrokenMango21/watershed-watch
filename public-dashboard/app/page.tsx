@@ -66,13 +66,8 @@ export default function HomePage() {
               <p className="ww-home-lead">When your phone says “Ready on the web,” open the same visit on your computer. Your field readings are already there.</p>
               <div className="ww-actions">
                 <a href="/collect" className="ww-button ww-button-large">Open Collector</a>
-                <Link href="/get-the-app" className="ww-text-link">Get the field app</Link>
+                <Link href="/support#app" className="ww-text-link">Get the field app</Link>
               </div>
-              <dl className="ww-home-steps">
-                <div><dt>At the stream</dt><dd>Save the visit on your phone, with or without a signal.</dd></div>
-                <div><dt>In the lab</dt><dd>Add results with their units, method and analysis time. Leave pending readings blank.</dd></div>
-                <div><dt>Before the map</dt><dd>A second researcher checks the visit and decides whether to publish it.</dd></div>
-              </dl>
             </div>
             <div className="ww-home-lab-media">
               <Photo id="sample-bottle" sizes="(max-width: 900px) 100vw, 60vw" className="ww-home-lab-photo" />

@@ -1,14 +1,24 @@
 "use client";
 
+import { useMemo, useState } from "react";
 import type { DashboardObservationSeriesPoint, DashboardParameter, DashboardSite } from "@/lib/data/DashboardDataSource";
+import { axisTitle, canLog, defaultScale, timeFigure, type Size } from "@/lib/charts/figure";
+import type { ScaleKind } from "@/lib/charts/scales";
+import { longCsv, type Dataset } from "@/lib/downloads/dataset";
+import { sampleLine } from "./chart-caption";
 import { formatRange, formatValue, summarize } from "./chart-data";
+import { optionFor } from "./chart-options";
 import { ChartStepper } from "./ChartControls";
-import { CalciteIcon, chartParameterDefinitions as parameterDefinitions, ranges, type RangeName } from "./dashboard-utils";
-import { TrendChart } from "./TrendChart";
+import { DownloadMenu } from "./DownloadMenu";
+import { FigureView } from "./FigureView";
+import { slug } from "./network-data";
+import { CalciteIcon, formatDateTime, chartParameterDefinitions as parameterDefinitions, ranges, type RangeName } from "./dashboard-utils";
 
-export function ChartPanel({ site, sourceConnected, recordsLoading, activeParameter, activeRange, points, allPoints, onParameter, onRange, onExport, loading, error, onRetry }: {
+export function ChartPanel({ site, slot, sourceConnected, recordsLoading, activeParameter, activeRange, points, allPoints, onParameter, onRange, loadDataset, loading, error, onRetry }: {
   recordsLoading: boolean;
   site: DashboardSite | null;
+  /** The site's color and shape, the same as in the network charts. */
+  slot: number;
   loading?: boolean;
   error?: string | null;
   onRetry?: () => void;
@@ -20,9 +30,17 @@ export function ChartPanel({ site, sourceConnected, recordsLoading, activeParame
   allPoints: DashboardObservationSeriesPoint[];
   onParameter: (parameter: DashboardParameter) => void;
   onRange: (range: RangeName) => void;
-  onExport: () => void;
+  loadDataset?: () => Promise<Dataset>;
 }) {
   const definition = parameterDefinitions.find((parameter) => parameter.key === activeParameter) ?? parameterDefinitions[0];
+  const option = optionFor(definition.key)!;
+  const [mode, setMode] = useState<"chart" | "table">("chart");
+  const [scales, setScales] = useState<Partial<Record<DashboardParameter, ScaleKind>>>({});
+  const ordered = useMemo(() => points.map((point) => ({ ...point, t: Date.parse(point.observedAt) })).sort((a, b) => a.t - b.t), [points]);
+  const values = ordered.map((point) => point.value);
+  const loggable = canLog(option, values);
+  const scale = scales[definition.key] ?? defaultScale(option, values);
+  const build = useMemo(() => (size: Size) => timeFigure({ series: [{ siteId: site?.id ?? "", name: site?.name ?? "", slot, points: ordered }], option, scale }, size), [site, slot, ordered, option, scale]);
 
   if (!site) {
     return (
@@ -58,7 +76,15 @@ export function ChartPanel({ site, sourceConnected, recordsLoading, activeParame
               <button key={range} type="button" className={range === activeRange ? "range-button active" : "range-button"} aria-pressed={range === activeRange} onClick={() => onRange(range)}>{range}</button>
             ))}
           </div>
-          {points.length > 0 && <button type="button" className="export-button" onClick={onExport} data-tooltip="Download these readings"><CalciteIcon icon="download" label="Export CSV" /><span>CSV</span></button>}
+          {ordered.length > 0 && !loading && !error && (
+            <DownloadMenu buttonClass="export-button" loadDataset={loadDataset} chart={{
+              stem: `${slug(site.name)}-${slug(option.name)}${activeRange === "All" ? "" : `-${activeRange.toLowerCase()}`}`,
+              csv: longCsv({ sites: [site], records: ordered.map((point) => ({ observationId: point.observationId, siteId: site.id, observedAt: point.observedAt, measurements: { [point.parameter]: point } })) }, [definition.key]),
+              build,
+              caption: { title: `${axisTitle(option)} at ${site.name}`, subtitle: sampleLine(ordered.map((point) => ({ ...point, siteId: site.id }))) },
+              sites: [],
+            }} />
+          )}
         </div>
       </div>
 
@@ -70,6 +96,12 @@ export function ChartPanel({ site, sourceConnected, recordsLoading, activeParame
           </select>
         </label>
         {loading || error ? null : <RecordSummary points={allPoints} decimals={definition.decimals} />}
+        {ordered.length > 0 && !loading && !error ? (
+          <div className="trend-options">
+            {loggable && mode === "chart" ? <button type="button" className="trend-option" aria-pressed={scale === "log"} onClick={() => setScales((all) => ({ ...all, [definition.key]: scale === "log" ? "linear" : "log" }))}>Log axis</button> : null}
+            <button type="button" className="trend-option" aria-pressed={mode === "table"} onClick={() => setMode((now) => (now === "table" ? "chart" : "table"))}>Table</button>
+          </div>
+        ) : null}
       </div>
 
       <div className="parameter-tabs" role="group" aria-label="Water quality parameter">
@@ -80,7 +112,15 @@ export function ChartPanel({ site, sourceConnected, recordsLoading, activeParame
         ))}
       </div>
 
-      {loading ? <div className="chart-context-empty" role="status">Loading approved observations…</div> : error ? <div className="chart-context-empty" role="alert"><span>Readings over time could not be loaded.</span><button type="button" onClick={onRetry}>Try again</button></div> : <TrendChart points={points} label={definition.label} decimals={definition.decimals} hasHistory={allPoints.length > 0} />}
+      {loading ? <div className="chart-context-empty" role="status">Loading approved observations…</div> : error ? <div className="chart-context-empty" role="alert"><span>Readings over time could not be loaded.</span><button type="button" onClick={onRetry}>Try again</button></div> : ordered.length === 0 ? <EmptySeries label={option.name} hasHistory={allPoints.length > 0} /> : mode === "table" ? (
+        <div className="network-table trend-table" role="region" aria-label="Readings" tabIndex={0}>
+          <table>
+            <caption className="ww-visually-hidden">{axisTitle(option)} at {site.name}</caption>
+            <thead><tr><th scope="col">Date</th><th scope="col">{axisTitle(option)}</th></tr></thead>
+            <tbody>{ordered.map((point) => <tr key={point.observationId}><th scope="row">{formatDateTime(point.observedAt)}</th><td>{formatValue(point.value, option.decimals, "")}</td></tr>)}</tbody>
+          </table>
+        </div>
+      ) : <FigureView key={`${site.id}:${definition.key}`} className="trend-chart" build={build} label={`${axisTitle(option)} at ${site.name}. ${sampleLine(ordered.map((point) => ({ ...point, siteId: site.id })))}.`} />}
     </section>
   );
 }
@@ -97,5 +137,16 @@ function RecordSummary({ points, decimals }: { points: DashboardObservationSerie
       <span>Median <strong>{formatValue(summary.median, decimals, unit)}</strong></span>
       <span><strong>{summary.count}</strong> {summary.count === 1 ? "sample" : "samples"}</span>
     </p>
+  );
+}
+
+function EmptySeries({ label, hasHistory }: { label: string; hasHistory: boolean }) {
+  return (
+    <div className="chart-empty" role="status">
+      <div className="chart-empty-copy">
+        <strong>{hasHistory ? `No ${label} measurements in this range` : `No published ${label} measurements at this site`}</strong>
+        <span>{hasHistory ? "Choose another time range or parameter." : "Choose another parameter or monitoring site."}</span>
+      </div>
+    </div>
   );
 }

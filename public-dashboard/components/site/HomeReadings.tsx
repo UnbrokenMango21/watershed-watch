@@ -4,12 +4,16 @@ import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ArcgisDashboardDataSource } from "@/lib/data/ArcgisDashboardDataSource";
 import { productionArcgisViews } from "@/lib/data/productionResources";
+import { SiteMark } from "@/components/dashboard/SiteMark";
+import { markPath, siteColorVar, siteSlots } from "@/lib/charts/siteStyle";
 import {
   aboutGallons, filledSquares, flowSpan, flowVisits, gallons, guessDays, HOME_SITES, largestFlow, longDate, nearestVisit,
   shortDate, squareScale, temperatureAxes, temperaturePairs, timelinePositions, type FlowVisit, type TemperaturePair,
 } from "@/lib/site/homeReadings";
 
-type Readings = { flow: FlowVisit[]; pairs: TemperaturePair[] };
+/** The place of Sites 3 and 4 in the public list, which sets the color and shape they have on the dashboard. */
+type Slots = Record<Side, number>;
+type Readings = { flow: FlowVisit[]; pairs: TemperaturePair[]; slots: Slots };
 type State = { kind: "loading" } | { kind: "ready"; readings: Readings } | { kind: "error"; retrying: boolean };
 type SectionProps = { state: State; retry: () => void };
 
@@ -27,7 +31,9 @@ async function loadReadings(): Promise<Readings> {
     series(HOME_SITES.first, "waterTemperature"),
     series(HOME_SITES.second, "waterTemperature"),
   ]);
-  return { flow: flowVisits(discharge, temperature), pairs: temperaturePairs(first, second) };
+  const bySite = siteSlots(sites);
+  const slot = (code: string) => bySite.get(sites.find((item) => item.code === code)?.id ?? "") ?? 0;
+  return { flow: flowVisits(discharge, temperature), pairs: temperaturePairs(first, second), slots: { first: slot(HOME_SITES.first), second: slot(HOME_SITES.second) } };
 }
 
 /** The two home page sections that read approved public results: flow at Site 1, then Sites 3 and 4 side by side. */
@@ -241,7 +247,7 @@ function WarmerSection({ state, retry }: SectionProps) {
         <h2 id="warm-title" ref={heading} tabIndex={-1}>Which site was warmer?</h2>
         <p className="ww-home-lead">Sites 3 and 4 are neighbors in the Marsh Creek watershed. On some days one is warmer. On other days, the other.</p>
         {state.kind === "loading" && <WarmerLoading />}
-        {ready && <WarmerGame pairs={pairs} />}
+        {ready && state.kind === "ready" && <WarmerGame pairs={pairs} slots={state.readings.slots} />}
         <div className="ww-home-warm-message">
           <NoScript what="temperature readings" />
           {state.kind === "error" && <LoadError what="temperature readings" retrying={state.retrying} onRetry={onRetry} />}
@@ -270,9 +276,9 @@ function WarmerLoading() {
 
 const SITE_NAMES = { first: "Site 3", second: "Site 4" } as const;
 type Side = keyof typeof SITE_NAMES;
-const SiteLabel = ({ side }: { side: Side }) => <><i className="ww-home-mark" data-side={side} aria-hidden="true" />{SITE_NAMES[side]}</>;
+const SiteLabel = ({ side, slots }: { side: Side; slots: Slots }) => <><SiteMark slot={slots[side]} />{SITE_NAMES[side]}</>;
 
-function WarmerGame({ pairs }: { pairs: TemperaturePair[] }) {
+function WarmerGame({ pairs, slots }: { pairs: TemperaturePair[]; slots: Slots }) {
   const days = useMemo(() => guessDays(pairs), [pairs]);
   const dates = useMemo(() => pairs.map((pair) => pair.at), [pairs]);
   const [turn, setTurn] = useState(0);
@@ -300,7 +306,7 @@ function WarmerGame({ pairs }: { pairs: TemperaturePair[] }) {
             <h3 className="ww-home-question">{shortDate(day.at, dates)}. What’s your guess?</h3>
             <div className="ww-home-pick">
               {(["first", "second"] as const).map((side) => (
-                <button key={side} type="button" className="ww-home-button" onClick={() => setGuess(side)}><SiteLabel side={side} /></button>
+                <button key={side} type="button" className="ww-home-button" onClick={() => setGuess(side)}><SiteLabel side={side} slots={slots} /></button>
               ))}
             </div>
           </>
@@ -309,7 +315,7 @@ function WarmerGame({ pairs }: { pairs: TemperaturePair[] }) {
           <>
             <h3 className="ww-home-question">{result}</h3>
             <dl className="ww-home-answer">
-              {(["first", "second"] as const).map((side) => <div key={side}><dt><SiteLabel side={side} /></dt><dd>{day[side].toFixed(1)}°</dd></div>)}
+              {(["first", "second"] as const).map((side) => <div key={side}><dt><SiteLabel side={side} slots={slots} /></dt><dd>{day[side].toFixed(1)}°</dd></div>)}
             </dl>
             <button type="button" className="ww-button ww-button-large" onClick={() => { setGuess(null); setTurn((turn + 1) % days.length); }}>
               {turn < days.length - 1 ? "Try another day" : "Start again"}
@@ -317,7 +323,7 @@ function WarmerGame({ pairs }: { pairs: TemperaturePair[] }) {
           </>
         )}
       </div>
-      <PairChart pairs={pairs} focus={day} open={guess !== null} />
+      <PairChart pairs={pairs} slots={slots} focus={day} open={guess !== null} />
     </>
   );
 }
@@ -326,7 +332,7 @@ const WIDTH = 760, HEIGHT = 530, LEFT = 58, RIGHT = 752, TOP = 48, BOTTOM = 480;
 const plotY = (share: number) => BOTTOM - share * (BOTTOM - TOP);
 const plotX = (share: number) => LEFT + share * (RIGHT - LEFT);
 
-function PairChart({ pairs, focus, open }: { pairs: TemperaturePair[]; focus?: TemperaturePair; open: boolean }) {
+function PairChart({ pairs, slots, focus, open }: { pairs: TemperaturePair[]; slots: Slots; focus?: TemperaturePair; open: boolean }) {
   const axes = useMemo(() => temperatureAxes(pairs), [pairs]);
   const firstDay = pairs[0].at, lastDay = pairs[pairs.length - 1].at;
   const sameYear = longDate(firstDay).slice(-4) === longDate(lastDay).slice(-4);
@@ -349,8 +355,8 @@ function PairChart({ pairs, focus, open }: { pairs: TemperaturePair[]; focus?: T
         {pairs.map((pair) => (pair !== focus || open) && (
           <g key={pair.day}>
             <path className="ww-home-stem" d={`M${x(pair.day)} ${y(pair.first)}V${y(pair.second)}`} />
-            <circle className="ww-home-first" cx={x(pair.day)} cy={y(pair.first)} r={7} />
-            <rect className="ww-home-second" x={x(pair.day) - 6} y={y(pair.second) - 6} width={12} height={12} />
+            <path className="ww-home-point" d={markPath(slots.first, x(pair.day), y(pair.first), 7)} style={{ fill: siteColorVar(slots.first) }} />
+            <path className="ww-home-point" d={markPath(slots.second, x(pair.day), y(pair.second), 7)} style={{ fill: siteColorVar(slots.second) }} />
           </g>
         ))}
         {focus && ring && <rect className="ww-home-ring" x={x(focus.day) - 16} width={32} y={ring.y} height={ring.height} rx={15} strokeDasharray={open ? undefined : "5 6"} />}
