@@ -3,7 +3,7 @@
 /** The lab spreadsheet. Arrow keys, typing, copy and paste follow Excel and Google Sheets. */
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ClipboardEvent, type CSSProperties, type KeyboardEvent, type PointerEvent as ReactPointerEvent, type RefObject } from 'react';
 import { collectorAction } from '@/lib/firebase-client';
-import { cellKey, cellText, checkRows, compareKeys, locked, parseClipboard, passes, sheetColumns, toClipboard, SHEET_UNITS, type ColumnFilter, type Finding, type SheetColumn, type SheetScience } from '@/lib/sheet.mjs';
+import { canSaveEdit, cellKey, cellText, checkRows, compareKeys, locked, parseClipboard, passes, sheetColumns, toClipboard, SHEET_UNITS, type ColumnFilter, type Finding, type SheetColumn, type SheetScience } from '@/lib/sheet.mjs';
 import { toCsv } from '@/lib/csvExport.mjs';
 import { label, problem, type Settings, type Site, type Visit } from './model';
 import { Batch } from './Batch';
@@ -48,7 +48,7 @@ const RowView = memo(function RowView({ row, index, columns, offsets, edit, site
         const before = edit && !row.isNew ? cellText(row.science, column, columns, siteName) : text;
         const conflict = edit && touches(column, edit.conflicts);
         const changed = edit && !error && (before !== text || conflict);
-        const note = error?.message ?? (conflict ? `Also changed elsewhere to “${before || 'empty'}”. Saving keeps yours.` : marks?.get(column.key)) ?? (changed ? `Was ${before || 'empty'}` : undefined);
+        const note = error?.message ?? (conflict ? `Also changed elsewhere to “${before || 'empty'}”. Resolve the conflict before saving.` : marks?.get(column.key)) ?? (changed ? `Was ${before || 'empty'}` : undefined);
         return (
           <div
             key={column.key}
@@ -232,9 +232,11 @@ export function Sheet({ uid, visits, nudges, sites, config, offline, dirty, seed
     if (cut) fill(() => '');
   }
 
-  const waiting = [...edits.values()].filter((e) => !Object.keys(e.errors).length).length;
+  const waiting = [...edits.values()].filter(canSaveEdit).length;
   const broken = edits.size - waiting;
-  const corrections = [...edits.keys()].filter((id) => { const r = base.get(id); return r && !r.isNew && !r.draft; });
+  const conflicted = [...edits.values()].filter((e) => e.conflicts.length).length;
+  const selectedConflict = current && edits.get(current.id)?.conflicts.length ? current : undefined;
+  const corrections = [...edits.keys()].filter((id) => { const r = base.get(id); return r && !r.isNew && !r.draft && canSaveEdit(edits.get(id)!); });
   async function store() {
     setDialog(undefined);
     const result = await save();
@@ -407,9 +409,18 @@ export function Sheet({ uid, visits, nudges, sites, config, offline, dirty, seed
         <button type="button" className="btn" disabled={busy === 'export' || !rows.length} onClick={() => void exportSheet('csv')}>CSV</button>
         {edits.size > 0 && <button type="button" className="btn" disabled={sheet.saving} onClick={() => { if (confirm(`Discard unsaved changes in ${edits.size} ${edits.size === 1 ? 'visit' : 'visits'}?`)) discard([...edits.keys()]); }}>Discard</button>}
         <button type="button" ref={saveButton} className="btn btn-primary" disabled={!waiting || sheet.saving || offline} onClick={trySave}>
-          {sheet.saving ? 'Saving…' : waiting ? `Save ${waiting} ${waiting === 1 ? 'visit' : 'visits'}` : 'Saved'}
+          {sheet.saving ? 'Saving…' : waiting ? `Save ${waiting} ${waiting === 1 ? 'visit' : 'visits'}` : edits.size ? 'Not saved' : 'Saved'}
         </button>
       </div>
+      {conflicted > 0 && <div role="alert" className="sheet-alert">
+        <p>{conflicted} {conflicted === 1 ? 'visit has' : 'visits have'} conflicting changes. Select a flagged visit to compare the cells and resolve it before saving.</p>
+        {selectedConflict && <div className="cw-row">
+          <button type="button" className="btn" disabled={sheet.saving || !selectedConflict.canEdit} onClick={() => sheet.resolve(selectedConflict.id, false)}>Use saved values for conflicts</button>
+          <button type="button" className="btn" disabled={sheet.saving || !selectedConflict.canEdit} onClick={() => {
+            if (confirm('Keep your local values for every conflict in this selected visit? This will replace the other researcher’s saved values when you save.')) sheet.resolve(selectedConflict.id, true);
+          }}>Keep my conflicting values</button>
+        </div>}
+      </div>}
       {sheet.loadError && <p role="alert" className="sheet-alert">{sheet.loadError} <button type="button" className="cw-link" onClick={sheet.retry}>Try again</button></p>}
       <div className="sheet-body" data-checks={findings ? 'true' : undefined}>
         <div
