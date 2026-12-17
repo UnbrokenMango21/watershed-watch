@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { formConfig } from '../../profile/collector_science.mjs';
-import { cellKey, cellText, changedKeys, checkRows, compareKeys, editCell, locked, oxygenSaturation, parseClipboard, passes, rebase, sedimentConcentration, sheetColumns, toClipboard } from '../../web/lib/sheet.mjs';
+import { canSaveEdit, resolveSheetConflicts, cellKey, cellText, changedKeys, checkRows, compareKeys, editCell, locked, oxygenSaturation, parseClipboard, passes, rebase, sedimentConcentration, sheetColumns, toClipboard } from '../../web/lib/sheet.mjs';
 
 const columns = sheetColumns(formConfig);
 const column = (key) => columns.find((c) => c.key === key);
@@ -100,4 +100,21 @@ test('sediment uses the mass gained per volume filtered', () => {
   assert.equal(sedimentConcentration({ before: 0.1, after: 0.1025, volume: 250 }), 10);
   assert.equal(sedimentConcentration({ before: 0.2, after: 0.1, volume: 250 }), null);
   assert.equal(sedimentConcentration({ before: 0.1, after: 0.1, volume: 0 }), null);
+});
+
+ test('conflicting visits cannot save without a deliberate resolution; saved values preserve unrelated edits', () => {
+  const original = put(put(blank(), 'PH', '7'), 'TDS_MG_L', '40');
+  const local = put(put(original, 'PH', '7.1'), 'TDS_MG_L', '42');
+  const remote = put(original, 'PH', '7.4');
+  const merged = rebase(original, remote, local);
+  assert.equal(canSaveEdit({ errors: {}, conflicts: merged.conflicts }), false);
+  const useSaved = resolveSheetConflicts(remote, merged.science, merged.conflicts, false);
+  assert.equal(useSaved.readings.PH.value, 7.4);
+  assert.equal(useSaved.readings.TDS_MG_L.value, 42);
+  assert.equal(resolveSheetConflicts(remote, merged.science, merged.conflicts, true).readings.PH.value, 7.1);
+  assert.equal(canSaveEdit({ errors: {}, conflicts: [] }), true);
+  assert.equal(canSaveEdit({ errors: { PH: 'invalid' }, conflicts: [] }), false);
+  const cleared = resolveSheetConflicts({fields:{}, readings:{}}, merged.science, ['reading:PH'], false);
+  assert.equal(cleared.readings.PH, undefined);
+  assert.equal(merged.science.readings.PH.value, 7.1, 'resolution does not mutate its input');
 });
