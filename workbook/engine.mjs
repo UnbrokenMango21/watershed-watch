@@ -44,10 +44,14 @@ export const COLUMN_SPECS = [
   { key: 'ORP_MV', match: ['orp mv', 'orp mc', 'orp'], kind: 'measurement', parameter: 'ORP_MV', display: 'ORP', unit: 'mV', entered: 'mv', stage: 'FIELD' },
   { key: 'CHLORIDE_MG_L', match: ['chloride mg l', 'choride mg l', 'chloride'], kind: 'measurement', parameter: 'CHLORIDE_MG_L', display: 'Chloride', unit: 'mg/L', entered: 'mg-l', stage: 'LAB' },
   { key: 'SULFATE_MG_L', match: ['sulphate mg l', 'sulfate mg l', 'sulphate', 'sulfate'], kind: 'measurement', parameter: 'SULFATE_MG_L', display: 'Sulfate', unit: 'mg/L', entered: 'mg-l', stage: 'LAB' },
-  { key: 'NITRATE_MG_L', match: ['nitrate mg l', 'nitrate'], kind: 'measurement', parameter: 'NITRATE_MG_L', display: 'Nitrate', unit: 'mg/L as N', basisDependent: 'nitrate', stage: 'LAB' },
-  { key: 'PHOSPHATE_MG_L', match: ['phosphate mg l', 'phosphate'], kind: 'measurement', parameter: 'PHOSPHATE_MG_L', display: 'Phosphate', unit: 'mg/L as P', basisDependent: 'phosphate', stage: 'LAB' },
+  { key: 'NITRATE_MG_L', match: ['nitrate mg l', 'nitrate', 'nitrate mg l as n'], kind: 'measurement', parameter: 'NITRATE_MG_L', display: 'Nitrate', unit: 'mg/L as N', basisDependent: 'nitrate', stage: 'LAB' },
+  { key: 'PHOSPHATE_MG_L', match: ['phosphate mg l', 'phosphate', 'phosphate mg l as p'], kind: 'measurement', parameter: 'PHOSPHATE_MG_L', display: 'Phosphate', unit: 'mg/L as P', basisDependent: 'phosphate', stage: 'LAB' },
   { key: 'SEDIMENT_MG_L', match: ['sediment mg l', 'sediment mgl'], kind: 'measurement', parameter: 'SEDIMENT_MG_L', display: 'Sediment', unit: 'mg/L', entered: 'mg-l', stage: 'LAB' },
   { key: 'DISCHARGE_M3_S', match: ['q m3 s', 'q', 'discharge', 'flow m3 s'], kind: 'measurement', parameter: 'DISCHARGE_M3_S', display: 'Discharge / Flow', unit: 'm3/s', entered: 'm3-s', stage: 'FIELD' },
+  { key: 'WATER_DEPTH_M', match: ['depth m', 'water depth m', 'water depth'], kind: 'measurement', parameter: 'WATER_DEPTH_M', display: 'Water Depth', unit: 'm', entered: 'm', stage: 'FIELD' },
+  // Columns in a lab export that an import does not read. Each is reported to the person importing.
+  ...['Visit status', 'Visit ID', 'Progress', 'Reason for change', 'Lab analyzed', 'Lab method', 'Precipitation', 'Clarity', 'Flow', 'Field method', 'Notes']
+    .map((title) => ({ key: `export:${title}`, match: [title.toLowerCase()], kind: 'reference', title })),
 ];
 
 // 2025 workbook weather words → 0.2.0 vocabulary. Anything unlisted is an error until mapped.
@@ -68,6 +72,11 @@ export const WEATHER_MAP = {
   'foggy/no sun': 'Other',
   frozen: 'Other',
   snow: 'Snow',
+  'sunny/clear': 'Clear',
+  'light rain': 'Light Rain',
+  'heavy rain': 'Heavy Rain',
+  other: 'Other',
+  unknown: 'Unknown',
 };
 
 const MISSING = new Set(['', 'na', 'n/a', 'n.a.', 'no data', 'nd', '-', '--']);
@@ -172,6 +181,13 @@ export function buildImportPlan({ rows, sheetName = 'Sheet1', fileName, fileSha2
   const { mapping, errors: columnErrors } = mapColumns(header ?? []);
   errors.push(...columnErrors);
   if (columnErrors.length) return { records, errors, warnings, summary: null };
+
+  // A heading that names its chemical basis must agree with the basis chosen for the file.
+  for (const [index, spec] of mapping) {
+    const expected = spec.basisDependent && / as (?:n|p)$/.test(normalizeHeader(header[index])) ? (spec.basisDependent === 'nitrate' ? 'mg-n-l' : 'mg-p-l') : null;
+    if (expected && basis?.[spec.basisDependent] !== expected) errors.push(`The heading "${header[index]}" states its basis. Choose the same basis for ${spec.display}.`);
+  }
+  if (errors.length) return { records, errors, warnings, summary: null };
 
   const byWorkbookId = new Map(sites.map((s) => [String(s.workbook_site_id), s]));
   const seen = new Set();
@@ -297,7 +313,7 @@ export function buildImportPlan({ rows, sheetName = 'Sheet1', fileName, fileSha2
 
     const stagedFields = staging ? {
       schema_version:'0.3.0',
-      weather_condition:({'Clear':'Sunny/Clear','Partly Cloudy':'Partly Cloudy', Cloudy:'Cloudy',Snow:'Snow'})[weather] ?? 'Unknown',
+      weather_condition:({'Clear':'Sunny/Clear','Partly Cloudy':'Partly Cloudy', Cloudy:'Cloudy',Snow:'Snow','Light Rain':'Light Rain','Heavy Rain':'Heavy Rain'})[weather] ?? 'Unknown',
       water_color:null, water_clarity:'Unknown', precipitation:'Unknown',
       air_temp_entered_value:air.state==='value'?air.value:null,
       air_temp_entered_unit:air.state==='value'?'F':null,

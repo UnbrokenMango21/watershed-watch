@@ -269,6 +269,7 @@ textarea:focus-visible {
 
 .appbar-actions {
   display: flex;
+  flex: 1;
   align-items: center;
   gap: 8px;
 }
@@ -337,6 +338,9 @@ textarea:focus-visible {
 
 .review-menu {
   position: relative;
+  flex: 1;
+  display: flex;
+  justify-content: flex-end;
 }
 
 .review-test {
@@ -346,8 +350,7 @@ textarea:focus-visible {
   text-align: right;
 }
 
-.review-toggle,
-.appbar-actions .review-home {
+.review-toggle {
   display: none;
 }
 
@@ -373,8 +376,10 @@ textarea:focus-visible {
 
 .appbar-actions nav {
   display: flex;
+  flex: 1;
   align-items: center;
   gap: 4px;
+  margin-left: 20px;
 }
 
 .appbar-actions nav a {
@@ -386,6 +391,21 @@ textarea:focus-visible {
   line-height: 44px;
   white-space: nowrap;
   border-radius: var(--r-sm);
+}
+
+.nav-count {
+  display: inline-block;
+  margin-left: 6px;
+  padding: 0 6px;
+  min-width: 20px;
+  line-height: 20px;
+  text-align: center;
+  border-radius: var(--pill);
+  background: var(--brand-700);
+  color: var(--on-brand);
+  font-size: var(--fs-2xs);
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
 }
 
 .appbar-actions nav a[aria-current],
@@ -403,7 +423,6 @@ textarea:focus-visible {
 }
 
 @media (min-width: 1200px) and (max-width: 1370px) {
-  .review-test span { display: none; }
   .appbar-actions .user-chip-text { max-width: 140px; }
   .appbar-actions nav a { padding: 0 7px; }
 }
@@ -429,8 +448,7 @@ textarea:focus-visible {
     border-radius: var(--r);
     box-shadow: var(--shadow-md);
   }
-  .appbar-actions .review-home { display: block; }
-  .appbar-actions nav { display: grid; gap: 0; }
+  .appbar-actions nav { display: grid; gap: 0; margin: 0; }
   .appbar-actions .user-chip {
     border: 0;
     border-radius: 0;
@@ -2738,7 +2756,6 @@ textarea:disabled {
 @media (max-width: 480px) {
   .appbar .brand-text strong { font-size: var(--fs-md); }
   .appbar .brand { gap: 7px; }
-  .review-test span { display: none; }
   .review-test { max-width: 56px; font-size: 11px; margin-right: 6px; }
   .review-toggle { padding: 0 4px; gap: 2px; }
 }

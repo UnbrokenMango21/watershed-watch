@@ -19,6 +19,7 @@ const params = catalog.measurements
     name: m.parameterCode === 'DISCHARGE_M3_S' ? 'Discharge' : m.displayName,
     unit: m.canonicalUnit,
     units: Object.keys(enteredUnitScale[m.parameterCode]),
+    scale: enteredUnitScale[m.parameterCode],
     lab: rules.analysisProvenance.labDependentParameters.includes(m.parameterCode),
     retired: m.support === 'RETIRED',
   }));

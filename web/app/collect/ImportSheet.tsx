@@ -2,7 +2,8 @@
 
 import { useState } from 'react';
 import { collectorAction } from '@/lib/firebase-client';
-import { dayLabel, problem, type Site, type Settings, type Comparison, type Incoming } from './model';
+import type { Seed } from './useSheet';
+import { dayLabel, problem, type Site, type Comparison, type Incoming } from './model';
 type Entry = {
   key: string;
   workbookId: string;
@@ -16,6 +17,7 @@ type Inspection = {
   metadata: string[];
   sha: string;
   columns: number;
+  skipped: string[];
   count: number;
   errors: string[];
   sites: Entry[];
@@ -34,11 +36,12 @@ type FileData = { fileName: string; fileBase64: string };
 export function ImportSheet({
   sites,
   go,
-  config,
+  bring,
 }: {
   sites: Site[];
   go: (dest: string, c?: Comparison, message?: string) => void;
-  config: Settings;
+  /** Opens the sheet with workbook results laid over saved visits as unsaved cells. */
+  bring: (seeds: Seed[]) => void;
 }) {
   const [file, setFile] = useState<FileData>();
   const [info, setInfo] = useState<Inspection>();
@@ -117,8 +120,19 @@ export function ImportSheet({
     const request = { action: 'import', ...file, sha: info.sha, sheet: info.sheet, siteMap, basis };
     try {
       if (stage) {
-        const { ids } = await collectorAction<{ ids: string[] }>({ ...request, mode: 'stage', selected });
-        setMessage(ids.length + ' private drafts saved. Open Observations to finish them.');
+        // The server writes up to 20 visits in one all-or-nothing step, so report exactly how far it got.
+        let saved = 0;
+        try {
+          for (let i = 0; i < selected.length; i += 20) {
+            const part = selected.slice(i, i + 20);
+            await collectorAction({ ...request, mode: 'stage', selected: part });
+            saved += part.length;
+            setMessage(saved + ' of ' + selected.length + ' drafts saved…');
+          }
+        } catch (e) {
+          throw Error(saved + ' of ' + selected.length + ' drafts were saved. ' + problem(e));
+        }
+        setMessage(saved + ' private drafts saved. Open Data to finish them.');
         setPreview(undefined);
       }
       select([]);
@@ -137,7 +151,6 @@ export function ImportSheet({
       setBusy(false);
     }
   }
-  if (!config.lab) return <p>Shared lab access is required for imports.</p>;
   const categories = ['New visits', 'Existing visits', 'Held rows'];
   const records = preview?.records.filter((r) => !siteFilter || r.siteId === siteFilter) ?? [];
   const rows = records.filter((r) => (filter === categories[0] ? !r.matches.length : r.matches.length));
@@ -150,8 +163,8 @@ export function ImportSheet({
     <div className="cw-import">
       <div className="cw-heading">
         <div>
-          <h1>Import observations</h1>
-          <p>Check a workbook against saved visits before creating drafts.</p>
+          <h1>Import a workbook</h1>
+          <p>New visits become private drafts. Results for saved visits open in the sheet, where you choose what to keep.</p>
         </div>
       </div>
       <fieldset disabled={busy}>
@@ -177,6 +190,7 @@ export function ImportSheet({
               </p>
             )}
           </div>
+          {info && info.skipped.length > 0 && <p>Not read from this file: {info.skipped.join(', ')}. Change those in the sheet.</p>}
           {info && info.metadata.length > 0 && (
             <details className="cw-flags">
               <summary>Workbook metadata and open questions</summary>
@@ -335,9 +349,9 @@ export function ImportSheet({
                   <>
                     <button
                       className="cw-link"
-                      onClick={() => select(selected.length ? [] : rows.slice(0, 20).map((r) => r.row))}
+                      onClick={() => select(selected.length ? [] : rows.map((r) => r.row))}
                     >
-                      {selected.length ? 'Clear selection' : 'Select first ' + Math.min(20, rows.length)}
+                      {selected.length ? 'Clear selection' : 'Select all ' + rows.length}
                     </button>
                     <button
                       className="btn btn-primary"
@@ -348,7 +362,21 @@ export function ImportSheet({
                     </button>
                   </>
                 ) : (
-                  <span>Compare one visit at a time. No saved values change automatically.</span>
+                  <button
+                    className="btn btn-primary"
+                    disabled={busy || !rows.some((r) => r.incoming)}
+                    onClick={() =>
+                      bring(
+                        rows.flatMap((r) =>
+                          r.incoming
+                            ? [{ id: r.matches[0], incoming: r.incoming, note: 'Results from ' + file?.fileName + ', ' + info?.sheet + ' row ' + r.row + '.' }]
+                            : [],
+                        ),
+                      )
+                    }
+                  >
+                    Show differences in the sheet
+                  </button>
                 )}
               </div>
               <div className="cw-compare" role="region" aria-label="Sheet rows" tabIndex={0}>
@@ -374,7 +402,7 @@ export function ImportSheet({
                             <input
                               type="checkbox"
                               aria-label={'Stage row ' + r.row}
-                              disabled={busy || (!selected.includes(r.row) && selected.length >= 20)}
+                              disabled={busy}
                               checked={selected.includes(r.row)}
                               onChange={(e) =>
                                 select(

@@ -1,0 +1,193 @@
+'use client';
+
+/** Everything between signing in and opening the workspace: verify, name, ask for access. */
+import { useCallback, useEffect, useState, type FormEvent } from 'react';
+import { sendEmailVerification, type User } from 'firebase/auth';
+import { doc, onSnapshot } from 'firebase/firestore';
+import { accountAction, clientDb } from '@/lib/firebase-client';
+import type { Step } from '@/lib/gate.mjs';
+import { Notice } from '@/components/ui';
+
+type Request = { status?: string; decision_reason?: string };
+const explain = (error: unknown) => {
+  const code = (error as { code?: string })?.code;
+  if (code === 'auth/too-many-requests') return 'An email was sent recently. Wait a few minutes before asking for another.';
+  return error instanceof Error ? error.message.replace(/^Firebase:\s*/, '') : 'Something went wrong. Try again.';
+};
+
+export default function Onboarding({ user, step, refresh }: { user: User; step: Step; refresh: () => Promise<void> }) {
+  const [name, setName] = useState(user.displayName ?? '');
+  const [reason, setReason] = useState('');
+  const [request, setRequest] = useState<Request | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState('');
+  const [error, setError] = useState('');
+
+  // The link usually opens in another tab or on a phone. Notice it when this tab is used again.
+  const check = useCallback(async () => {
+    await user.reload();
+    if (user.emailVerified) await refresh();
+    return user.emailVerified;
+  }, [user, refresh]);
+  useEffect(() => {
+    if (step !== 'verify') return;
+    const look = () => document.visibilityState === 'visible' && void check().catch(() => undefined);
+    const timer = window.setInterval(look, 8000);
+    document.addEventListener('visibilitychange', look);
+    return () => {
+      window.clearInterval(timer);
+      document.removeEventListener('visibilitychange', look);
+    };
+  }, [step, check]);
+  useEffect(() => {
+    if (step !== 'denied') return;
+    return onSnapshot(
+      doc(clientDb(), 'reviewerAccessRequests', user.uid),
+      (snap) => setRequest(snap.exists() ? (snap.data() as Request) : null),
+      () => setRequest(null),
+    );
+  }, [step, user.uid]);
+
+  async function perform(action: () => Promise<void>) {
+    setBusy(true);
+    setError('');
+    setMessage('');
+    try {
+      await action();
+    } catch (cause) {
+      setError(explain(cause));
+    } finally {
+      setBusy(false);
+    }
+  }
+  const save = (event: FormEvent) => {
+    event.preventDefault();
+    void perform(async () => {
+      await accountAction('initializeMyAccount', { displayName: name });
+      await refresh();
+    });
+  };
+  const ask = (event: FormEvent) => {
+    event.preventDefault();
+    void perform(async () => {
+      await accountAction('requestMyReviewerAccess', { reason });
+      setReason('');
+    });
+  };
+  const title = {
+    verify: 'Check your email',
+    profile: 'Add your name',
+    paused: 'Your account is paused',
+    refresh: 'Connecting to your account…',
+    denied: request?.status === 'PENDING' ? 'Your request is with the lab' : 'Your account is ready',
+    ready: '',
+  }[step];
+  return (
+    <main className="auth-wrap">
+      <div className="state-card">
+        <h1>{title}</h1>
+        {error && (
+          <Notice kind="error" role="alert">
+            {error}
+          </Notice>
+        )}
+        {message && <p role="status">{message}</p>}
+        {step === 'verify' && (
+          <>
+            <p>
+              Open the link sent to <strong>{user.email}</strong>. This page continues once it is confirmed. Look in junk
+              mail if it has not arrived.
+            </p>
+            <div className="filter-row">
+              <button
+                type="button"
+                className="btn btn-primary"
+                disabled={busy}
+                onClick={() =>
+                  void perform(async () => {
+                    if (!(await check())) setMessage('Not confirmed yet. Open the link in the email first.');
+                  })
+                }
+              >
+                I opened the link
+              </button>
+              <button
+                type="button"
+                className="btn"
+                disabled={busy}
+                onClick={() =>
+                  void perform(async () => {
+                    await sendEmailVerification(user);
+                    setMessage('A new link is on its way. Only the newest link works.');
+                  })
+                }
+              >
+                Send another link
+              </button>
+            </div>
+            <p className="muted">
+              If no email arrives, sign out and use Continue with Google or Apple with the same address. Those confirm it
+              without an email.
+            </p>
+          </>
+        )}
+        {step === 'profile' && (
+          <form onSubmit={save} aria-busy={busy}>
+            <p>Reviewers see this name beside your observations.</p>
+            <label className="field">
+              <span className="field-label">Full name</span>
+              <input
+                autoComplete="name"
+                required
+                minLength={2}
+                maxLength={80}
+                value={name}
+                onChange={(e) => setName(e.target.value)}
+              />
+            </label>
+            <button className="btn btn-primary" disabled={busy || name.trim().length < 2}>
+              {busy ? 'Saving…' : 'Continue'}
+            </button>
+          </form>
+        )}
+        {step === 'paused' && <p>Contact the project administrator to restore it.</p>}
+        {step === 'refresh' && (
+          <button type="button" className="btn" disabled={busy} onClick={() => void perform(refresh)}>
+            Try again
+          </button>
+        )}
+        {step === 'denied' && (
+          <>
+            <p>
+              Signed in as {user.email ?? 'your account'}. You can record visits in the phone app and read{' '}
+              <a href="/my-observations">messages about your observations</a>.
+            </p>
+            {request?.status === 'PENDING' ? (
+              <p>An administrator will confirm your role. This page opens the workspace as soon as they do.</p>
+            ) : request?.status === 'SUSPENDED' ? (
+              <p>Your review access is suspended. Contact the project administrator.</p>
+            ) : (
+              <form onSubmit={ask} aria-busy={busy}>
+                <p>Lab members and supervisors need an administrator to open the private workspace for them.</p>
+                <label className="field">
+                  <span className="field-label">Your role in the project</span>
+                  <input
+                    required
+                    minLength={5}
+                    maxLength={1000}
+                    placeholder="For example, lab analyst with the ABE group"
+                    value={reason}
+                    onChange={(e) => setReason(e.target.value)}
+                  />
+                </label>
+                <button className="btn btn-primary" disabled={busy || reason.trim().length < 5}>
+                  {busy ? 'Sending…' : 'Ask for access'}
+                </button>
+              </form>
+            )}
+          </>
+        )}
+      </div>
+    </main>
+  );
+}

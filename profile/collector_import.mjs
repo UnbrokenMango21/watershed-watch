@@ -32,7 +32,8 @@ export async function collectorImport({ db, data, now, uid, accessFor, createDra
       metadata,
       errors,
       sha: fileSha256,
-      columns: mapping.size,
+      columns: [...mapping.values()].filter((c) => c.kind !== 'reference').length,
+      skipped: [...mapping.values()].filter((c) => c.kind === 'reference').map((c) => c.title),
       count: rows.length - 1,
       sites: entries.map((e) => ({ ...e, suggestion: suggest(e, sites) })),
     };
@@ -121,7 +122,7 @@ export async function collectorImport({ db, data, now, uid, accessFor, createDra
   if (chosen.length !== data.selected.length) fail('Only checked, unambiguous rows may be staged.');
   const batchId = batchIdFor(fileSha256);
   return db.runTransaction(async (tx) => {
-    if (!(await accessFor(tx)).lab) fail('Lab access is required.', 'permission-denied');
+    await accessFor(tx); // Refuses an account whose lab access ended after the preview.
     for (const s of mapped) {
       const current = await siteFor(tx, db, s.site_id);
       if (current.latitude !== s.latitude || current.longitude !== s.longitude)

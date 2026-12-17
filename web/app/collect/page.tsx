@@ -2,93 +2,21 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { collection, doc, onSnapshot, query, where } from 'firebase/firestore';
-import { sendEmailVerification, signOut } from 'firebase/auth';
 import AuthGate, { useSession } from '@/components/AuthGate';
 import { IdentityReveal } from '@/components/IdentityReveal';
 import { Icon } from '@/components/icons';
-import { clientAuth, clientDb, collectorAction, accountAction } from '@/lib/firebase-client';
+import { clientDb, collectorAction } from '@/lib/firebase-client';
 import { formatEasternDate, formatEasternTime, toDate } from '@/lib/format';
 import { dayString, label, problem, type Comparison, type Settings, type Site, type Visit } from './model';
 import { Batch } from './Batch';
 import { Editor } from './Editor';
 import { ImportSheet } from './ImportSheet';
+import { Sheet } from './Sheet';
+import { forgetUnsaved, type Seed } from './useSheet';
 import './collector.css';
 
-function Setup({ inactive }: { inactive: boolean }) {
-  const { user } = useSession();
-  const [name, setName] = useState(user.displayName ?? '');
-  const [message, setMessage] = useState('');
-  const [busy, setBusy] = useState(false);
-  const verified = user.emailVerified || user.phoneNumber;
-  async function finish() {
-    setBusy(true);
-    try {
-      if (!verified) {
-        await user.reload();
-        if (!user.emailVerified) {
-          setMessage('Check your inbox for the verification email.');
-          return;
-        }
-        await user.getIdToken(true);
-      } else await accountAction('initializeMyAccount', { displayName: name });
-      window.location.reload();
-    } catch (e) {
-      setMessage(problem(e));
-    } finally {
-      setBusy(false);
-    }
-  }
-  return (
-    <main className="cw-setup">
-      <h1>{inactive ? 'Account paused' : verified ? 'Your collector profile' : 'Verify your email'}</h1>
-      {inactive ? (
-        <p>Contact the project administrator to restore access.</p>
-      ) : (
-        <>
-          <p>
-            {verified
-              ? 'Use the name that reviewers should see alongside your observations.'
-              : 'Open the verification link sent to ' + user.email + ', then return here.'}
-          </p>
-          {verified && (
-            <label>
-              Full name
-              <input
-                value={name}
-                onChange={(e) => setName(e.target.value)}
-                autoComplete="name"
-                maxLength={80}
-              />
-            </label>
-          )}
-          <button
-            className="btn btn-primary"
-            disabled={busy || Boolean(verified && name.trim().length < 2)}
-            onClick={() => void finish()}
-          >
-            {verified ? 'Save profile' : 'I verified my email'}
-          </button>
-          {!verified && (
-            <button
-              className="btn"
-              onClick={() =>
-                void sendEmailVerification(user)
-                  .then(() => setMessage('Check your inbox.'))
-                  .catch((e) => setMessage(problem(e)))
-              }
-            >
-              Resend link
-            </button>
-          )}
-        </>
-      )}
-      <p role="status">{message}</p>
-    </main>
-  );
-}
 function Workspace() {
-  const { user, role } = useSession();
-  const [access, setAccess] = useState<'loading' | 'setup' | 'inactive' | 'ready'>('loading');
+  const { user, level } = useSession();
   const [config, setConfig] = useState<Settings>();
   const [sites, setSites] = useState<Site[]>([]);
   const [visits, setVisits] = useState<Visit[]>();
@@ -108,6 +36,23 @@ function Workspace() {
   const [mine, setMine] = useState(false);
   const returnTo = useRef<{ id: string; top: number } | undefined>(undefined);
   const [sort, setSort] = useState('recent');
+  const [nudges, setNudges] = useState<Record<string, number>>({});
+  const [seeds, setSeeds] = useState<Seed[]>();
+  // The sheet needs width. Phones and narrow windows start with the list; either can be chosen.
+  const [view, setView] = useState<'sheet' | 'list'>('list');
+  useEffect(() => {
+    let saved: string | null = null;
+    try { saved = localStorage.getItem('ww-data-view'); } catch { /* Use the default. */ }
+    setView(saved === 'list' || saved === 'sheet' ? saved : window.innerWidth >= 900 ? 'sheet' : 'list');
+  }, []);
+  const chooseView = (next: 'sheet' | 'list') => {
+    if (dirty.current) {
+      setNotice('Save or discard the changes in the sheet first.');
+      return;
+    }
+    setView(next);
+    try { localStorage.setItem('ww-data-view', next); } catch { /* Optional. */ }
+  };
 
   useEffect(() => {
     const read = () => {
@@ -161,41 +106,27 @@ function Workspace() {
     if (box.top < 40 || box.bottom > window.innerHeight) row.scrollIntoView({ block: 'center' });
   }, [screen, config, visits]);
   useEffect(() => {
-    let generation = 0;
-    const stop = onSnapshot(
-      doc(clientDb(), 'users', user.uid),
-      (snap) => {
-        const current = ++generation;
-        setConfig(undefined);
-        setVisits(undefined);
-        setError('');
-        if (snap.get('active') === false) {
-          setAccess('inactive');
-          return;
-        }
-        if ((!user.emailVerified && !user.phoneNumber) || !snap.get('role')) {
-          setAccess('setup');
-          return;
-        }
-        setAccess('loading');
-        void collectorAction<Settings>({ action: 'config' })
-          .then((value) => {
-            if (generation === current) {
-              setConfig(value);
-              setAccess('ready');
-            }
-          })
-          .catch((e) => {
-            if (generation === current) setError(problem(e));
-          });
-      },
-      () => setError('Could not verify this account. Sign in again.'),
-    );
+    let current = true;
+    setConfig(undefined);
+    setError('');
+    collectorAction<Settings>({ action: 'config' })
+      .then((value) => current && setConfig(value))
+      .catch((e) => current && setError(problem(e)));
     return () => {
-      generation++;
-      stop();
+      current = false;
     };
-  }, [user]);
+  }, [user.uid, level]);
+  useEffect(() => {
+    const leave = (e: Event) => {
+      if (dirty.current && !confirm('Sign out and discard unsaved changes?')) e.preventDefault();
+      else {
+        dirty.current = false;
+        forgetUnsaved(user.uid);
+      }
+    };
+    window.addEventListener('workspace:signout', leave);
+    return () => window.removeEventListener('workspace:signout', leave);
+  }, [user.uid]);
   useEffect(() => {
     if (!config) return;
     const db = clientDb();
@@ -224,7 +155,7 @@ function Workspace() {
     );
     const source = collection(db, 'submissions');
     const v = onSnapshot(
-      config.lab ? source : query(source, where('collector_user_id', '==', user.uid)),
+      source,
       { includeMetadataChanges: true },
       (snap) => {
         setOffline(snap.metadata.fromCache);
@@ -263,6 +194,7 @@ function Workspace() {
         doc(clientDb(), 'submissions', parent, 'revisions', rev),
         (snapshot) => {
           setPhoneStages((old) => ({ ...old, [parent]: snapshot.get('collection_stage') || 'DRAFT' }));
+          setNudges((old) => ({ ...old, [parent]: (old[parent] ?? 0) + 1 }));
         },
         () => setPhoneStages((old) => ({ ...old, [parent]: 'DRAFT' })),
       ),
@@ -316,9 +248,6 @@ function Workspace() {
     if (selected.includes(id)) setChecked(selected.filter((i) => i !== id));
     else if (selected.length < 20) setChecked([...selected, id]);
   };
-  const logout = () => {
-    if (!dirty.current || confirm('Sign out and discard unsaved changes?')) void signOut(clientAuth());
-  };
   const list = screen === 'list';
   return (
     <div className="cw">
@@ -332,57 +261,6 @@ function Workspace() {
       >
         Skip to observations
       </a>
-      <header className="cw-head">
-        <button className="ww-name" onClick={() => go('list')}>
-          <picture>
-            <source media="(prefers-color-scheme: dark)" srcSet="/brand/pww-mark-on-dark.svg" />
-            <img src="/brand/pww-mark-master.svg" alt="" width="27" height="32" />
-          </picture>
-          Watershed Watch
-        </button>
-        {config && (
-          <nav aria-label="Collector">
-            <button aria-current={screen !== 'import' ? 'page' : undefined} onClick={() => go('list')}>
-              Observations
-            </button>
-            {config.lab && (
-              <button aria-current={screen === 'import' ? 'page' : undefined} onClick={() => go('import')}>
-                Import
-              </button>
-            )}
-          </nav>
-        )}
-        <details
-          className="cw-account"
-          onBlur={(e) => {
-            if (!e.currentTarget.contains(e.relatedTarget)) e.currentTarget.open = false;
-          }}
-          onKeyDown={(e) => {
-            if (e.key === 'Escape') {
-              e.currentTarget.open = false;
-              e.currentTarget.querySelector('summary')?.focus();
-            }
-          }}
-        >
-          <summary aria-label="Account menu">
-            <Icon name="user" />
-            <span>{user.displayName || 'Account'}</span>
-            <Icon name="chevronDown" size={15} />
-          </summary>
-          <div>
-            <strong>{user.email || user.displayName}</strong>
-            <a href="/my-observations">My review messages</a>
-            <a href="/site-locations">Propose a site</a>
-            <a href="/review">{role === 'COLLECTOR' ? 'Account and access' : 'Quality review'}</a>
-            {config?.admin && <a href="/admin/access">Manage access</a>}
-            <a href="https://watershedwatch.app/dashboard">Public dashboard</a>
-            <button onClick={logout}>Sign out</button>
-          </div>
-        </details>
-      </header>
-      {process.env.NEXT_PUBLIC_USE_FIREBASE_EMULATORS === 'true' && (
-        <div className="cw-test">Local emulator · test records</div>
-      )}
       {offline && (
         <div role="status" className="cw-alert">
           Offline or reconnecting. Saved data may be out of date.
@@ -395,15 +273,13 @@ function Workspace() {
             Refresh
           </button>
         </div>
-      ) : access === 'setup' || access === 'inactive' ? (
-        <Setup inactive={access === 'inactive'} />
       ) : !config || !visits ? (
         <div className="cw-loading" role="status">
           <IdentityReveal />
           Opening observations…
         </div>
       ) : (
-        <main id="cw-main" tabIndex={-1} className="cw-main">
+        <main id="cw-main" tabIndex={-1} className={list && view === 'sheet' ? 'cw-main cw-wide' : 'cw-main'}>
           {notice && (
             <p role="status" className="cw-notice">
               {notice}
@@ -413,12 +289,15 @@ function Workspace() {
             <>
               <div className="cw-heading">
                 <div>
-                  <h1>Observations</h1>
-                  <p>
-                    {config.lab
-                      ? 'Shared lab visits and your own fieldwork.'
-                      : 'Your saved field visits and laboratory results.'}
-                  </p>
+                  <h1>Data</h1>
+                </div>
+                <div className="cw-views" role="group" aria-label="View">
+                  <button aria-pressed={view === 'sheet'} onClick={() => chooseView('sheet')}>
+                    Sheet
+                  </button>
+                  <button aria-pressed={view === 'list'} onClick={() => chooseView('list')}>
+                    List
+                  </button>
                 </div>
                 <button className="btn btn-primary" onClick={() => go('new')}>
                   New observation
@@ -447,12 +326,12 @@ function Workspace() {
                     </option>
                   ))}
                 </select>
-                {config.lab && (
-                  <label className="cw-mine">
-                    <input type="checkbox" checked={mine} onChange={(e) => setMine(e.target.checked)} />
-                    My visits
-                  </label>
-                )}
+                <label className="cw-mine">
+                  <input type="checkbox" checked={mine} onChange={(e) => setMine(e.target.checked)} />
+                  My visits
+                </label>
+                {view === 'list' && (
+                  <>
                 <select aria-label="Sort observations" value={sort} onChange={(e) => setSort(e.target.value)}>
                   <option value="recent">Newest first</option>
                   <option value="old">Oldest first</option>
@@ -468,6 +347,8 @@ function Workspace() {
                 >
                   {selecting ? 'Cancel selection' : 'Select visits'}
                 </button>
+                  </>
+                )}
               </div>
               <label className="cw-compact-tabs">
                 Status
@@ -486,7 +367,21 @@ function Workspace() {
                   </button>
                 ))}
               </div>
-              {selecting && shown.length > 0 && (
+              {view === 'sheet' && (
+                <Sheet
+                  uid={user.uid}
+                  visits={shown}
+                  nudges={nudges}
+                  sites={sites}
+                  config={config}
+                  offline={offline}
+                  dirty={dirty}
+                  seeds={seeds}
+                  go={openVisit}
+                  setNotice={setNotice}
+                />
+              )}
+              {view === 'list' && selecting && shown.length > 0 && (
                 <div className="cw-actions cw-row">
                   <button
                     className="cw-link"
@@ -521,7 +416,7 @@ function Workspace() {
                   }}
                 />
               )}
-              {shown.length ? (
+              {view === 'sheet' ? null : shown.length ? (
                 <div className="cw-table">
                   <table>
                     <thead>
@@ -619,7 +514,19 @@ function Workspace() {
               )}
             </>
           ) : screen === 'import' ? (
-            <ImportSheet sites={sites} go={go} config={config} />
+            <ImportSheet
+              sites={sites}
+              go={go}
+              bring={(next) => {
+                setSite('');
+                setSearch('');
+                setFilter('All visits');
+                setMine(false);
+                setView('sheet');
+                setSeeds(next);
+                go('list', undefined, 'Workbook results are laid over ' + next.length + ' saved visits as unsaved cells. Check them, then save the ones you want.');
+              }}
+            />
           ) : (
             <Editor
               key={screen}
@@ -641,7 +548,7 @@ function Workspace() {
 }
 export default function CollectPage() {
   return (
-    <AuthGate allowCollector collector>
+    <AuthGate area="collector" bare>
       <Workspace />
     </AuthGate>
   );

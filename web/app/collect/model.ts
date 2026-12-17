@@ -11,12 +11,12 @@ export type Param = {
   name: string;
   unit: string;
   units: string[];
+  scale?: Record<string, number>;
   lab: boolean;
   retired: boolean;
 };
 export type Settings = {
   admin: boolean;
-  lab: boolean;
   params: Param[];
   visuals: Record<string, Record<string, string[]>>;
   tests: string[];

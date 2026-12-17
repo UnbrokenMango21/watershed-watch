@@ -1,0 +1,24 @@
+.people { width: min(920px, 100%); margin: 0 auto; padding: 32px 20px 80px; }
+.people h1 { font-size: var(--fs-2xl, 28px); margin: 0 0 6px; }
+.people h2 { font-size: var(--fs-lg); margin: 36px 0 8px; }
+.people-done { padding: 10px 14px; background: var(--brand-050); border-radius: var(--r-sm); }
+.people-invite { display: grid; grid-template-columns: minmax(0, 1fr) 180px auto; gap: 14px; align-items: end; margin-top: 24px; }
+.people-invite .field { margin: 0; }
+.people-invite .btn, .people-list select, .people-list .btn { min-height: 44px; }
+.people-list { list-style: none; margin: 0; padding: 0; border-top: 1px solid var(--border); }
+.people-list li { display: flex; align-items: center; gap: 14px; padding: 14px 0; border-bottom: 1px solid var(--border); }
+.people-list li > div { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.people-list li > div strong, .people-list li > div span { display: block; }
+.people-list li > div span { color: var(--text-muted); font-size: var(--fs-sm); }
+.people-list li > div .people-ask { color: var(--text); margin: 4px 0; }
+.people-list select { min-width: 150px; }
+.people-roles { margin: 0; }
+.people-roles div { display: grid; grid-template-columns: 150px 1fr; gap: 14px; padding: 8px 0; }
+.people-roles dt { font-weight: 650; }
+.people-roles dd { margin: 0; color: var(--text-secondary); }
+@media (max-width: 620px) {
+  .people-invite { grid-template-columns: 1fr; }
+  .people-list li { flex-wrap: wrap; }
+  .people-list li > div { flex-basis: 100%; }
+  .people-roles div { grid-template-columns: 1fr; gap: 2px; }
+}

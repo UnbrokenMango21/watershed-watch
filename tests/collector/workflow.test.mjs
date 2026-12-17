@@ -21,7 +21,7 @@ const auth = {
     uid,
     emailVerified: true,
     email: uid + '@example.org',
-    customClaims: { role: uid === 'manager' ? 'ADMIN' : 'COLLECTOR' },
+    customClaims: { role: uid === 'manager' ? 'ADMIN' : uid === 'supervisor' ? 'QC_REVIEWER' : 'COLLECTOR' },
   }),
 };
 const siteId = randomUUID(),
@@ -56,11 +56,15 @@ const changes = {
 };
 before(async () => {
   await db.collection('siteCatalog').doc(siteId).set(site);
-  for (const uid of ['field', 'lab', 'outsider', 'manager'])
+  for (const uid of ['field', 'lab', 'outsider', 'manager', 'supervisor'])
     await db
       .collection('users')
       .doc(uid)
-      .set({ active: true, role: uid === 'manager' ? 'ADMIN' : 'COLLECTOR', lab_access: uid === 'lab' });
+      .set({
+        active: true,
+        role: uid === 'manager' ? 'ADMIN' : uid === 'supervisor' ? 'QC_REVIEWER' : 'COLLECTOR',
+        lab_access: ['field', 'lab'].includes(uid),
+      });
 });
 after(async () => {
   await deleteApp(app);
@@ -78,8 +82,8 @@ test('collector → shared lab → validation → independent review → isolate
   const ref = db.collection('submissions').doc(id);
   const open = () => call('lab', { action: 'open', id });
   const submit = async () => call('lab', { action: 'submit', id, version: (await open()).version });
-  await assert.rejects(call('outsider', { action: 'open', id }), /unavailable/);
-  await assert.rejects(call('outsider', { action: 'membership', target: 'lab', grant: true }), /unavailable/);
+  for (const request of [{ action: 'config' }, { action: 'open', id }, { action: 'rows', ids: [id] }, { action: 'create', siteId, changes }])
+    await assert.rejects(call('outsider', request), { code: 'permission-denied' });
   await assert.rejects(call('field', { action: 'create', siteId, changes }), /already exists/);
   await assert.rejects(submit(), /pending/);
   const original = await open();
@@ -188,7 +192,7 @@ test('draft staging blocks a replay, holds unmatched sites and ignores source ap
     fileName: 'example.csv',
     mode: 'inspect',
   };
-  await assert.rejects(call('field', payload), /unavailable/);
+  await assert.rejects(call('outsider', payload), { code: 'permission-denied' });
   const result = await call('lab', payload);
   const check = {
     ...payload,
@@ -241,27 +245,43 @@ test('two collectors racing to create the same day produce one visit across desk
   assert.ok(revision.get('location') instanceof GeoPoint);
 });
 
-test('lab grants are explicit, audited, and revocation stops a previously opened collaboration', async () => {
-  const { id } = await call('field', {
-    action: 'create',
-    siteId,
-    changes: { ...changes, collected: '2026-05-05' },
-  });
-  const membership = (grant) => call('manager', { action: 'membership', target: 'outsider', grant });
-  await assert.rejects(call('outsider', { action: 'open', id }), /unavailable/);
-  await membership(true);
-  const opened = await call('outsider', { action: 'open', id });
-  assert.equal(opened.data.collected, '2026-05-05');
-  await membership(false);
-  await assert.rejects(
-    call('outsider', {
-      action: 'save',
-      id,
-      version: opened.version,
-      changes: { field_notes_original: 'Update' },
-    }),
-    /unavailable/,
-  );
-  const events = await db.collection('identityAudit').where('target_uid', '==', 'outsider').get();
-  assert.ok(events.docs.some((d) => d.get('event') === 'LAB_REVOKED'));
+test('the sheet reads many visits at once and a save through it keeps the phone out', async () => {
+  const make = (day) => call('field', { action: 'create', siteId, changes: { ...changes, collected: day } });
+  const [a, b] = [(await make('2026-05-05')).id, (await make('2026-05-06')).id];
+  const { rows } = await call('supervisor', { action: 'rows', ids: [a, 'missing-visit', b] });
+  assert.deepEqual(rows.map((r) => r.id), [a, 'missing-visit', b]);
+  assert.match(rows[1].error, /unavailable/);
+  assert.equal(rows[0].data.readings.PH.value, 7);
+  assert.equal(rows[0].version, (await call('lab', { action: 'open', id: a })).version, 'one version works in both screens');
+  await call('supervisor', { action: 'save', id: a, version: rows[0].version, changes: { readings: { TDS_MG_L: { value: 41, unit: 'mg-l' } } } });
+  const saved = (await db.collection('submissions').doc(a).get()).data();
+  assert.ok(saved.desktop_revision_id);
+  assert.ok(saved.science_editors.includes('supervisor'), 'a supervisor who edits a visit cannot review it');
+  await assert.rejects(call('lab', { action: 'save', id: a, version: rows[0].version, changes: {} }), { code: 'aborted' });
+  await assert.rejects(call('lab', { action: 'rows', ids: Array.from({ length: 41 }, (_, i) => 'v' + i) }), { code: 'invalid-argument' });
+});
+
+test('an Excel export reads back through the importer with the same values', async () => {
+  const columns = ['SiteID', 'SiteName', 'Date', 'Temp_C', 'PH', 'Nitrate (mg/L as N)', 'Sediment (mg/L)', 'Notes', 'Visit ID'].map((title) => ({ title, kind: title === 'Date' ? 'date' : 'text' }));
+  const rows = [['W01', 'Research Creek', '2026-02-11T09:05', 0, 7.25, 0.4, null, '=1+1', 'abc'], ['W01', 'Research Creek', '2026-02-12', 11.5, null, null, 12.21052631578947, null, null]];
+  await assert.rejects(call('outsider', { action: 'workbook', columns, rows }), { code: 'permission-denied' });
+  const { fileBase64 } = await call('lab', { action: 'workbook', columns, rows });
+  const file = { action: 'import', fileBase64, fileName: 'export.xlsx' };
+  const info = await call('lab', { ...file, mode: 'inspect' });
+  assert.deepEqual(info.errors, []);
+  assert.deepEqual(info.skipped, ['Notes', 'Visit ID']);
+  const check = { ...file, mode: 'preview', sha: info.sha, siteMap: { 'W01|research creek': siteId }, basis: { nitrate: 'mg-no3-l', phosphate: 'mg-p-l' } };
+  await assert.rejects(call('lab', check), /states its basis/);
+  check.basis.nitrate = 'mg-n-l';
+  const preview = await call('lab', check);
+  assert.deepEqual(preview.issues, []);
+  assert.deepEqual(preview.records.map((r) => [r.day, r.values]), [['2026-02-11', 3], ['2026-02-12', 2]]);
+});
+
+test('ending lab access stops work that was already open', async () => {
+  const { id } = await call('field', { action: 'create', siteId, changes: { ...changes, collected: '2026-05-09' } });
+  const opened = await call('lab', { action: 'open', id });
+  await db.collection('users').doc('lab').update({ lab_access: false });
+  await assert.rejects(call('lab', { action: 'save', id, version: opened.version, changes: { field_notes_original: 'Update' } }), { code: 'permission-denied' });
+  await db.collection('users').doc('lab').update({ lab_access: true });
 });

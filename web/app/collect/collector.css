@@ -5,7 +5,7 @@
   --paper: var(--pww-surface);
   --inset: clamp(20px, 5.4vw, 100px);
   background: var(--paper);
-  min-height: 100dvh;
+  min-height: calc(100dvh - var(--appbar-h));
   color: var(--pww-ink);
   font-size: 15px;
   font-variant-numeric: tabular-nums;
@@ -57,53 +57,6 @@
 .cw .cw-skip:focus {
   top: 4px;
 }
-.cw-head {
-  display: flex;
-  gap: clamp(24px, 4.5vw, 78px);
-  align-items: center;
-  border-bottom: 1px solid var(--line);
-  padding: 0 var(--inset);
-  height: 76px;
-}
-.cw-head button.ww-name {
-  font-size: 20px;
-  font-weight: 680;
-}
-.cw-head nav {
-  display: flex;
-  align-self: stretch;
-  gap: 28px;
-}
-.cw-head nav button,
-.cw-tabs button:not(.btn) {
-  position: relative;
-  font-size: 14px;
-  font-weight: 525;
-  color: var(--muted);
-  white-space: nowrap;
-}
-.cw-head nav button[aria-current],
-.cw-tabs button[aria-pressed='true']:not(.btn) {
-  color: var(--accent);
-  font-weight: 650;
-}
-.cw-head nav button[aria-current]::after,
-.cw-tabs button[aria-pressed='true']::after {
-  position: absolute;
-  content: '';
-  bottom: 0;
-  height: 3px;
-  background: var(--accent);
-  left: 0;
-  right: 0;
-}
-.cw-head nav button:hover,
-.cw-tabs button:not(.btn):hover {
-  color: var(--accent);
-}
-.cw-head button.ww-name {
-  white-space: nowrap;
-}
 .cw .cw-updated {
   color: var(--muted);
   font-size: 0.9em;
@@ -112,61 +65,6 @@
   .cw .cw-updated {
     display: none;
   }
-}
-.cw-account {
-  margin-left: auto;
-  position: relative;
-}
-.cw-account summary {
-  display: flex;
-  gap: 9px;
-  align-items: center;
-  font-size: 14px;
-  min-height: 44px;
-}
-.cw-account summary span {
-  max-width: 200px;
-  overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
-}
-.cw summary::-webkit-details-marker {
-  display: none;
-}
-.cw-account[open] div {
-  position: absolute;
-  z-index: 8;
-  right: 0;
-  top: 100%;
-  display: grid;
-  width: min(300px, 88vw);
-  padding: 8px;
-  font-size: 14px;
-  background: var(--pww-surface-field);
-  border-radius: 8px;
-  border: 1px solid var(--line);
-  box-shadow: 0 14px 32px #0002;
-}
-.cw-account div :is(strong, a, button) {
-  text-decoration: none;
-  padding: 10px 12px;
-  text-align: left;
-  display: block;
-  overflow-wrap: anywhere;
-}
-.cw-account strong {
-  font-weight: 550;
-  border-bottom: 1px solid var(--line);
-}
-.cw-account div :is(a, button):hover {
-  background: var(--pww-primary-soft);
-}
-.cw-test {
-  padding: 4px;
-  text-align: center;
-  font-size: 12px;
-  color: var(--pww-gold-text);
-  background: var(--pww-surface-header);
 }
 .cw-loading {
   display: flex;
