@@ -138,7 +138,8 @@ const wait = async (page, locator) => {
   }
 };
 const failures = [];
-async function view(page, name, fullPage = false) {
+// `scope` limits the accessibility scan, for an open menu that covers part of the page behind it.
+async function view(page, name, fullPage = false, scope = null) {
   await page.evaluate(() => document.fonts.ready);
   await page.waitForTimeout(360);
   const width = await page.evaluate(() => document.documentElement.scrollWidth - innerWidth);
@@ -147,9 +148,9 @@ async function view(page, name, fullPage = false) {
     await page.screenshot({ path: path.join(output, name + '.png'), animations: 'disabled', fullPage });
   if (process.env.COLLECTOR_AXE) {
     await page.evaluate(require('axe-core').source);
-    const problems = await page.evaluate(async () =>
+    const problems = await page.evaluate(async (scope) =>
       (
-        await axe.run(document, {
+        await axe.run(scope ? document.querySelector(scope) : document, {
           runOnly: { type: 'tag', values: ['wcag2a', 'wcag2aa', 'wcag21aa', 'wcag22aa'] },
         })
       ).violations.map((v) => [
@@ -157,6 +158,7 @@ async function view(page, name, fullPage = false) {
         v.nodes.length,
         v.nodes.slice(0, 2).map((n) => [n.target, n.failureSummary]),
       ]),
+      scope,
     );
     if (problems.length) failures.push({ name, problems });
   }
@@ -316,7 +318,7 @@ async function exercise(browser) {
     await review.keyboard.press('Enter');
     await review.keyboard.press('Tab');
     assert.equal(await review.evaluate(() => document.activeElement.getAttribute('href')), '/collect');
-    await view(review, 'review-menu-' + width);
+    await view(review, 'review-menu-' + width, false, '.appbar');
     await review.keyboard.press('Escape');
     assert.equal(await menu.getAttribute('aria-expanded'), 'false');
     assert.equal(await menu.evaluate((el) => el === document.activeElement), true);
