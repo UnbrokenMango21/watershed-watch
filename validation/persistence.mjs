@@ -57,6 +57,8 @@ export function buildValidationPersistencePlan({ submission, revision, result, n
   const submissionPatch = {
     status: nextStatus,
     updated_at: createdAt,
+    // Lets firestore.rules allow exactly one phone correction draft after this return.
+    ...(blocking ? { returned_at: createdAt } : {}),
     validation_rules_version: validationSummary.validation_rules_version,
     quality_algorithm_version: validationSummary.quality_algorithm_version,
     overall_quality_score: validationSummary.overall_quality_score,

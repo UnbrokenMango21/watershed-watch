@@ -75,9 +75,9 @@ function draftSubmission(overrides = {}) {
   };
 }
 
-// A visit as a reviewer returned it: the review decision writes reviewed_at and updated_at together.
+// A visit as a reviewer or blocking validation returned it: returned_at and updated_at are written together.
 function returnedSubmission(overrides = {}) {
-  return draftSubmission({ status: 'NEEDS_CORRECTION', reviewed_at: nowString(), updated_at: nowString(), ...overrides });
+  return draftSubmission({ status: 'NEEDS_CORRECTION', returned_at: nowString(), updated_at: nowString(), ...overrides });
 }
 
 // Both phone apps create a correction draft in one batch with a parent updated_at write.

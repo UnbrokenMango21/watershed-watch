@@ -123,8 +123,8 @@ test('desk-saved lock: phone cannot write the parent, any revision, measurement 
   await assertFails(b.commit());
 });
 
-// A visit as the reviewer returned it: the review decision writes reviewed_at and updated_at together.
-const returned = (o = {}) => parent({ status: 'NEEDS_CORRECTION', submitted_at: at(), reviewed_at: at(), updated_at: at(), ...o });
+// A visit as a reviewer or blocking validation returned it: returned_at and updated_at are written together.
+const returned = (o = {}) => parent({ status: 'NEEDS_CORRECTION', submitted_at: at(), returned_at: at(), updated_at: at(), ...o });
 // Both phone apps create a correction draft in one batch with a parent updated_at write.
 const startCorrection = (db, id, o = {}) => {
   const b = writeBatch(db);
@@ -218,6 +218,11 @@ test('the phone owner can open only one N+1 draft, so the lab can always open th
   await assertSucceeds(startCorrection(phone, r2));
   await assertFails(startCorrection(phone, r2b));
   await assertFails(setDoc(doc(phone, `${P}/revisions/${r2b}`), revision({ revision_id: r2b, revision_no: 2 })));
+  // A visit returned before returned_at existed keeps the earlier behaviour until it is resubmitted.
+  await env.clearFirestore();
+  await seed(`siteCatalog/${site}`, { site_id: site, active: true });
+  await seed(P, parent({ status: 'NEEDS_CORRECTION', submitted_at: at() }));
+  await assertSucceeds(startCorrection(phone, r2));
   // A second revision 1 beside the current draft is refused too.
   await env.clearFirestore();
   await seed(`siteCatalog/${site}`, { site_id: site, active: true });

@@ -383,18 +383,18 @@ service cloud.firestore {
         );
     }
 
-    // At most one open N+1 draft. The phone apps create the correction draft in the same batch as a
-    // parent `updated_at` write. The first such batch is allowed only while the parent is exactly as
-    // the reviewer returned it (updated_at == reviewed_at); that batch moves updated_at forward, so
-    // a second N+1 create fails. Later saves of the same draft are revision updates, not creates.
-    // Concurrent batches both write the parent, so Firestore serializes them and only one passes.
+    // At most one open N+1 draft. Whatever returns a visit for correction (a reviewer decision or
+    // blocking validation) writes returned_at equal to updated_at. Both phone apps create the
+    // correction draft in one batch with a parent updated_at write. The first such batch is allowed
+    // only while the parent is exactly as returned; it moves updated_at, so a second N+1 create
+    // fails. Later saves of the same draft are revision updates. Concurrent batches both write the
+    // parent, so Firestore serializes them and only one passes. Visits returned before returned_at
+    // existed keep the earlier behaviour until they are resubmitted.
     function firstCorrectionDraft(submissionId) {
       let before = get(submissionPath(submissionId)).data;
-      let after = getAfter(submissionPath(submissionId)).data;
-      return before.get('reviewed_at', null) is timestamp
-        && before.get('updated_at', null) is timestamp
-        && before.updated_at <= before.reviewed_at
-        && after.updated_at == request.time;
+      return getAfter(submissionPath(submissionId)).data.updated_at == request.time
+        && (before.get('returned_at', null) == null
+          || before.get('updated_at', null) == before.returned_at);
     }
 
     function validSchemaProgression(previous, next) {

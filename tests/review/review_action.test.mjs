@@ -113,6 +113,9 @@ test('NEEDS_CORRECTION and REJECT require a non-empty reason', async () => {
     decision: 'NEEDS_CORRECTION', reviewerUid: 'reviewer-1', reviewerRole: 'QC_REVIEWER', reason: 'Dissolved oxygen looks miskeyed.', now: NOW,
   });
   assert.equal(applied.status, 'NEEDS_CORRECTION');
+  // firestore.rules allows one phone correction draft while the parent is exactly as returned.
+  const returned = (await seeded.submissionRef.get()).data();
+  assert.ok(returned.returned_at && returned.returned_at.isEqual(returned.updated_at));
 });
 
 test('APPROVE does not require a reason but accepts an optional comment', async () => {
