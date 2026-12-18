@@ -15,13 +15,16 @@ const explain = (error: unknown) => {
   return error instanceof Error ? error.message.replace(/^Firebase:\s*/, '') : 'Something went wrong. Try again.';
 };
 
-export default function Onboarding({ user, step, refresh }: { user: User; step: Step; refresh: () => Promise<void> }) {
+export default function Onboarding({ user, step, refresh, notice = null }: { user: User; step: Step; refresh: () => Promise<void>; notice?: string | null }) {
   const [name, setName] = useState(user.displayName ?? '');
   const [reason, setReason] = useState('');
   const [request, setRequest] = useState<Request | null>(null);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState('');
   const [error, setError] = useState('');
+  // A notice that the first email did not send stays until a link goes out.
+  const [linkSent, setLinkSent] = useState(false);
+  const unsent = step === 'verify' && Boolean(notice) && !linkSent;
 
   // The link usually opens in another tab or on a phone. Notice it when this tab is used again.
   const check = useCallback(async () => {
@@ -92,16 +95,28 @@ export default function Onboarding({ user, step, refresh }: { user: User; step: 
           </Notice>
         )}
         {message && <p role="status">{message}</p>}
+        {unsent && (
+          <Notice kind="warning" role="alert">
+            {notice} Send the link again below.
+          </Notice>
+        )}
         {step === 'verify' && (
           <>
-            <p>
-              Open the link sent to <strong>{user.email}</strong>. This page continues once it is confirmed. Look in junk
-              mail if it has not arrived.
-            </p>
+            {unsent ? (
+              <p>
+                Send a link to <strong>{user.email}</strong> to confirm the address. This page continues once it is
+                confirmed.
+              </p>
+            ) : (
+              <p>
+                Open the link sent to <strong>{user.email}</strong>. This page continues once it is confirmed. Look in
+                junk mail if it has not arrived.
+              </p>
+            )}
             <div className="filter-row">
               <button
                 type="button"
-                className="btn btn-primary"
+                className={unsent ? 'btn' : 'btn btn-primary'}
                 disabled={busy}
                 onClick={() =>
                   void perform(async () => {
@@ -113,16 +128,17 @@ export default function Onboarding({ user, step, refresh }: { user: User; step: 
               </button>
               <button
                 type="button"
-                className="btn"
+                className={unsent ? 'btn btn-primary' : 'btn'}
                 disabled={busy}
                 onClick={() =>
                   void perform(async () => {
                     await sendEmailVerification(user);
+                    setLinkSent(true);
                     setMessage('A new link is on its way. Only the newest link works.');
                   })
                 }
               >
-                Send another link
+                {unsent ? 'Send the link again' : 'Send another link'}
               </button>
             </div>
             <p className="muted">

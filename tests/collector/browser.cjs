@@ -164,7 +164,7 @@ async function view(page, name, fullPage = false, scope = null) {
   }
   console.log('Checked', name);
 }
-async function login(browser, who, route = '/collect', options = {}) {
+async function openPage(browser, who, options = {}) {
   const page = await browser.newPage({
     viewport: { width: 1440, height: 960 },
     colorScheme: 'light',
@@ -193,6 +193,10 @@ async function login(browser, who, route = '/collect', options = {}) {
       return r.continue();
     return r.abort();
   });
+  return page;
+}
+async function login(browser, who, route = '/collect', options = {}) {
+  const page = await openPage(browser, who, options);
   await page.goto(root + route);
   await wait(page, page.locator('input[name=email]'));
   if (who === 'lab' || who === 'review') {
@@ -669,10 +673,83 @@ async function membership(browser) {
   await manager.close();
   await guest.close();
 }
+// The links the emulator would have emailed, newest last.
+async function emailedCodes(email, requestType) {
+  const response = await fetch(`http://127.0.0.1:9099/emulator/v1/projects/${projectId}/oobCodes`);
+  assert(response.ok);
+  return (await response.json()).oobCodes.filter((c) => c.email === email && c.requestType === requestType);
+}
+// A new account whose first verification email does not send, then the emailed link, which must wait for
+// a click: a mail scanner that opens the link first must not use up the code.
+async function accountEmails(browser) {
+  const person = 'signup-' + randomUUID().slice(0, 8) + '@example.org';
+  const page = await openPage(browser, 'signup');
+  await page.goto(root + '/collect');
+  await wait(page, page.locator('input[name=email]'));
+  let sends = 0;
+  await page.route((url) => url.pathname.endsWith('/accounts:sendOobCode'), (route) => {
+    if (route.request().method() !== 'POST') return route.fallback();
+    sends += 1;
+    if (sends > 1) return route.fallback();
+    return route.fulfill({
+      status: 400,
+      headers: { 'access-control-allow-origin': '*' },
+      contentType: 'application/json',
+      body: JSON.stringify({ error: { code: 400, message: 'TOO_MANY_ATTEMPTS_TRY_LATER', errors: [] } }),
+    });
+  });
+  await button(page, 'Create account').click();
+  await page.locator('input[name=email]').fill(person);
+  await page.locator('input[name=password]').fill(pw);
+  await button(page, 'Create account').click();
+  const notice = page.getByRole('alert').filter({ hasText: 'Your account was created, but the verification email did not send.' });
+  await wait(page, page.getByRole('heading', { name: 'Check your email' }));
+  await wait(page, notice);
+  assert.equal(sends, 1, 'the first email was attempted once');
+  assert.equal(await page.getByText(/sign-in failed|sign-up failed|signup failed/i).count(), 0, 'no failed sign-up after the account exists');
+  assert.equal((await auth.getUserByEmail(person)).emailVerified, false);
+  assert.equal((await emailedCodes(person, 'VERIFY_EMAIL')).length, 0, 'the failed send made no link');
+  await view(page, 'signup-email-not-sent');
+  await button(page, 'Send the link again').click();
+  await wait(page, page.getByText('A new link is on its way', { exact: false }));
+  assert.equal(sends, 2, 'the retry sends the email');
+  assert.equal(await notice.count(), 0, 'the notice goes once a link is sent');
+  const [code] = await emailedCodes(person, 'VERIFY_EMAIL');
+  assert(code, 'the resent email carries a verification link');
+
+  const link = await openPage(browser, 'signup');
+  const href = `${root}/auth/action?mode=verifyEmail&oobCode=${encodeURIComponent(code.oobCode)}&apiKey=demo-only-key&lang=en`;
+  await link.goto(href);
+  await wait(link, button(link, 'Verify email'));
+  await wait(link, link.getByText(person, { exact: false }));
+  // Opening the link twice, as a scanner and then the person might, changes nothing.
+  await link.reload();
+  await wait(link, button(link, 'Verify email'));
+  await link.waitForTimeout(600);
+  assert.equal((await auth.getUserByEmail(person)).emailVerified, false, 'loading the page does not verify the email');
+  assert.equal((await emailedCodes(person, 'VERIFY_EMAIL')).length, 1, 'loading the page does not use up the code');
+  await view(link, 'verify-email-confirm');
+  await button(link, 'Verify email').click();
+  await wait(link, link.getByRole('heading', { name: 'Your email is verified' }));
+  assert.equal((await auth.getUserByEmail(person)).emailVerified, true, 'the button verifies the email');
+  assert.equal((await emailedCodes(person, 'VERIFY_EMAIL')).length, 0, 'the button uses up the code');
+  await view(link, 'verify-email-done');
+  await link.goto(href);
+  await wait(link, link.getByRole('heading', { name: 'This link has expired' }));
+  assert.equal(await button(link, 'Verify email').count(), 0);
+  await link.close();
+
+  // The verify step also checks on its own every few seconds, so it may already have moved on.
+  await button(page, 'I opened the link').click({ timeout: 3000 }).catch(() => undefined);
+  await page.getByRole('heading', { name: 'Add your name' }).waitFor({ timeout: 20000 });
+  await page.close();
+  console.log('Kept a new account whose first email did not send, resent it, and verified only on the button.');
+}
 async function main(inspectPrivateWorkbook) {
   await seed();
   const browser = await chromium.launch({ channel: 'chrome', headless: true });
   try {
+    await accountEmails(browser);
     const page = await exercise(browser);
     if (inspectPrivateWorkbook) await inspectPrivateWorkbook({ page, db, button, wait, assert });
   } finally {
