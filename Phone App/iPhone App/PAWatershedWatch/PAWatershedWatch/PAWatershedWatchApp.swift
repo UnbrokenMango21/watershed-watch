@@ -43,6 +43,7 @@ struct PAWatershedWatchApp: App {
 struct RootView: View {
     let model: AppModel
     @AppStorage("hasSeenWelcome") private var hasSeenWelcome = false
+    @Environment(\.scenePhase) private var scenePhase
 
     var body: some View {
         Group {
@@ -64,6 +65,10 @@ struct RootView: View {
         }
         .animation(.default, value: model.isSignedIn)
         .animation(.default, value: model.needsIdentity)
+        // iOS gives the app no time in the background, so waiting work restarts when it comes back.
+        .onChange(of: scenePhase) { _, phase in
+            if phase == .active { model.resumeSending() }
+        }
     }
 }
 
