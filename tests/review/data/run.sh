@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Independent data-integrity review suite. Tests named [finding N] fail until that finding is fixed.
+# Independent data-integrity review suite, also run in CI as `npm run test:review-data`.
 # Pure tests run anywhere; the emulator file needs a demo-* project.
 set -u
 cd "$(dirname "$0")/../../.."
