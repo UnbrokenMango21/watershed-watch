@@ -1054,7 +1054,7 @@ private struct DraftPayload: Codable {
         }
     }
 
-    private static func entry(_ value: Double) -> String {
+    static func entry(_ value: Double) -> String {
         value.formatted(.number.locale(Locale(identifier: "en_US_POSIX")).grouping(.never).precision(.significantDigits(1...12)))
     }
 
@@ -1182,6 +1182,109 @@ struct CreatedAccount {
     let verificationEmailSent: Bool
 }
 
+/// The collector's own correction draft N+1 as the server holds it. A phone that has no local copy of a
+/// correction it began (after a reinstall, on a second phone, or after the local copy was removed) opens
+/// this one and keeps its revision ID instead of starting another draft beside it.
+nonisolated struct RemoteCorrectionDraft: Equatable, Sendable {
+    nonisolated struct Reading: Equatable, Sendable {
+        let parameterCode: String
+        let enteredValue: Double
+        let enteredUnitID: String
+        var analysisStage: String? = nil
+        var analysisMethod: String? = nil
+        var analysisInstrument: String? = nil
+        var analyzedAt: Date? = nil
+        var fieldExceptionReason: String? = nil
+    }
+
+    let revisionID: UUID
+    let revisionNumber: Int
+    let createdAt: Date
+    var collectedAt: Date
+    var latitude: Double? = nil
+    var longitude: Double? = nil
+    var accuracyMeters: Double? = nil
+    var collector = ""
+    var testType = ""
+    var testTypeOther: String? = nil
+    var method = ""
+    var instrument: String? = nil
+    var notes: String? = nil
+    var weatherCondition: String? = nil
+    var flowCondition: String? = nil
+    var waterClarity: String? = nil
+    var precipitation: String? = nil
+    var riparianBuffer: String? = nil
+    var airTemperatureEnteredValue: Double? = nil
+    var airTemperatureEnteredUnit: String? = nil
+    var organization: String? = nil
+    var collectionStage: String? = nil
+    var temperatureEnteredValue: Double? = nil
+    var temperatureEnteredUnit: String? = nil
+    var readings: [Reading] = []
+    /// When the server last stored a write to the visit (the parent's updated_at).
+    var serverSavedAt: Date? = nil
+
+    /// The newest of several N+1 drafts by created_at, as the lab picks it; equal times fall back to the
+    /// revision ID so every reader picks the same one.
+    static func newest(_ candidates: [(id: String, createdAt: Date?)]) -> String? {
+        candidates.max { left, right in
+            let a = left.createdAt ?? .distantPast, b = right.createdAt ?? .distantPast
+            return a == b ? left.id < right.id : a < b
+        }?.id
+    }
+
+    /// Reads a revision document and its measurements. Returns nil when the document is not a usable
+    /// draft, so the phone starts a fresh one instead of opening something it cannot read.
+    static func parse(id: String, revision data: [String: Any], measurements: [[String: Any]], serverSavedAt: Date?) -> RemoteCorrectionDraft? {
+        guard let revisionID = UUID(uuidString: id), data["revision_status"] as? String == "DRAFT",
+              let number = data["revision_no"] as? Int,
+              let created = date(data["created_at"]), let collected = date(data["collected_at"])
+        else { return nil }
+        var value = RemoteCorrectionDraft(revisionID: revisionID, revisionNumber: number, createdAt: created, collectedAt: collected)
+        value.latitude = double(data["latitude"]); value.longitude = double(data["longitude"]); value.accuracyMeters = double(data["gps_accuracy_m"])
+        value.collector = data["data_collected_by"] as? String ?? ""
+        value.testType = data["test_type"] as? String ?? ""
+        value.testTypeOther = data["test_type_other"] as? String
+        value.method = data["method_name"] as? String ?? ""
+        value.instrument = data["instrument_name"] as? String
+        value.notes = data["field_notes_original"] as? String
+        value.weatherCondition = data["weather_condition"] as? String
+        value.flowCondition = data["flow_condition"] as? String
+        value.waterClarity = data["water_clarity"] as? String
+        value.precipitation = data["precipitation"] as? String
+        value.riparianBuffer = data["riparian_buffer"] as? String
+        value.airTemperatureEnteredValue = double(data["air_temp_entered_value"])
+        value.airTemperatureEnteredUnit = data["air_temp_entered_unit"] as? String
+        value.organization = data["collector_organization"] as? String
+        value.collectionStage = data["collection_stage"] as? String
+        value.temperatureEnteredValue = double(data["temp_entered_value"])
+        value.temperatureEnteredUnit = data["temp_entered_unit"] as? String
+        value.readings = measurements.compactMap { row in
+            guard let code = row["parameter_code"] as? String, let entered = double(row["entered_value"]) else { return nil }
+            return Reading(
+                parameterCode: code, enteredValue: entered, enteredUnitID: row["entered_unit_code"] as? String ?? "",
+                analysisStage: row["analysis_stage"] as? String, analysisMethod: row["method_name"] as? String,
+                analysisInstrument: row["instrument_name"] as? String, analyzedAt: date(row["analyzed_at"]),
+                fieldExceptionReason: row["field_exception_reason"] as? String
+            )
+        }
+        value.serverSavedAt = serverSavedAt
+        return value
+    }
+
+    private static func date(_ value: Any?) -> Date? {
+        if let timestamp = value as? Timestamp { return timestamp.dateValue() }
+        return value as? Date
+    }
+
+    private static func double(_ value: Any?) -> Double? {
+        if let number = value as? Double { return number }
+        if let number = value as? Int { return Double(number) }
+        return (value as? NSNumber)?.doubleValue
+    }
+}
+
 @MainActor protocol RemoteMobileRepository: AnyObject {
     func signIn(email: String, password: String) async throws -> User
     func signInWithGoogle(presenting viewController: UIViewController) async throws -> User
@@ -1197,6 +1300,13 @@ struct CreatedAccount {
     func saveFieldDraft(_ snapshot: CanonicalSnapshot) async throws
     func sync(_ snapshot: CanonicalSnapshot) async throws -> WorkflowState
     func listen(ownerUID: String, onWeb: @escaping @MainActor (UUID, Int, WorkflowState) -> Void, onChange: @escaping @MainActor (UUID, WorkflowState, String?, ValidationSummary?, [ValidationFlag]) -> Void) -> ListenerRegistration
+    /// The collector's own newest DRAFT revision `revisionNumber` of a visit that waits for a correction,
+    /// or nil when there is none (or the visit is no longer the phone's to write).
+    func openCorrectionDraft(submissionID: UUID, ownerUID: String, revisionNumber: Int) async throws -> RemoteCorrectionDraft?
+}
+
+extension RemoteMobileRepository {
+    func openCorrectionDraft(submissionID: UUID, ownerUID: String, revisionNumber: Int) async throws -> RemoteCorrectionDraft? { nil }
 }
 
 @MainActor final class FirebaseMobileService: RemoteMobileRepository {
@@ -1378,6 +1488,32 @@ struct CreatedAccount {
             batch.setData(FirebaseMapper.measurement(measurement, in: snapshot), forDocument: row)
         }
         try await batch.commit()
+    }
+
+    func openCorrectionDraft(submissionID: UUID, ownerUID: String, revisionNumber: Int) async throws -> RemoteCorrectionDraft? {
+        guard Auth.auth().currentUser?.uid == ownerUID else { throw SyncFailure.signIn }
+        let submission = firestore.collection("submissions").document(submissionID.uuidString.lowercased())
+        let parent = try await submission.getDocument(source: .server)
+        guard parent.exists, parent.get("collector_user_id") as? String == ownerUID,
+              parent.get("status") as? String == "NEEDS_CORRECTION",
+              (parent.get("current_revision_no") as? Int).map({ $0 + 1 }) == revisionNumber,
+              !ServerOwnership.deskOwned(parent.data() ?? [:])
+        else { return nil }
+        // Equality filters only, so no composite index is needed; the newest is chosen here.
+        let drafts = try await submission.collection("revisions")
+            .whereField("collector_user_id", isEqualTo: ownerUID)
+            .whereField("revision_status", isEqualTo: "DRAFT")
+            .whereField("revision_no", isEqualTo: revisionNumber)
+            .getDocuments(source: .server)
+        let candidates = drafts.documents.map { (id: $0.documentID, createdAt: ($0.get("created_at") as? Timestamp)?.dateValue()) }
+        guard let newestID = RemoteCorrectionDraft.newest(candidates),
+              let newest = drafts.documents.first(where: { $0.documentID == newestID })
+        else { return nil }
+        let measurements = try await newest.reference.collection("measurements").getDocuments(source: .server)
+        return RemoteCorrectionDraft.parse(
+            id: newest.documentID, revision: newest.data(), measurements: measurements.documents.map { $0.data() },
+            serverSavedAt: (parent.get("updated_at") as? Timestamp)?.dateValue()
+        )
     }
 
     /// Media capture is deferred for this release, so `snapshot.attachments` is always empty for a new

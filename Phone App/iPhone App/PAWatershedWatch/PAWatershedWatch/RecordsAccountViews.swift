@@ -188,9 +188,14 @@ struct ObservationDetailContent: View {
         .safeAreaInset(edge: .bottom) {
             if record.workflow == .needsCorrection && record.sync == .synced {
                 ActionShelf {
-                    PrimaryActionButton(title: "Create Correction Revision", systemImage: "doc.badge.plus") {
-                        if model.startCorrection(for: record) {
-                            model.recentPath.append(.correction(record.id))
+                    PrimaryActionButton(
+                        title: model.isCheckingCorrection ? "Checking for a Started Correction" : "Create Correction Revision",
+                        systemImage: "doc.badge.plus", isEnabled: !model.isCheckingCorrection
+                    ) {
+                        Task {
+                            if await model.beginCorrection(for: record) {
+                                model.recentPath.append(.correction(record.id))
+                            }
                         }
                     }
                     .accessibilityIdentifier("detail.correct")
@@ -776,8 +781,10 @@ struct SubmissionDiscussionSection: View {
     }
 
     private func startCorrection() {
-        if model.startCorrection(for: record) {
-            model.recentPath.append(.correction(record.id))
+        Task {
+            if await model.beginCorrection(for: record) {
+                model.recentPath.append(.correction(record.id))
+            }
         }
     }
 

@@ -653,6 +653,202 @@ final class FieldSyncTests: XCTestCase {
 
     // MARK: - Fixtures
 
+    // MARK: Reusing the collector's own correction draft
+
+    /// A visit waiting for a correction, submitted from this account and confirmed by the server.
+    @MainActor
+    private static func recordNeedingCorrection(_ container: ModelContainer) throws -> ObservationDraft {
+        let store = LocalMobileStore(context: container.mainContext)
+        try store.replaceSites([site, otherSite])
+        let original = completeDraft()
+        original[valueFor: .nitrate] = "1.2"
+        original.analysisDetails = [.nitrate: AnalysisProvenance(stage: "LAB", method: "Ion chromatography", instrument: "IC-2", analyzedAt: original.date.addingTimeInterval(86_400))]
+        try store.persist(try original.canonicalSnapshot(), workflow: .submitted, sync: .synced, note: "Submitted")
+        try store.updateRemoteState(ownerUID: original.ownerUID, submissionID: original.id, workflow: .needsCorrection, sync: .synced, correctionReason: "Check the pH reading", validation: nil, flags: [])
+        return original
+    }
+
+    /// The server's copy of a correction draft started before a reinstall or on another phone.
+    @MainActor
+    private static func serverDraft(for original: ObservationDraft, revisionID: UUID = UUID(), savedAt: Date = Date(timeIntervalSince1970: 1_754_700_000)) -> RemoteCorrectionDraft {
+        var value = RemoteCorrectionDraft(revisionID: revisionID, revisionNumber: 2, createdAt: Date(timeIntervalSince1970: 1_754_690_000), collectedAt: original.date)
+        value.latitude = 40.7934; value.longitude = -77.86; value.accuracyMeters = 4.2
+        value.collector = "Test Collector"; value.testType = TestType.fieldInstrument.contractValue
+        value.method = "Calibrated multiparameter field meter"; value.instrument = "Fixture meter"
+        value.notes = "Rechecked the meter against the buffer."
+        value.weatherCondition = "Unknown"; value.flowCondition = "Unknown"; value.waterClarity = "Unknown"; value.precipitation = "Unknown"
+        value.collectionStage = CollectionStage.fieldCollected.rawValue
+        value.temperatureEnteredValue = 68; value.temperatureEnteredUnit = "F"
+        value.readings = [
+            .init(parameterCode: "PH", enteredValue: 7.6, enteredUnitID: MeasurementKind.ph.defaultUnit.id, analysisStage: "FIELD", analysisMethod: "Calibrated multiparameter field meter"),
+            .init(parameterCode: "NITRATE_MG_L", enteredValue: 1.25, enteredUnitID: MeasurementKind.nitrate.defaultUnit.id, analysisStage: "LAB",
+                  analysisMethod: "Ion chromatography", analysisInstrument: "IC-2", analyzedAt: original.date.addingTimeInterval(90_000)),
+        ]
+        value.serverSavedAt = savedAt
+        return value
+    }
+
+    /// After a reinstall or on a second phone there is no local copy. The phone opens the collector's own
+    /// N+1 draft from the server, with its revision ID and the values saved there, and sends nothing new.
+    @MainActor
+    func testACorrectionWithNoLocalCopyContinuesTheServerDraft() async throws {
+        let container = try MobileModelContainer.make(inMemory: true)
+        let original = try Self.recordNeedingCorrection(container)
+        let remote = FakeFieldRemote()
+        let serverID = UUID()
+        remote.correctionDraft = Self.serverDraft(for: original, revisionID: serverID)
+        let model = Self.model(container, remote)
+        let record = try XCTUnwrap(model.record(id: original.id))
+
+        let opened = await model.beginCorrection(for: record)
+        XCTAssertTrue(opened)
+        XCTAssertEqual(remote.correctionLookups.map { $0.revisionNumber }, [2])
+        XCTAssertEqual(remote.correctionLookups.map { $0.submissionID }, [original.id])
+        let correction = try XCTUnwrap(model.draft)
+        XCTAssertEqual(correction.revisionID, serverID, "the server draft's ID is reused, not a new one")
+        XCTAssertEqual(correction.createdAt, Date(timeIntervalSince1970: 1_754_690_000))
+        XCTAssertEqual(correction.revisionNumber, 2)
+        XCTAssertTrue(correction.isCorrection)
+        XCTAssertEqual(correction.baseRevision, 1)
+        XCTAssertEqual(correction.values[.ph], "7.6", "the server copy's edit, not revision 1's 7.2")
+        XCTAssertEqual(correction.values[.temperature], "68")
+        XCTAssertEqual(correction.selectedUnits[.temperature], .fahrenheit)
+        XCTAssertEqual(correction.values[.nitrate], "1.25")
+        XCTAssertEqual(correction.analysisDetails[.nitrate]?.analyzedAt, original.date.addingTimeInterval(90_000))
+        XCTAssertEqual(correction.notes, "Rechecked the meter against the buffer.")
+        XCTAssertNotNil(correction.fieldCollectedAt)
+        XCTAssertEqual(model.workflowState, .needsCorrection)
+
+        // The phone already matches the server: nothing is sent until the collector edits it.
+        model.connection = .online
+        model.resumeSending()
+        try await Task.sleep(nanoseconds: 300_000_000)
+        XCTAssertTrue(remote.savedDrafts.isEmpty)
+        XCTAssertEqual(model.fieldHandoff, .ready)
+
+        // An edit goes to the same draft on the server.
+        correction[valueFor: .ph] = "7.7"
+        model.synchronizeFieldDraft()
+        let sent = await eventually { remote.savedDrafts.count == 1 }
+        XCTAssertTrue(sent)
+        XCTAssertEqual(remote.savedDrafts.first?.revisionID, serverID)
+        XCTAssertEqual(remote.savedDrafts.first?.revisionNumber, 2)
+        XCTAssertTrue(remote.savedDrafts.first?.correction == true)
+
+        // Reopening it later uses the phone's copy and does not ask the server again.
+        model.finishStatus()
+        let began1 = await model.beginCorrection(for: record)
+        XCTAssertTrue(began1)
+        XCTAssertEqual(model.draft?.revisionID, serverID)
+        XCTAssertEqual(remote.correctionLookups.count, 1)
+    }
+
+    /// A correction already begun on this phone is reopened as it is: the server is not asked and its
+    /// own revision ID is kept.
+    @MainActor
+    func testALocalCorrectionIsReopenedWithoutAskingTheServer() async throws {
+        let container = try MobileModelContainer.make(inMemory: true)
+        let original = try Self.recordNeedingCorrection(container)
+        let remote = FakeFieldRemote()
+        remote.correctionDraft = Self.serverDraft(for: original)
+        let model = Self.model(container, remote)
+        let record = try XCTUnwrap(model.record(id: original.id))
+        model.connection = .offline
+        let began2 = await model.beginCorrection(for: record)
+        XCTAssertTrue(began2)
+        let local = try XCTUnwrap(model.draft)
+        local[valueFor: .ph] = "7.9"
+        XCTAssertTrue(remote.correctionLookups.isEmpty, "offline, the server is not asked")
+        XCTAssertNotEqual(local.revisionID, remote.correctionDraft?.revisionID)
+
+        model.finishStatus()
+        model.connection = .online
+        let began3 = await model.beginCorrection(for: record)
+        XCTAssertTrue(began3)
+        XCTAssertEqual(model.draft?.revisionID, local.revisionID)
+        XCTAssertEqual(model.draft?.values[.ph], "7.9")
+        XCTAssertTrue(remote.correctionLookups.isEmpty)
+    }
+
+    /// With no draft on the server, or when the server cannot be reached, a new revision ID is made as before.
+    @MainActor
+    func testANewCorrectionDraftIsStartedWhenTheServerHasNone() async throws {
+        let container = try MobileModelContainer.make(inMemory: true)
+        let original = try Self.recordNeedingCorrection(container)
+        let remote = FakeFieldRemote()
+        let model = Self.model(container, remote)
+        let record = try XCTUnwrap(model.record(id: original.id))
+        let began4 = await model.beginCorrection(for: record)
+        XCTAssertTrue(began4)
+        let started = try XCTUnwrap(model.draft)
+        XCTAssertEqual(remote.correctionLookups.count, 1)
+        XCTAssertNotEqual(started.revisionID, original.revisionID)
+        XCTAssertEqual(started.values[.ph], "7.2", "starts from revision 1")
+        XCTAssertNil(started.fieldCollectedAt)
+
+        let other = try XCTUnwrap(LocalMobileStore(context: container.mainContext).loadDraft(ownerUID: "collector-a", submissionID: original.id, sites: []))
+        XCTAssertEqual(other.revisionID, started.revisionID)
+        try LocalMobileStore(context: container.mainContext).deleteDraft(ownerUID: "collector-a", submissionID: original.id)
+        model.finishStatus()
+        remote.correctionFailure = NSError(domain: FirestoreErrorDomain, code: 14)
+        let began5 = await model.beginCorrection(for: record)
+        XCTAssertTrue(began5)
+        XCTAssertNotEqual(model.draft?.revisionID, started.revisionID, "an unreachable server starts a new draft")
+        XCTAssertEqual(model.draft?.values[.ph], "7.2")
+    }
+
+    /// The lab and the phones agree on which N+1 draft is current: the newest by created_at.
+    @MainActor
+    func testTheNewestServerDraftIsChosenAndOnlyDraftsAreRead() throws {
+        let early = Date(timeIntervalSince1970: 1_000), late = Date(timeIntervalSince1970: 2_000)
+        XCTAssertEqual(RemoteCorrectionDraft.newest([(id: "a", createdAt: early), (id: "b", createdAt: late), (id: "c", createdAt: nil)]), "b")
+        XCTAssertEqual(RemoteCorrectionDraft.newest([(id: "a", createdAt: late), (id: "b", createdAt: late)]), "b", "equal times pick the same one everywhere")
+        XCTAssertNil(RemoteCorrectionDraft.newest([]))
+
+        let id = UUID()
+        let revision: [String: Any] = [
+            "revision_status": "DRAFT", "revision_no": 3, "created_at": Timestamp(date: early), "collected_at": Timestamp(date: early),
+            "latitude": 40.79, "longitude": -77.86, "gps_accuracy_m": 5, "data_collected_by": "Test Collector",
+            "test_type": "Penn State Lab", "method_name": "Lab method", "instrument_name": NSNull(),
+            "temp_entered_value": 18.5, "temp_entered_unit": "C", "air_temp_entered_value": NSNull(), "collection_stage": "LAB_COMPLETED",
+        ]
+        let rows: [[String: Any]] = [[
+            "parameter_code": "CHLORIDE_MG_L", "entered_value": 30, "entered_unit_code": MeasurementKind.chloride.defaultUnit.id,
+            "analysis_stage": "LAB", "method_name": "Titration", "instrument_name": NSNull(), "analyzed_at": Timestamp(date: late), "field_exception_reason": NSNull(),
+        ]]
+        let parsed = try XCTUnwrap(RemoteCorrectionDraft.parse(id: id.uuidString.lowercased(), revision: revision, measurements: rows, serverSavedAt: late))
+        XCTAssertEqual(parsed.revisionID, id)
+        XCTAssertEqual(parsed.revisionNumber, 3)
+        XCTAssertEqual(parsed.accuracyMeters, 5)
+        XCTAssertNil(parsed.instrument)
+        XCTAssertEqual(parsed.temperatureEnteredValue, 18.5)
+        XCTAssertEqual(parsed.readings.first?.enteredValue, 30)
+        XCTAssertEqual(parsed.readings.first?.analyzedAt, late)
+        XCTAssertNil(parsed.readings.first?.analysisInstrument)
+
+        var submitted = revision; submitted["revision_status"] = "SUBMITTED"
+        XCTAssertNil(RemoteCorrectionDraft.parse(id: id.uuidString, revision: submitted, measurements: rows, serverSavedAt: late), "a submitted revision is never reopened")
+        XCTAssertNil(RemoteCorrectionDraft.parse(id: "not-an-id", revision: revision, measurements: rows, serverSavedAt: late))
+    }
+
+    /// A server draft for another revision number is never opened as this record's correction.
+    @MainActor
+    func testAServerDraftForAnotherRevisionIsNotOpened() async throws {
+        let container = try MobileModelContainer.make(inMemory: true)
+        let original = try Self.recordNeedingCorrection(container)
+        let remote = FakeFieldRemote()
+        var stale = Self.serverDraft(for: original)
+        stale = RemoteCorrectionDraft(revisionID: stale.revisionID, revisionNumber: 5, createdAt: stale.createdAt, collectedAt: stale.collectedAt)
+        remote.correctionDraft = stale
+        let model = Self.model(container, remote)
+        let record = try XCTUnwrap(model.record(id: original.id))
+        XCTAssertNil(AppModel.correctionDraft(from: record, server: stale))
+        let began6 = await model.beginCorrection(for: record)
+        XCTAssertTrue(began6)
+        XCTAssertNotEqual(model.draft?.revisionID, stale.revisionID)
+        XCTAssertEqual(model.draft?.revisionNumber, 2)
+    }
+
     @MainActor
     private static func model(_ container: ModelContainer, _ remote: FakeFieldRemote) -> AppModel {
         try? LocalMobileStore(context: container.mainContext).replaceSites([site, otherSite])
@@ -747,6 +943,10 @@ private final class FakeFieldRemote: RemoteMobileRepository {
     private(set) var savedDrafts: [CanonicalSnapshot] = []
     private(set) var draftAttempts = 0
     private(set) var syncCalls = 0
+    /// The collector's own correction draft the stand-in server holds, and the lookups made for it.
+    var correctionDraft: RemoteCorrectionDraft?
+    var correctionFailure: Error?
+    private(set) var correctionLookups: [(submissionID: UUID, revisionNumber: Int)] = []
 
     func signIn(email: String, password: String) async throws -> User { throw UnusedFieldCall() }
     func signInWithGoogle(presenting viewController: UIViewController) async throws -> User { throw UnusedFieldCall() }
@@ -775,5 +975,11 @@ private final class FakeFieldRemote: RemoteMobileRepository {
 
     func listen(ownerUID: String, onWeb: @escaping @MainActor (UUID, Int, WorkflowState) -> Void, onChange: @escaping @MainActor (UUID, WorkflowState, String?, ValidationSummary?, [ValidationFlag]) -> Void) -> ListenerRegistration {
         SilentListener()
+    }
+
+    func openCorrectionDraft(submissionID: UUID, ownerUID: String, revisionNumber: Int) async throws -> RemoteCorrectionDraft? {
+        correctionLookups.append((submissionID, revisionNumber))
+        if let failure = correctionFailure { correctionFailure = nil; throw failure }
+        return correctionDraft
     }
 }

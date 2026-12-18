@@ -1488,34 +1488,77 @@ final class AppModel {
         homePath = []
     }
 
-    @discardableResult
-    func startCorrection(for record: ObservationRecord) -> Bool {
+    /// Why a correction cannot be started for this record now, or nil when it can.
+    private func correctionBlocker(for record: ObservationRecord) -> String? {
         guard record.workflow == .needsCorrection, record.ownerUID == ownerUID else {
-            workflowError = "This record cannot be corrected from the current account."
-            return false
+            return "This record cannot be corrected from the current account."
         }
         guard record.sync == .synced else {
-            workflowError = "A correction revision is already saved on this phone but has not been confirmed by the archive. Retry that sync before creating another revision."
-            if connection == .online { retrySync(recordID: record.id) }
+            return "A correction revision is already saved on this phone but has not been confirmed by the archive. Retry that sync before creating another revision."
+        }
+        return nil
+    }
+
+    /// The correction already begun on this phone for revision N+1, if any.
+    private func localCorrection(for record: ObservationRecord) -> ObservationDraft? {
+        let begun = try? store.loadDraft(ownerUID: record.ownerUID, submissionID: record.id, sites: sites)
+        return begun.flatMap { $0.isCorrection && $0.revisionNumber == record.revision + 1 ? $0 : nil }
+    }
+
+    /// True while the phone asks the server for a correction draft this account already started.
+    private(set) var isCheckingCorrection = false
+
+    /// Opens the correction for a record. With no copy on this phone it first asks the server for the
+    /// collector's own open N+1 draft (started before a reinstall or on another phone) and continues that
+    /// one, so the visit never gains a second correction draft. Offline, or when the server cannot be
+    /// reached in time, a new draft is started as before.
+    func beginCorrection(for record: ObservationRecord) async -> Bool {
+        if correctionBlocker(for: record) != nil { return startCorrection(for: record) }
+        guard localCorrection(for: record) == nil, connection == .online, remote != nil, !isCheckingCorrection else {
+            return startCorrection(for: record)
+        }
+        isCheckingCorrection = true
+        defer { isCheckingCorrection = false }
+        let submissionID = record.id, owner = record.ownerUID, number = record.revision + 1
+        let server = try? await SyncDeadline.run(seconds: 10) { [weak self] in
+            guard let remote = self?.remote else { throw SyncFailure.connection }
+            return try await remote.openCorrectionDraft(submissionID: submissionID, ownerUID: owner, revisionNumber: number)
+        }
+        // The collector may have opened another visit or signed out while the phone waited.
+        guard ownerUID == owner else { return false }
+        return startCorrection(for: record, server: server)
+    }
+
+    @discardableResult
+    func startCorrection(for record: ObservationRecord, server: RemoteCorrectionDraft? = nil) -> Bool {
+        if let problem = correctionBlocker(for: record) {
+            workflowError = problem
+            if record.workflow == .needsCorrection, record.ownerUID == ownerUID, connection == .online { retrySync(recordID: record.id) }
             return false
         }
-        // Reopen a correction already begun instead of starting over and losing it.
-        let begun = try? store.loadDraft(ownerUID: record.ownerUID, submissionID: record.id, sites: sites)
-        let correction = begun.flatMap { $0.isCorrection && $0.revisionNumber == record.revision + 1 ? $0 : nil } ?? Self.correctionDraft(from: record)
+        // Reopen a correction already begun on this phone instead of starting over and losing it. Its own
+        // revision ID is kept: it never replaces a draft another phone sent.
+        let begun = localCorrection(for: record)
+        let fromServer = begun == nil ? server.flatMap { Self.correctionDraft(from: record, server: $0) } : nil
+        let correction = begun ?? fromServer ?? Self.correctionDraft(from: record)
         draft = correction
         attachAutosave(to: correction)
         saveDraft(correction)
+        if let fromServer, let ownerUID {
+            // The phone's copy is the server's copy: nothing to send until the collector edits it.
+            recordDelivery(DraftDelivery(submissionID: fromServer.id, state: .ready, receivedSavedAt: fromServer.lastSaved, triedSavedAt: fromServer.lastSaved, remoteSiteID: fromServer.site?.id), ownerUID: ownerUID)
+        }
         workflowState = .needsCorrection
-        syncState = .savedLocally
+        syncState = fromServer == nil ? .savedLocally : .synced
         return true
     }
 
     /// Revision N+1 of a record, starting from everything the collector recorded in revision N, including
     /// laboratory analysis details. Revision N itself is never changed.
-    static func correctionDraft(from record: ObservationRecord) -> ObservationDraft {
+    static func correctionDraft(from record: ObservationRecord, revisionID: UUID = UUID(), createdAt: Date = .now) -> ObservationDraft {
         let correction = ObservationDraft(
-            id: record.id, eventID: record.eventID, revisionID: UUID(), revisionNumber: record.revision + 1,
-            ownerUID: record.ownerUID
+            id: record.id, eventID: record.eventID, revisionID: revisionID, revisionNumber: record.revision + 1,
+            ownerUID: record.ownerUID, createdAt: createdAt
         )
         correction.site = record.site
         correction.date = record.date
@@ -1540,6 +1583,63 @@ final class AppModel {
         correction.isCorrection = true
         correction.baseRevision = record.revision
         correction.correctionReason = record.correctionReason
+        return correction
+    }
+
+    /// The collector's own N+1 draft from the server, opened with its revision ID and creation time so
+    /// later saves update that draft. Values come from the server copy, not from revision N, so an edit
+    /// made on another phone or before a reinstall is never replaced by the older submitted values.
+    /// Returns nil when the server draft is not this record's next revision.
+    static func correctionDraft(from record: ObservationRecord, server: RemoteCorrectionDraft) -> ObservationDraft? {
+        guard server.revisionNumber == record.revision + 1 else { return nil }
+        let correction = correctionDraft(from: record, revisionID: server.revisionID, createdAt: server.createdAt)
+        correction.date = server.collectedAt
+        correction.collector = server.collector.isEmpty ? record.collector : server.collector
+        correction.weatherCondition = server.weatherCondition ?? ""
+        correction.flowCondition = server.flowCondition ?? ""
+        correction.waterClarity = server.waterClarity ?? ""
+        correction.precipitation = server.precipitation ?? ""
+        correction.riparianBuffer = server.riparianBuffer ?? ""
+        correction.airTemperature = server.airTemperatureEnteredValue.map(LocalMobileStore.entry) ?? ""
+        correction.airTemperatureUnit = server.airTemperatureEnteredUnit == "F" ? .fahrenheit : .celsius
+        correction.organization = server.organization ?? ""
+        correction.latitude = server.latitude
+        correction.longitude = server.longitude
+        correction.accuracyMeters = server.accuracyMeters
+        correction.gpsState = (server.accuracyMeters ?? .infinity) <= 20 ? .good : .poor
+        correction.testType = TestType.contract(server.testType) ?? record.testType
+        correction.testTypeOther = server.testTypeOther ?? ""
+        correction.method = correction.testType == .other ? "" : server.method
+        correction.instrument = correction.testType == .other ? "" : (server.instrument ?? "")
+        correction.notes = server.notes ?? ""
+        var values: [MeasurementKind: String] = [:]
+        var units: [MeasurementKind: MeasurementUnit] = [:]
+        var analysis: [MeasurementKind: AnalysisProvenance] = [:]
+        if let temperature = server.temperatureEnteredValue {
+            values[.temperature] = LocalMobileStore.entry(temperature)
+            units[.temperature] = server.temperatureEnteredUnit == "F" ? .fahrenheit : .celsius
+        }
+        for reading in server.readings {
+            guard let kind = MeasurementKind.allCases.first(where: { $0.productionSpec.code == reading.parameterCode }) else { continue }
+            values[kind] = LocalMobileStore.entry(reading.enteredValue)
+            units[kind] = kind.unitOptions.first { $0.id == reading.enteredUnitID } ?? kind.defaultUnit
+            if kind.needsAnalysisProvenance, let stage = reading.analysisStage {
+                analysis[kind] = AnalysisProvenance(
+                    stage: stage, method: reading.analysisMethod ?? "", instrument: reading.analysisInstrument ?? "",
+                    analyzedAt: reading.analyzedAt, fieldExceptionReason: reading.fieldExceptionReason ?? ""
+                )
+            }
+        }
+        correction.values = values
+        correction.selectedUnits = units
+        correction.analysisDetails = analysis
+        let stage = server.collectionStage.flatMap(CollectionStage.init(rawValue:)) ?? .fieldCollected
+        correction.collectionStage = stage
+        // The server holds it because the field collection was saved; a lab-completed copy says so too.
+        let saved = server.serverSavedAt ?? server.createdAt
+        correction.fieldCollectedAt = saved
+        correction.labCompletedAt = stage == .labCompleted ? saved : nil
+        correction.lastSaved = saved
         return correction
     }
 
