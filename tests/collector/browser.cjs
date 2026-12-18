@@ -487,6 +487,11 @@ const cell = (page, site, day, title) =>
     [site, day, title],
   );
 const shown = async (page, ...at) => (await page.locator('#' + (await cell(page, ...at))).evaluate((el) => el.firstChild?.nodeType === 3 ? el.firstChild.textContent : ''));
+// The notice from an earlier save stays on screen, so a save is finished only when nothing waits.
+const savedAll = async (page) => {
+  await wait(page, button(page, 'Saved'));
+  await wait(page, page.getByText('1 visit saved as drafts', { exact: false }));
+};
 async function spreadsheet(page) {
   const creek = ['Mill Creek', '2026-07-29'], cedar = ['Cedar Run', '2026-08-04'];
   const grid = page.getByRole('grid');
@@ -520,7 +525,7 @@ async function spreadsheet(page) {
   await wait(page, ask.getByText('Published values stay as they are', { exact: false }));
   await view(page, 'sheet-correction');
   await button(page, 'Save drafts').click();
-  await wait(page, page.getByText('1 visit saved as drafts', { exact: false }));
+  await savedAll(page);
   const visit = (await db.collection('submissions').where('site_id', '==', 'brook-0').get()).docs.find((d) => d.get('latest_collected_at').toDate().toISOString().startsWith('2026-07-29'));
   assert.equal(visit.get('status'), 'PUBLISHED', 'the published record stays published');
   assert.equal(visit.get('current_revision_no'), 1);
@@ -542,7 +547,7 @@ async function spreadsheet(page) {
   await page.waitForFunction(() => document.querySelectorAll('.sheet-row').length === 11);
   await page.waitForFunction(() => [...document.querySelectorAll('.sheet-cell[data-tone=changed]')].some((c) => c.textContent.startsWith('0.31')));
   await button(page, 'Save 1 visit').click();
-  await wait(page, page.getByText('1 visit saved as drafts', { exact: false }));
+  await savedAll(page);
   // A real conflict: this desk and a phone change the same cell. Saving waits for a deliberate choice,
   // and choosing keeps every other unsaved cell in the visit.
   const saved = async (code) => {
@@ -577,7 +582,7 @@ async function spreadsheet(page) {
   assert.equal(await shown(page, ...creek, 'Sulfate'), '8.4', 'resolving keeps the other unsaved cell');
   assert.equal(await page.getByRole('alert').getByText('conflicting changes', { exact: false }).count(), 0);
   await button(page, 'Save 1 visit').click();
-  await wait(page, page.getByText('1 visit saved as drafts', { exact: false }));
+  await savedAll(page);
   assert.equal((await saved('TDS_MG_L')).get('entered_value'), 46);
   assert.equal((await saved('SULFATE_MG_L')).get('entered_value'), 8.4);
   // The other choice asks first, then keeps the desk value over the phone's.
@@ -587,7 +592,7 @@ async function spreadsheet(page) {
   assert.equal(await shown(page, ...creek, 'TDS'), '47');
   assert.notEqual(await tone('TDS'), 'conflict');
   await button(page, 'Save 1 visit').click();
-  await wait(page, page.getByText('1 visit saved as drafts', { exact: false }));
+  await savedAll(page);
   assert.equal((await saved('TDS_MG_L')).get('entered_value'), 47);
   assert.equal((await saved('SULFATE_MG_L')).get('entered_value'), 8.6);
   assert.equal((await visit.ref.get()).get('status'), 'PUBLISHED', 'the published record still stays published');
@@ -631,7 +636,7 @@ async function spreadsheet(page) {
     await page.keyboard.press('Tab');
   }
   await page.keyboard.press('Meta+s');
-  await wait(page, page.getByText('1 visit saved as drafts', { exact: false }));
+  await savedAll(page);
   await page.waitForFunction(() => [...document.querySelectorAll('.sheet-row')].some((r) => r.children[2].textContent === '2026-08-30 09:15' && r.children[0].textContent === 'Draft'));
   await grid.focus();
   await page.emulateMedia({ colorScheme: 'dark' });
