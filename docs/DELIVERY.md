@@ -152,3 +152,13 @@ Use the checkout prerequisites and browser dependencies above. Keep local public
 - The publisher refuses an approval with no reviewer, or whose reviewer collected or edited the visit, before any ArcGIS write (`PUBLISH_FAILED`, `PUBLICATION_NOT_ELIGIBLE`).
 - Lab members now read attachment records and files, matching revisions and measurements, read only. `/import` uses the shared review area gate. The protected administrator address moved out of `profile/access.mjs` into the optional `PROTECTED_ADMIN_EMAILS` functions setting.
 - An invitation left APPLYING for 10 minutes can be marked failed on the People page. That changes no access. The administrator then checks the role and dismisses it.
+
+## December 18 • data-integrity review fixes
+
+- Branch `chatgpt/workspace-release-hardening`. The independent data review tests from `claude/review-data` now live in `tests/data-integrity/` and assert the fixed behaviour. CI runs them as `npm run test:data-integrity` in the backend job.
+- Workbook import reads a formula's saved 0 (ExcelJS drops it from `cell.value`). A filled-down formula with no saved result is refused instead of read as blank.
+- A new sheet row with a field reading and no field method saves. The reading's method is null instead of undefined.
+- The sheet keeps the newer version when its own save echo arrives first, and a change from elsewhere clears undo only for that visit.
+- One reading of result marks for the sheet, both imports and companion sheets (`workbook/qualifier.mjs`, copied to `web/lib`). Marks are kept as written and never become a number. Companion sheets read ISO text dates and report cells they cannot read. The reviewer import refuses a value that a companion sheet marks below detection, like the Collector import. No stored value or decision was changed.
+- Sheet: a bare number under a heading in another unit than the saved result is refused; NA or a dash over a saved result is refused; 13:30 AM is refused; workbook results keep a reading's stage, instrument, exception and notes. Exports put the time in its own column (empty for day-only visits) and round converted temperatures to the places entered plus one.
+- **Lab decisions, not made:** what ND means, a numeric rule for below-detection results, and entry of a 01:30 visit on the fall-back night (still refused).
