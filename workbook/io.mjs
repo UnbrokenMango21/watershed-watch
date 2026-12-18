@@ -10,13 +10,28 @@ export function cellValue(v) {
   if (v == null) return null;
   if (v instanceof Date) return v;
   if (typeof v === 'object') {
-    if ('error' in v || ('formula' in v && v.result == null)) throw new Error('Resolve Excel errors and recalculate formulas before importing.');
+    // A formula, or a filled-down copy of one (sharedFormula), with no saved result was never calculated.
+    if ('error' in v || (('formula' in v || 'sharedFormula' in v) && v.result == null)) throw new Error('Resolve Excel errors and recalculate formulas before importing.');
     if ('result' in v) return cellValue(v.result);
     if ('richText' in v) return v.richText.map((t) => t.text).join('');
     if ('text' in v) return v.text;
     return null;
   }
   return v;
+}
+
+/**
+ * One worksheet cell's value. ExcelJS's cell.value leaves out a formula's saved result when it is 0,
+ * false or empty text, so a measured 0 from a formula would read as "never calculated" or, for a
+ * filled-down formula, as a blank cell. The cell's own result keeps it.
+ */
+export function readCell(cell) {
+  if (cell?.type === ExcelJS.ValueType.Formula) {
+    const result = cell.result;
+    if (result == null || (typeof result === 'object' && 'error' in result)) throw new Error('Resolve Excel errors and recalculate formulas before importing.');
+    return cellValue(result);
+  }
+  return cellValue(cell?.value);
 }
 
 export function rowsFromCsvText(input) {
@@ -68,12 +83,12 @@ export async function rowsFromBuffer(buffer, fileName, sheetName) {
   const metadata = [];
   if (notes) {
     if (notes.rowCount > 500 || notes.columnCount > 50) throw new Error('Metadata sheet is too large.');
-    notes.eachRow(r => metadata.push(r.values.slice(1).map(cellValue).join(' ').trim()));
+    notes.eachRow(r => { const text = []; for (let c = 1; c < r.values.length; c += 1) text.push(readCell(r.getCell(c))); metadata.push(text.join(' ').trim()); });
     if (metadata.join('').length > 60000) throw new Error('Metadata text is too long.');
   }
   const rows = [];
   ws.eachRow({ includeEmpty: true }, (row, n) => {
-    const vals = []; for (let c = 1; c <= ws.columnCount; c += 1) vals.push(cellValue(row.getCell(c).value));
+    const vals = []; for (let c = 1; c <= ws.columnCount; c += 1) vals.push(readCell(row.getCell(c)));
     rows[n - 1] = vals;
   });
   return { metadata, sheet: ws.name, sheets: wb.worksheets.map((w) => w.name), rows: rows.map((r) => r ?? []) };
@@ -93,13 +108,13 @@ export async function belowDetectionFromBuffer(buffer, sites, { file = null } = 
     const ws = wb.getWorksheet(String(site.workbook_site_id));
     if (!ws) continue;
     const header = [];
-    ws.getRow(1).eachCell({ includeEmpty: true }, (cell, c) => { header[c] = normalizeHeader(cellValue(cell.value)); });
+    ws.getRow(1).eachCell({ includeEmpty: true }, (cell, c) => { header[c] = normalizeHeader(readCell(cell)); });
     ws.eachRow((row, n) => {
       if (n === 1) return;
-      const date = cellValue(row.getCell(1).value);
+      const date = readCell(row.getCell(1));
       if (!(date instanceof Date)) return;
       row.eachCell((cell, c) => {
-        const parsed = parseCell(cellValue(cell.value));
+        const parsed = parseCell(readCell(cell));
         if (parsed.state !== 'below_detection') return;
         const spec = COLUMN_SPECS.find((s) => s.kind === 'measurement' && s.match.includes(header[c]));
         if (!spec) return;
