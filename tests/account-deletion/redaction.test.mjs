@@ -41,8 +41,13 @@ test('deletion leaves no name in shared drafts, submitted desk history, messages
     await foreign.collection('messages').doc('m1').set({ sender_uid: uid, sender_display_name: NAME, text: 'lab note' });
     await db.doc(`siteCoordinateProposals/x-${uid}`).set({ submitted_by_uid: uid, submitted_by_display_name: NAME });
 
-    const result = await deleteOwnAccount({ db, auth: null, uid, role: 'COLLECTOR', data: { confirm: 'DELETE' }, serverTimestamp: ts });
+    // Storage stand-in: records which folders are removed.
+    const removed = [];
+    const bucket = { deleteFiles: async ({ prefix }) => { removed.push(prefix); } };
+    const result = await deleteOwnAccount({ db, auth: null, uid, role: 'COLLECTOR', data: { confirm: 'DELETE' }, serverTimestamp: ts, bucket });
     assert.equal(result.draftsDeleted, 1);
+    assert.deepEqual(removed, [`users/${uid}/submissions/p-${uid}/`], 'only the deleted personal draft loses its files');
+    assert.equal((await foreign.collection('messages').doc('m1').get()).get('text'), 'lab note', 'message text kept');
     assert.equal((await personal.get()).exists, false);
     assert.equal((await shared.get()).exists, true, 'shared lab draft kept');
     assert.equal((await shared.collection('revisions').doc('r1').collection('measurements').doc('m1').get()).get('value'), 7.1);
