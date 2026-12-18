@@ -114,7 +114,10 @@ export default function AuthGate({ children, area = null, bare = false }: { chil
       const isCurrent = sequence.begin();
       stopProfile();
       if (!user) { refreshed.current.clear(); setVerificationNotice(null); setState({ kind: 'signed-out' }); return; }
-      stopProfile = onSnapshot(doc(clientDb(), 'users', user.uid), async (snap) => {
+      // Metadata changes are included so the server's answer arrives even when it matches the cache. A
+      // new account has no profile yet; after the email is verified the token refresh starts a new
+      // listener whose first snapshot is that cached absence, and the server confirming it changes no data.
+      stopProfile = onSnapshot(doc(clientDb(), 'users', user.uid), { includeMetadataChanges: true }, async (snap) => {
         // An empty offline cache says nothing about the account, so wait for the server.
         if (!snap.exists() && snap.metadata.fromCache) {
           if (isCurrent()) setState({ kind: 'signed-in', user, step: 'refresh', level: null });
