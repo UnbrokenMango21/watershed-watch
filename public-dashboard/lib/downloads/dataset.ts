@@ -82,7 +82,7 @@ export function sitesCsv({ sites, records }: Dataset): string {
 export function dictionaryCsv({ records }: Dataset): string {
   const all = "measurements_long.csv; visits_wide.csv", every = `${all}; sites.csv`;
   const keys: string[][] = [
-    ["visit_id", all, "text", "", "", "", "One visit to one site: the site code and the sampling date. A second visit on the same day ends in _2."],
+    ["visit_id", all, "text", "", "", "", "Snapshot-local visit key: site code and sampling date; a second visit on the same day ends in _2. Not a persistent identifier across downloads."],
     ["site_code", every, "text", "", "", "", "Public site code."],
     ["site_name", every, "text", "", "", "", "Public site name."],
     ["sample_date", all, "date", "", "", "", "Sampling date in Pennsylvania (YYYY-MM-DD). Many records have no exact time, so no time is given."],
@@ -122,7 +122,8 @@ visits_wide.csv         One visit per row, one column per measurement. Best for 
 sites.csv               Site codes, names and published locations.
 data_dictionary.csv     Every column, its unit and reporting basis.
 
-Use visit_id to join the two reading files and site_code to add site details.
+Use visit_id to join the two reading files from this same download and site_code to add site details.
+Visit IDs are snapshot-local, not permanent identifiers. A later or filtered download may assign a different suffix to a visit.
 
 READING THE VALUES
 - An empty cell means the value was not measured or not published. It never means zero.
