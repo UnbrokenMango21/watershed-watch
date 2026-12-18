@@ -7,7 +7,7 @@ export const LEVEL_LABELS = {
   VOLUNTEER: 'Volunteer',
   LAB: 'Lab member',
   SUPERVISOR: 'Supervisor',
-  ADMIN: 'Administrator',
+  ADMIN: 'Admin',
 };
 const AREAS = {
   VOLUNTEER: [],

@@ -5,6 +5,7 @@ import { collection, onSnapshot, query, where } from 'firebase/firestore';
 import AuthGate, { useSession } from '@/components/AuthGate';
 import { accountAction, clientDb } from '@/lib/firebase-client';
 import { Notice } from '@/components/ui';
+import { explainError } from '@/lib/errors';
 
 interface Site { site_id: string; site_name_display?: string; latitude: number; longitude: number; active: boolean }
 interface Proposal {
@@ -82,14 +83,14 @@ function Locations() {
   const [busy, setBusy] = useState(false);
   const attempt = useRef<{ id: string; body: string } | null>(null);
   useEffect(() => {
-    const stopSites = onSnapshot(collection(clientDb(), 'siteCatalog'), snapshot => setSites(snapshot.docs.map(document => ({ ...document.data(), site_id: document.id }) as Site)), () => setError('The approved site catalog could not be loaded.'));
+    const stopSites = onSnapshot(collection(clientDb(), 'siteCatalog'), snapshot => setSites(snapshot.docs.map(document => ({ ...document.data(), site_id: document.id }) as Site)), () => setError('The approved site catalog could not be loaded. Check your connection, then reload the page.'));
     const source = collection(clientDb(), 'siteCoordinateProposals');
-    const stopProposals = onSnapshot(reviewer ? source : query(source, where('submitted_by_uid', '==', user.uid)), snapshot => setProposals(snapshot.docs.map(document => document.data() as Proposal)), () => setError('Coordinate proposals could not be loaded.'));
+    const stopProposals = onSnapshot(reviewer ? source : query(source, where('submitted_by_uid', '==', user.uid)), snapshot => setProposals(snapshot.docs.map(document => document.data() as Proposal)), () => setError('Coordinate proposals could not be loaded. Check your connection, then reload the page.'));
     return () => { stopSites(); stopProposals(); };
   }, [user.uid, reviewer]);
   async function perform(action: () => Promise<void>) {
     setBusy(true); setError(''); setMessage('');
-    try { await action(); } catch (cause) { setError(cause instanceof Error ? cause.message : 'The coordinate action could not be completed.'); }
+    try { await action(); } catch (cause) { setError(explainError(cause, 'The coordinate change was not saved. Reload the page to see its current state, then try again.')); }
     finally { setBusy(false); }
   }
   async function submit(event: FormEvent) {

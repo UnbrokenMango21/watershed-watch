@@ -627,8 +627,8 @@ enum DiscussionPresentation {
     static func role(_ raw: String) -> String {
         switch raw {
         case "COLLECTOR": String(localized: "Collector")
-        case "QC_REVIEWER": String(localized: "QC reviewer")
-        case "ADMIN": String(localized: "Administrator")
+        case "QC_REVIEWER": String(localized: "Supervisor")
+        case "ADMIN": String(localized: "Admin")
         default: String(localized: "Program participant")
         }
     }

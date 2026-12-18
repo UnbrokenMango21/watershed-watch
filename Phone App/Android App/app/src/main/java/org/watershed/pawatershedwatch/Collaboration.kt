@@ -31,8 +31,8 @@ enum class MessageKind(val backendValue: String, val label: String) {
 }
 
 fun senderRoleLabel(role: String?): String = when (role) {
-    "QC_REVIEWER" -> "QC reviewer"
-    "ADMIN" -> "Administrator"
+    "QC_REVIEWER" -> "Supervisor"
+    "ADMIN" -> "Admin"
     "COLLECTOR" -> "Collector"
     else -> "Participant"
 }

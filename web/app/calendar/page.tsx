@@ -69,7 +69,7 @@ function CalendarWorkspace() {
   const calendar = useMemo(() => (data ? buildVisitCalendar(data.submissions, data.sites, { year: shownYear, today }) : null), [data, shownYear, today]);
 
   if (!reviewer) {
-    return <main className="record-inner"><h1>Reviewer access required</h1><p>Only an active QC reviewer or administrator can open the sampling calendar.</p><a href="/review">Return to review</a></main>;
+    return <main className="record-inner"><h1>Supervisor access needed</h1><p>Only a supervisor or admin can open the sampling calendar. Ask an admin to change your role on the People page.</p><a href="/">Back to the workspace</a></main>;
   }
 
   const monthStarts = new Set(calendar?.months.map(m => m.week) ?? []);
@@ -78,7 +78,7 @@ function CalendarWorkspace() {
 
   return (
     <main className="record-inner" style={{ maxWidth: 'none', overflow: 'auto' }}>
-      <p><a href="/review">Back to the review workspace</a></p>
+      <p><a href="/review">Back to review</a></p>
       <h1>Sampling calendar</h1>
       <p className="muted" style={{ maxWidth: '72ch' }}>
         Every site by week, so gaps show up before they grow. Each dot is one visit; select it to open the record.
@@ -87,7 +87,7 @@ function CalendarWorkspace() {
       {state === 'loading' ? <p className="empty-inline" role="status">Loading visits…</p> : null}
       {state === 'error' ? (
         <>
-          <Notice kind="error" role="alert">The calendar could not be loaded. Your reviewer access may have changed, or the connection dropped.</Notice>
+          <Notice kind="error" role="alert">The calendar could not be loaded. Check your connection and try again. If it fails again, ask an admin to check your role.</Notice>
           <p><button type="button" className="btn" onClick={() => void load()}>Try again</button></p>
         </>
       ) : null}

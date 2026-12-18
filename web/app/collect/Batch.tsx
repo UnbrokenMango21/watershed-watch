@@ -240,16 +240,16 @@ export function Batch({
             <table>
               <thead>
                 <tr>
-                  <th>Site</th>
-                  <th>Collected</th>
-                  <th>Status</th>
-                  <th>Action</th>
+                  <th scope="col">Site</th>
+                  <th scope="col">Collected</th>
+                  <th scope="col">Status</th>
+                  <th scope="col">Action</th>
                 </tr>
               </thead>
               <tbody>
                 {items.map((i) => (
                   <tr key={i.id}>
-                    <th>{i.detail ? sites.get(i.detail.siteId)?.name : 'Unavailable'}</th>
+                    <th scope="row">{i.detail ? sites.get(i.detail.siteId)?.name : 'Unavailable'}</th>
                     <td>{i.detail ? dayLabel(i.detail.data.collected) : ''}</td>
                     <td>
                       {i.detail

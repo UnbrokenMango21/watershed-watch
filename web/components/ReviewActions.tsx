@@ -137,7 +137,7 @@ export default function ReviewActions({
       if (response.status === 403) {
         setOutcome({
           kind: 'error',
-          message: 'This account is not currently authorized to review. Sign out and ask an administrator to verify access.',
+          message: 'This account cannot review right now. Ask an admin to check your role on the People page, then reload.',
         });
         return;
       }
