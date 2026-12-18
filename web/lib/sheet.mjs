@@ -229,7 +229,11 @@ export function othersChanges(before, saved, stored) {
     const v = pick(science, key);
     return key.startsWith('reading:') ? (v ? [v.value === '' || v.value == null ? null : Number(v.value), v.unit] : null) : v;
   };
-  return changedKeys(before, stored).filter((key) => !ours.has(key) || !equal(core(saved, key), core(stored, key)));
+  // Saving also fills an empty method on the visit's other field readings. That is not news either.
+  const filled = (a, b) => a && b && !a.method && b.method && sameReading({ ...a, method: b.method }, b);
+  return changedKeys(before, stored).filter((key) => (ours.has(key)
+    ? !equal(core(saved, key), core(stored, key))
+    : !(key.startsWith('reading:') && filled(pick(before, key), pick(stored, key)))));
 }
 
 /**

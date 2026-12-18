@@ -142,6 +142,10 @@ test('othersChanges: a method the server fills on a saved reading is not news; a
   assert.deepEqual(othersChanges(before, saved, science({ PH: reading(7.5, 'ph-standard', { method: 'Field meter' }) })), []);
   assert.deepEqual(othersChanges(before, saved, science({ PH: reading(7.0, 'ph-standard') })), ['reading:PH']);
   assert.deepEqual(othersChanges(before, saved, science({ PH: reading(7.5, 'ph-standard') }, { weather_condition: 'Cloudy' })), ['weather_condition']);
+  const withTds = (ph, tds) => science({ PH: reading(ph, 'ph-standard'), TDS_MG_L: tds });
+  assert.deepEqual(othersChanges(withTds(7.1, reading(40, 'mg-l')), withTds(7.5, reading(40, 'mg-l')), withTds(7.5, reading(40, 'mg-l', { method: 'Field meter' }))), [],
+    'the method filled on an untouched reading is not news');
+  assert.deepEqual(othersChanges(withTds(7.1, reading(40, 'mg-l')), withTds(7.5, reading(40, 'mg-l')), withTds(7.5, reading(41, 'mg-l', { method: 'Field meter' }))), ['reading:TDS_MG_L']);
 });
 
 test('exports: temperatures keep the places entered plus one, and a day-only visit has an empty time', () => {
