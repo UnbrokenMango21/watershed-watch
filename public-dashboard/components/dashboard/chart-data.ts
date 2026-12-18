@@ -57,6 +57,45 @@ export function pairedPoints(records: DashboardObservationRecord[], x: Dashboard
 export const countWith = (records: DashboardObservationRecord[], parameter: DashboardParameter) =>
   records.filter((record) => record.measurements[parameter]).length;
 
+export interface SiteMedian {
+  site: DashboardSite;
+  summary: Summary;
+  /** Readings at this site that were left out of the median because they carry a qualifier or are not finite numbers. */
+  excluded: number;
+}
+
+/**
+ * Median per site for one parameter, highest median first, ties by site code.
+ *
+ * - Odd count: the middle reading. Even count: the mean of the two middle readings (see summarize).
+ * - Missing: a visit without this parameter adds nothing. A site with no usable reading is left out
+ *   of the result, never shown as zero. A reading of 0 is a real reading and is kept.
+ * - Below detection and other qualifiers: there is no agreed numeric rule for these yet (an open
+ *   scientific decision), so a qualified reading is EXCLUDED from the median, never set to zero, half
+ *   the limit or the limit, and it is counted in `excluded` so a caption can say so. Today the public
+ *   adapter rejects qualified measurements before they reach a chart, so `excluded` is normally 0.
+ * - Records for sites that are not in `sites` are ignored.
+ */
+export function siteMedians(records: DashboardObservationRecord[], sites: DashboardSite[], parameter: DashboardParameter): SiteMedian[] {
+  const values = new Map<string, number[]>();
+  const excluded = new Map<string, number>();
+  for (const record of records) {
+    const measurement = record.measurements[parameter] as (DashboardObservationRecord["measurements"][DashboardParameter] & { qualifier?: unknown }) | undefined;
+    if (!measurement) continue;
+    const qualified = measurement.qualifier != null && String(measurement.qualifier).trim() !== "";
+    if (qualified || typeof measurement.value !== "number" || !Number.isFinite(measurement.value)) {
+      excluded.set(record.siteId, (excluded.get(record.siteId) ?? 0) + 1);
+      continue;
+    }
+    const list = values.get(record.siteId);
+    if (list) list.push(measurement.value); else values.set(record.siteId, [measurement.value]);
+  }
+  return sites.flatMap((site) => {
+    const summary = summarize(values.get(site.id) ?? []);
+    return summary ? [{ site, summary, excluded: excluded.get(site.id) ?? 0 }] : [];
+  }).sort((a, b) => b.summary.median - a.summary.median || a.site.code.localeCompare(b.site.code));
+}
+
 /** Step through options with wrap-around, for previous and next arrows. */
 export function stepOption<T>(list: T[], current: T, direction: 1 | -1): T {
   const index = list.indexOf(current);
