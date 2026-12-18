@@ -110,7 +110,10 @@ async function collectLayoutMetrics(page) {
         // Elements that reach past the viewport and are not clipped by a scrolling or hidden-overflow ancestor.
         const out = [];
         const clipped = (element) => {
-          for (let node = element.parentElement; node && node !== document.body; node = node.parentElement) {
+          // An absolutely positioned element is clipped only by overflow on its containing block or above it.
+          const position = getComputedStyle(element).position;
+          const start = position === "fixed" ? null : position === "absolute" ? element.offsetParent : element.parentElement;
+          for (let node = start; node && node !== document.body; node = node.parentElement) {
             const style = getComputedStyle(node);
             if (style.overflowX !== "visible" || style.overflowY !== "visible") return true;
           }
