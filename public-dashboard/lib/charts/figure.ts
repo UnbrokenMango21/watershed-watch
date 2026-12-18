@@ -5,7 +5,7 @@
 import type { ChartOption } from "../../components/dashboard/chart-options.ts";
 import { describe, formatValue, GAP_DAYS, isQualified, type Distribution } from "../../components/dashboard/chart-data.ts";
 import { oxygenSaturation, standardPressure } from "./oxygen.ts";
-import { dateTicks, linearScale, logScale, tickLabel, type Scale, type ScaleKind } from "./scales.ts";
+import { dateTicks, easternWall, linearScale, logScale, tickLabel, type Scale, type ScaleKind } from "./scales.ts";
 
 export interface Size { width: number; height: number }
 export type LineStyle = "grid" | "axis" | "tick" | "series" | "median" | "reference";
@@ -86,16 +86,18 @@ type Plot = { left: number; right: number; top: number; bottom: number };
 const leftMargin = (scale: Scale) => Math.max(34, Math.max(...scale.ticks.map((tick) => textWidth(tickLabel(scale, tick)))) + 14);
 
 /**
- * Splits a site's readings wherever two in a row are more than GAP_DAYS apart. A qualified reading also breaks the
- * line and is left out, so a line never runs through a value that is not drawn.
+ * Splits a site's readings wherever two in a row are more than GAP_DAYS apart on the New York calendar and clock, so
+ * the same time of day 21 days later is joined across a clock change. A qualified reading, and any reading `drawn`
+ * rejects (a zero on a log axis), also breaks the line and is left out, so a line never runs past a reading that is
+ * not drawn.
  */
-export function segments(points: TimePoint[]): TimePoint[][] {
+export function segments(points: TimePoint[], drawn: (point: TimePoint) => boolean = () => true): TimePoint[][] {
   const out: TimePoint[][] = [];
   let open = false;
   for (const point of points) {
-    if (isQualified(point)) { open = false; continue; }
+    if (isQualified(point) || !drawn(point)) { open = false; continue; }
     const last = out.at(-1);
-    if (open && last && point.t - last.at(-1)!.t <= GAP_DAYS * DAY) last.push(point); else out.push([point]);
+    if (open && last && easternWall(point.t) - easternWall(last.at(-1)!.t) <= GAP_DAYS * DAY) last.push(point); else out.push([point]);
     open = true;
   }
   return out;
@@ -134,7 +136,7 @@ export function timeFigure({ series, option, scale: kind }: { series: TimeSeries
   if (!compact) nodes.push({ kind: "text", x: (plot.left + plot.right) / 2, y: plot.bottom + 38, text: "Sampling date", style: "title", anchor: "middle" });
 
   let joined = false;
-  if (option.join) for (const item of series) for (const segment of segments(item.points.filter((point) => isQualified(point) || drawable(point)))) {
+  if (option.join) for (const item of series) for (const segment of segments(item.points, drawable)) {
     if (segment.length < 2) continue;
     joined = true;
     nodes.push({ kind: "path", d: segment.map((point, i) => `${i ? "L" : "M"}${n1(x(point.t))} ${n1(y(point.value))}`).join(""), style: "series", slot: item.slot, siteId: item.siteId });

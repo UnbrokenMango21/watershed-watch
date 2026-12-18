@@ -7,7 +7,7 @@ import { datasetColumns, longCsv } from "@/lib/downloads/dataset";
 import { axisTitle, canLog, defaultScale, distributionFigure, pairFigure, qualifiedText, timeFigure, type DistributionRow, type Figure, type PairedPoint, type Size, type TimeSeries } from "@/lib/charts/figure";
 import type { ScaleKind } from "@/lib/charts/scales";
 import { siteSlots } from "@/lib/charts/siteStyle";
-import { countWith, describe, formatRange, formatValue, isQualified, pairedPoints, siteMedians, summarize } from "./chart-data";
+import { countWith, describe, excludedPairs, formatRange, formatValue, isQualified, pairedPoints, siteMedians, summarize } from "./chart-data";
 import { dischargeComparisonOptions, dischargeOption, dissolvedOxygenOption, readingOptions, temperatureOption, type ChartOption } from "./chart-options";
 import { sampleLine } from "./chart-caption";
 import { DownloadMenu, type ChartDownload } from "./DownloadMenu";
@@ -144,14 +144,16 @@ function NetworkChartsReady({ records, sites }: { records: DashboardObservationR
     const positive = pairs.every((p) => p.x > 0 && p.y > 0);
     const scale = saturation ? "linear" : choice ?? (positive ? "log" : "linear");
     const build = (size: Size) => pairFigure({ pairs, x, y, scale, saturation }, size);
+    const skipped = excludedPairs(records, x.parameter!, y.parameter!);
+    const left = skipped ? ` ${skipped === 1 ? "One visit with a qualified reading, such as below detection, is" : `${skipped} visits with a qualified reading, such as below detection, are`} left out. No value is substituted.` : "";
     const line = sampleLine(pairs);
     return { scale, view: {
-      values: pairs.map((p) => p.y), summary: `${line}. Both were measured on the same visit.`, build,
+      values: pairs.map((p) => p.y), summary: `${line}. Both were measured on the same visit.${left}`, build,
       headers: ["Site", "Date", axisTitle(x), axisTitle(y)],
       rows: pairs.map((p) => [p.name, day(p.observedAt), formatValue(p.x, x.decimals, ""), formatValue(p.y, y.decimals, "")]),
       download: { stem: `${slug(y.name)}-and-${slug(x.name)}`, build,
         csv: toCsv(["site_name", "sample_date", csvColumn(x), csvColumn(y)], pairs.map((p) => [p.name, isoDay(p.observedAt), p.x, p.y])),
-        caption: { title: `${axisTitle(y)} and ${sentence(x).toLowerCase()} (${x.unit})`, subtitle: `${line}. Both measured on the same visit.` },
+        caption: { title: `${axisTitle(y)} and ${sentence(x).toLowerCase()} (${x.unit})`, subtitle: `${line}. Both measured on the same visit.${left}` },
         sites: refs.filter((site) => pairs.some((p) => p.siteId === site.siteId)).map(({ name, slot }) => ({ name, slot })) },
     } };
   }, [chosen, view, series, choice, sites, records, pairsFor, refs]);

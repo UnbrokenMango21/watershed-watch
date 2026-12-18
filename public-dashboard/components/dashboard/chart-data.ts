@@ -49,13 +49,27 @@ export const sampleWord = (count: number) => `${count} ${count === 1 ? "sample" 
 
 export interface PairPoint { observationId: string; siteId: string; observedAt: string; x: number; y: number }
 
-/** Observations that carry both parameters. Nothing is interpolated or paired across observations. */
+const usable = (reading: { value: number; qualifier?: string | null } | undefined) =>
+  Boolean(reading) && !isQualified(reading) && typeof reading!.value === "number" && Number.isFinite(reading!.value);
+
+/**
+ * Observations that carry both parameters as plain numbers. Nothing is interpolated or paired across observations.
+ * An observation where either reading carries a qualifier (or is not a number) is left out, never drawn at its value;
+ * see excludedPairs for the count a caption shows.
+ */
 export function pairedPoints(records: DashboardObservationRecord[], x: DashboardParameter, y: DashboardParameter): PairPoint[] {
   return records.flatMap((record) => {
     const a = record.measurements[x], b = record.measurements[y];
-    return a && b ? [{ observationId: record.observationId, siteId: record.siteId, observedAt: record.observedAt, x: a.value, y: b.value }] : [];
+    return a && b && usable(a) && usable(b) ? [{ observationId: record.observationId, siteId: record.siteId, observedAt: record.observedAt, x: a.value, y: b.value }] : [];
   });
 }
+
+/** Observations that carry both parameters but were left out of pairedPoints because a reading is qualified or not a number. */
+export const excludedPairs = (records: DashboardObservationRecord[], x: DashboardParameter, y: DashboardParameter) =>
+  records.filter((record) => {
+    const a = record.measurements[x], b = record.measurements[y];
+    return a && b && !(usable(a) && usable(b));
+  }).length;
 
 export const countWith = (records: DashboardObservationRecord[], parameter: DashboardParameter) =>
   records.filter((record) => record.measurements[parameter]).length;

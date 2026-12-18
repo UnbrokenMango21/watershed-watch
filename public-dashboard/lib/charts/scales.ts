@@ -72,34 +72,65 @@ export function tickLabel(scale: Scale, tick: number): string {
 
 export interface DateTick { t: number; label: string; major: boolean }
 
-const month = new Intl.DateTimeFormat("en-US", { month: "short", timeZone: "UTC" });
+/** Samples are dated in the time zone of the field sites. */
+export const SAMPLE_ZONE = "America/New_York";
+const month = new Intl.DateTimeFormat("en-US", { month: "short", timeZone: SAMPLE_ZONE });
+const wallParts = new Intl.DateTimeFormat("en-US", {
+  timeZone: SAMPLE_ZONE, hourCycle: "h23", year: "numeric", month: "numeric", day: "numeric", hour: "numeric", minute: "numeric", second: "numeric",
+});
 
-/** First-of-month ticks, or weeks when the record is short. The year is written on the first label and each January. */
+/** The New York clock reading at an instant, written as if it were UTC. Differences between two of these are calendar time. */
+export function easternWall(t: number): number {
+  const parts = Object.fromEntries(wallParts.formatToParts(new Date(t)).map((part) => [part.type, part.value]));
+  return Date.UTC(+parts.year, +parts.month - 1, +parts.day, +parts.hour, +parts.minute, +parts.second, new Date(t).getUTCMilliseconds());
+}
+
+/** The instant of midnight in New York on a calendar date. Month and day may overflow, as with Date.UTC. */
+export function easternMidnight(year: number, monthIndex: number, day: number): number {
+  const wall = Date.UTC(year, monthIndex, day);
+  // Clocks change at 2 AM, so midnight always exists once; two passes settle the offset.
+  let t = wall - (easternWall(wall) - wall);
+  t = wall - (easternWall(t) - t);
+  return t;
+}
+
+/** Year, month index and day of an instant on the New York calendar. */
+function easternDate(t: number) {
+  const wall = new Date(easternWall(t));
+  return { year: wall.getUTCFullYear(), month: wall.getUTCMonth(), day: wall.getUTCDate() };
+}
+
+/** First-of-month ticks, or days when the record is short, all at New York midnight. The year is written on the first label and each January. */
 export function dateTicks(from: number, to: number, count: number): DateTick[] {
-  const start = new Date(from);
-  const months: number[] = [];
+  const start = easternDate(from);
+  const months: Array<{ t: number; year: number; month: number }> = [];
   for (let m = 0; ; m++) {
-    const t = Date.UTC(start.getUTCFullYear(), start.getUTCMonth() + m, 1);
+    const t = easternMidnight(start.year, start.month + m, 1);
     if (t > to) break;
-    if (t >= from) months.push(t);
+    const { year, month: index } = easternDate(t);
+    if (t >= from) months.push({ t, year, month: index });
   }
   if (months.length >= 2) {
     const step = [1, 2, 3, 6, 12, 24, 60].find((every) => Math.ceil(months.length / every) <= Math.max(count, 2)) ?? 120;
-    const first = months.findIndex((t) => step < 12 || new Date(t).getUTCMonth() === 0);
+    const first = months.findIndex((item) => step < 12 || item.month === 0);
     let labeled = 0;
-    return months.map((t, i) => {
-      const date = new Date(t);
+    return months.map((item, i) => {
       const major = i >= first && first >= 0 && (i - first) % step === 0;
-      const year = major && (labeled++ === 0 || date.getUTCMonth() === 0);
-      return { t, major, label: major ? `${month.format(date)}${year ? ` ${date.getUTCFullYear()}` : ""}` : "" };
+      const year = major && (labeled++ === 0 || item.month === 0);
+      return { t: item.t, major, label: major ? `${month.format(new Date(item.t))}${year ? ` ${item.year}` : ""}` : "" };
     });
   }
   const day = 86_400_000;
   const every = Math.max(1, Math.ceil((to - from) / day / Math.max(count, 2)));
   const ticks: DateTick[] = [];
-  for (let t = Math.ceil(from / day) * day; t <= to; t += every * day) {
-    const date = new Date(t);
-    ticks.push({ t, major: true, label: `${month.format(date)} ${date.getUTCDate()}${ticks.length === 0 ? `, ${date.getUTCFullYear()}` : ""}` });
+  const begin = easternDate(from);
+  // The first New York midnight at or after `from`.
+  const skip = easternMidnight(begin.year, begin.month, begin.day) < from ? 1 : 0;
+  for (let n = skip; ; n += every) {
+    const t = easternMidnight(begin.year, begin.month, begin.day + n);
+    if (t > to) break;
+    const date = easternDate(t);
+    ticks.push({ t, major: true, label: `${month.format(new Date(t))} ${date.day}${ticks.length === 0 ? `, ${date.year}` : ""}` });
   }
   return ticks;
 }

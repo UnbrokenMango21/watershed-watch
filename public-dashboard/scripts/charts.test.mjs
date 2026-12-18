@@ -64,3 +64,47 @@ test('site comparison rows show n and the readings left out of the median', () =
   assert.equal(figure.points.length, 4, 'qualified readings are not drawn as values');
   assert.ok(figure.notes.some((note) => /not in median|left out of the box and the median/.test(note)));
 });
+
+test('month ticks sit at New York midnight and carry New York month names', async () => {
+  const { dateTicks, easternMidnight, easternWall } = await import('../lib/charts/scales.ts');
+  // Midnight on the first of each month in New York: 05:00 UTC in winter, 04:00 UTC in summer.
+  assert.equal(easternMidnight(2026, 0, 1), Date.parse('2026-01-01T05:00:00Z'));
+  assert.equal(easternMidnight(2026, 6, 1), Date.parse('2026-07-01T04:00:00Z'));
+  assert.equal(easternMidnight(2026, 10, 1), Date.parse('2026-11-01T04:00:00Z'), 'EDT still holds at midnight on the day clocks fall back');
+  assert.equal(easternMidnight(2026, 2, 8), Date.parse('2026-03-08T05:00:00Z'), 'EST still holds at midnight on the day clocks spring forward');
+  assert.equal(easternWall(Date.parse('2026-11-10T15:00:00Z')) - easternWall(Date.parse('2026-10-20T14:00:00Z')), 21 * 86_400_000);
+  const ticks = dateTicks(Date.parse('2026-09-20T12:00:00Z'), Date.parse('2027-02-10T12:00:00Z'), 12);
+  assert.deepEqual(ticks.map((t) => new Date(t.t).toISOString()), ['2026-10-01T04:00:00.000Z', '2026-11-01T04:00:00.000Z', '2026-12-01T05:00:00.000Z', '2027-01-01T05:00:00.000Z', '2027-02-01T05:00:00.000Z']);
+  assert.deepEqual(ticks.map((t) => t.label), ['Oct 2026', 'Nov', 'Dec', 'Jan 2027', 'Feb']);
+  // A visit at 22:00 EST on Jan 31 sits before the Feb tick, as its New York date says.
+  assert.ok(Date.parse('2027-02-01T03:00:00Z') < ticks[4].t);
+  // Short records get day ticks at New York midnight.
+  const days = dateTicks(Date.parse('2026-11-01T12:00:00Z'), Date.parse('2026-11-05T12:00:00Z'), 10);
+  assert.deepEqual(days.map((t) => t.label), ['Nov 2, 2026', 'Nov 3', 'Nov 4', 'Nov 5']);
+  assert.equal(new Date(days[0].t).toISOString(), '2026-11-02T05:00:00.000Z');
+});
+
+test('pairs leave out a visit where either reading is qualified, and count it', async () => {
+  const { pairedPoints, excludedPairs } = await import('../components/dashboard/chart-data.ts');
+  const m = (parameter, value, qualifier) => ({ parameter, value, unit: 'u', observedAt: '', ...(qualifier ? { qualifier } : {}) });
+  const r = (id, measurements) => ({ observationId: id, siteId: 's', observedAt: '2026-05-01T15:00:00Z', measurements });
+  const records = [
+    r('both', { discharge: m('discharge', 0.4), nitrate: m('nitrate', 0.5) }),
+    r('y-below', { discharge: m('discharge', 0.4), nitrate: m('nitrate', 0.1, '<') }),
+    r('x-above', { discharge: m('discharge', 9, '>'), nitrate: m('nitrate', 0.5) }),
+    r('blank', { discharge: m('discharge', 0.3, '  '), nitrate: m('nitrate', 0.2) }),
+    r('one-only', { discharge: m('discharge', 0.3) }),
+  ];
+  assert.deepEqual(pairedPoints(records, 'discharge', 'nitrate').map((p) => p.observationId), ['both', 'blank']);
+  assert.equal(excludedPairs(records, 'discharge', 'nitrate'), 2);
+});
+
+test('a zero on a log axis breaks the line, and the line resumes after it', () => {
+  const t0 = Date.UTC(2026, 5, 1, 14), DAY = 86_400_000;
+  const pts = [0.5, 0.6, 0, 0.7, 0.8].map((value, i) => ({ observationId: `p${i}`, observedAt: new Date(t0 + i * DAY).toISOString(), t: t0 + i * DAY, value }));
+  const fig = timeFigure({ series: [{ siteId: 'x1', name: 'One', slot: 0, points: pts }], option: { ...optionFor('discharge'), join: true }, scale: 'log' }, { width: 800, height: 400 });
+  assert.equal(fig.nodes.filter((n) => n.kind === 'path' && n.style === 'series').length, 2);
+  assert.equal(fig.points.length, 4);
+  const linear = timeFigure({ series: [{ siteId: 'x1', name: 'One', slot: 0, points: pts }], option: { ...optionFor('discharge'), join: true }, scale: 'linear' }, { width: 800, height: 400 });
+  assert.equal(linear.nodes.filter((n) => n.kind === 'path' && n.style === 'series').length, 1, 'on a linear axis the zero is drawn and joined');
+});
