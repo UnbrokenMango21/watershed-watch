@@ -497,7 +497,8 @@ async function spreadsheet(page) {
   await pick(...creek, 'Nitrate');
   await page.keyboard.type('BDL');
   await page.keyboard.press('Tab');
-  assert.equal(await button(page, 'Saved').isDisabled(), true, 'a visit with a cell to fix does not save');
+  // The only unsaved visit has a cell to fix, so nothing can save and the button says so.
+  assert.equal(await button(page, 'Not saved').isDisabled(), true, 'a visit with a cell to fix does not save');
   await page.keyboard.press('Meta+z');
   assert.equal(await shown(page, ...creek, 'Nitrate'), '');
   // A block copied from Excel fills neighbouring cells.
@@ -538,6 +539,54 @@ async function spreadsheet(page) {
   await page.waitForFunction(() => [...document.querySelectorAll('.sheet-cell[data-tone=changed]')].some((c) => c.textContent.startsWith('0.31')));
   await button(page, 'Save 1 visit').click();
   await wait(page, page.getByText('1 visit saved as drafts', { exact: false }));
+  // A real conflict: this desk and a phone change the same cell. Saving waits for a deliberate choice,
+  // and choosing keeps every other unsaved cell in the visit.
+  const saved = async (code) => {
+    const v = await visit.ref.get();
+    const rev = visit.ref.collection('revisions').doc(v.get('desktop_revision_id'));
+    return (await rev.collection('measurements').where('parameter_code', '==', code).get()).docs[0];
+  };
+  const tone = async (title) => page.locator('#' + (await cell(page, ...creek, title))).getAttribute('data-tone');
+  const conflict = async (deskTds, phoneTds, sulfate) => {
+    await page.waitForTimeout(800);
+    await pick(...creek, 'Sulfate');
+    await page.keyboard.type(sulfate);
+    await page.keyboard.press('Enter');
+    await pick(...creek, 'TDS');
+    await page.keyboard.type(deskTds);
+    await page.keyboard.press('Enter');
+    await (await saved('TDS_MG_L')).ref.update({ entered_value: Number(phoneTds), value: Number(phoneTds) });
+    await visit.ref.update({ updated_at: new Date() });
+    await page.waitForFunction((id) => document.getElementById(id).dataset.tone === 'conflict', await cell(page, ...creek, 'TDS'));
+    assert.equal(await shown(page, ...creek, 'TDS'), deskTds, 'the desk value stays on screen until a choice is made');
+    assert.equal(await shown(page, ...creek, 'Sulfate'), sulfate, 'a conflict elsewhere keeps unsaved cells');
+    assert.equal(await tone('Sulfate'), 'changed');
+    assert.equal(await button(page, 'Not saved').isDisabled(), true, 'a visit with a conflict does not save');
+    await wait(page, page.getByRole('alert').getByText('1 visit has conflicting changes', { exact: false }));
+    await pick(...creek, 'TDS');
+  };
+  await conflict('45', '46', '8.4');
+  await view(page, 'sheet-conflict');
+  await button(page, 'Use saved values for conflicts').click();
+  assert.equal(await shown(page, ...creek, 'TDS'), '46', 'the saved value replaces the conflicting cell');
+  assert.notEqual(await tone('TDS'), 'conflict');
+  assert.equal(await shown(page, ...creek, 'Sulfate'), '8.4', 'resolving keeps the other unsaved cell');
+  assert.equal(await page.getByRole('alert').getByText('conflicting changes', { exact: false }).count(), 0);
+  await button(page, 'Save 1 visit').click();
+  await wait(page, page.getByText('1 visit saved as drafts', { exact: false }));
+  assert.equal((await saved('TDS_MG_L')).get('entered_value'), 46);
+  assert.equal((await saved('SULFATE_MG_L')).get('entered_value'), 8.4);
+  // The other choice asks first, then keeps the desk value over the phone's.
+  await conflict('47', '48', '8.6');
+  page.once('dialog', (d) => d.accept());
+  await button(page, 'Keep my conflicting values').click();
+  assert.equal(await shown(page, ...creek, 'TDS'), '47');
+  assert.notEqual(await tone('TDS'), 'conflict');
+  await button(page, 'Save 1 visit').click();
+  await wait(page, page.getByText('1 visit saved as drafts', { exact: false }));
+  assert.equal((await saved('TDS_MG_L')).get('entered_value'), 47);
+  assert.equal((await saved('SULFATE_MG_L')).get('entered_value'), 8.6);
+  assert.equal((await visit.ref.get()).get('status'), 'PUBLISHED', 'the published record still stays published');
   // Visits in review stay closed, and the reason is stated.
   const inReview = await page.evaluate(() => [...document.querySelectorAll('.sheet-row')].find((r) => r.children[0].textContent === 'In review').children[6].id);
   await page.locator('#' + inReview).click();
