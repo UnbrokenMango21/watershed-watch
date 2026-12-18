@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Journey rehearsal on local emulators only (steps 2 to 6 of docs/REHEARSAL.md).
+# Journey rehearsal on local emulators only (steps 2 to 7 of docs/REHEARSAL.md).
 # Usage: bash scripts/rehearsal/run.sh [--with-web]
 #   --with-web  build web/ and send review decisions through the real Next.js review route.
 # Without it, review decisions use the same domain module and access check in-process.
@@ -25,16 +25,18 @@ if [[ "${1:-}" != --inside ]]; then
   # leave the machine (some firebase-tools versions also send loopback calls through an HTTPS proxy).
   unset HTTPS_PROXY https_proxy HTTP_PROXY http_proxy GLOBAL_AGENT_HTTPS_PROXY GLOBAL_AGENT_HTTP_PROXY \
     npm_config_https_proxy npm_config_proxy YARN_HTTPS_PROXY
-  exec ./node_modules/.bin/firebase emulators:exec --project "$PROJECT" --only auth,firestore,functions \
+  exec ./node_modules/.bin/firebase emulators:exec --project "$PROJECT" --only auth,firestore,functions,storage \
     "bash scripts/rehearsal/run.sh --inside $with_web"
 fi
 
 [[ "$GCLOUD_PROJECT" == demo-* ]]
 [[ "$FIRESTORE_EMULATOR_HOST" =~ ^(127\.0\.0\.1|localhost):[0-9]+$ ]]
 [[ "$FIREBASE_AUTH_EMULATOR_HOST" =~ ^(127\.0\.0\.1|localhost):[0-9]+$ ]]
+[[ "$FIREBASE_STORAGE_EMULATOR_HOST" =~ ^(127\.0\.0\.1|localhost):[0-9]+$ ]]
 
 server_pid=''
-cleanup() { [[ -n "$server_pid" ]] && { kill "$server_pid" 2>/dev/null || true; wait "$server_pid" 2>/dev/null || true; }; }
+# An `if` (not `[[ ]] &&`) so that an empty server_pid does not turn the script's exit status into 1.
+cleanup() { if [[ -n "$server_pid" ]]; then kill "$server_pid" 2>/dev/null || true; wait "$server_pid" 2>/dev/null || true; fi; }
 trap cleanup EXIT
 if [[ "${2:-}" == --with-web ]]; then
   (cd web && exec node node_modules/next/dist/bin/next start -H 127.0.0.1 -p 3107) > "${TMPDIR:-/tmp}/rehearsal-web.log" 2>&1 &
