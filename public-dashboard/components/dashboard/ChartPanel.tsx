@@ -2,11 +2,11 @@
 
 import { useMemo, useState } from "react";
 import type { DashboardObservationSeriesPoint, DashboardParameter, DashboardSite } from "@/lib/data/DashboardDataSource";
-import { axisTitle, canLog, defaultScale, timeFigure, type Size } from "@/lib/charts/figure";
+import { axisTitle, canLog, defaultScale, qualifiedText, timeFigure, type Size } from "@/lib/charts/figure";
 import type { ScaleKind } from "@/lib/charts/scales";
 import { longCsv, type Dataset } from "@/lib/downloads/dataset";
 import { sampleLine } from "./chart-caption";
-import { formatRange, formatValue, summarize } from "./chart-data";
+import { formatRange, formatValue, isQualified, summarize } from "./chart-data";
 import { optionFor } from "./chart-options";
 import { ChartStepper } from "./ChartControls";
 import { DownloadMenu } from "./DownloadMenu";
@@ -37,7 +37,7 @@ export function ChartPanel({ site, slot, sourceConnected, recordsLoading, active
   const [mode, setMode] = useState<"chart" | "table">("chart");
   const [scales, setScales] = useState<Partial<Record<DashboardParameter, ScaleKind>>>({});
   const ordered = useMemo(() => points.map((point) => ({ ...point, t: Date.parse(point.observedAt) })).sort((a, b) => a.t - b.t), [points]);
-  const values = ordered.map((point) => point.value);
+  const values = ordered.filter((point) => !isQualified(point)).map((point) => point.value);
   const loggable = canLog(option, values);
   const scale = scales[definition.key] ?? defaultScale(option, values);
   const build = useMemo(() => (size: Size) => timeFigure({ series: [{ siteId: site?.id ?? "", name: site?.name ?? "", slot, points: ordered }], option, scale }, size), [site, slot, ordered, option, scale]);
@@ -117,7 +117,7 @@ export function ChartPanel({ site, slot, sourceConnected, recordsLoading, active
           <table>
             <caption className="ww-visually-hidden">{axisTitle(option)} at {site.name}</caption>
             <thead><tr><th scope="col">Date</th><th scope="col">{axisTitle(option)}</th></tr></thead>
-            <tbody>{ordered.map((point) => <tr key={point.observationId}><th scope="row">{formatDateTime(point.observedAt)}</th><td>{formatValue(point.value, option.decimals, "")}</td></tr>)}</tbody>
+            <tbody>{ordered.map((point) => <tr key={point.observationId}><th scope="row">{formatDateTime(point.observedAt)}</th><td>{isQualified(point) ? qualifiedText(point.qualifier!) : formatValue(point.value, option.decimals, "")}</td></tr>)}</tbody>
           </table>
         </div>
       ) : <FigureView key={`${site.id}:${definition.key}`} className="trend-chart" build={build} label={`${axisTitle(option)} at ${site.name}. ${sampleLine(ordered.map((point) => ({ ...point, siteId: site.id })))}.`} />}
@@ -127,15 +127,17 @@ export function ChartPanel({ site, slot, sourceConnected, recordsLoading, active
 
 /** Range, median and sample count over the site's whole published record, not just the visible range. */
 function RecordSummary({ points, decimals }: { points: DashboardObservationSeriesPoint[]; decimals: number }) {
-  const summary = summarize(points.map((point) => point.value));
+  const summary = summarize(points.filter((point) => !isQualified(point)).map((point) => point.value));
+  const qualified = points.filter(isQualified).length;
   const unit = points[0]?.unit ?? "";
-  if (!summary) return null;
+  if (!summary) return qualified ? <p className="record-summary"><span>{qualified} {qualified === 1 ? "reading" : "readings"} with a qualifier, not drawn at a value</span></p> : null;
   return (
     <p className="record-summary" aria-live="polite">
       <span className="record-summary-scope">Whole record</span>
       <span>Range <strong>{formatRange(summary, decimals, unit)}</strong></span>
       <span>Median <strong>{formatValue(summary.median, decimals, unit)}</strong></span>
       <span><strong>{summary.count}</strong> {summary.count === 1 ? "sample" : "samples"}</span>
+      {qualified ? <span><strong>{qualified}</strong> with a qualifier, not in range or median</span> : null}
     </p>
   );
 }

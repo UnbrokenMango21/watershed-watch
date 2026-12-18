@@ -3,7 +3,7 @@
  * draw the same figure. No DOM and no React: scripts/charts.test.mjs checks the geometry directly.
  */
 import type { ChartOption } from "../../components/dashboard/chart-options.ts";
-import { describe, formatValue, GAP_DAYS, type Distribution } from "../../components/dashboard/chart-data.ts";
+import { describe, formatValue, GAP_DAYS, isQualified, type Distribution } from "../../components/dashboard/chart-data.ts";
 import { oxygenSaturation, standardPressure } from "./oxygen.ts";
 import { dateTicks, linearScale, logScale, tickLabel, type Scale, type ScaleKind } from "./scales.ts";
 
@@ -15,14 +15,15 @@ export type FigureNode =
   | { kind: "path"; d: string; style: LineStyle; slot?: number; siteId?: string }
   | { kind: "box"; x: number; y: number; width: number; height: number; slot: number; siteId: string }
   | { kind: "text"; x: number; y: number; text: string; style: TextStyle; anchor?: "start" | "middle" | "end"; siteId?: string }
-  | { kind: "mark"; x: number; y: number; r: number; slot: number; siteId: string };
+  /** `hollow` marks a reading with a qualifier, shown by date only and never at a value. */
+  | { kind: "mark"; x: number; y: number; r: number; slot: number; siteId: string; hollow?: boolean };
 
 /** One reading a visitor can point to or step to with the arrow keys. */
 export interface FigurePoint { id: string; siteId: string; slot: number; x: number; y: number; name: string; date: string; values: string[] }
 export interface Figure extends Size { nodes: FigureNode[]; points: FigurePoint[]; notes: string[] }
 
 export interface SiteRef { siteId: string; name: string; slot: number }
-export interface TimePoint { observationId: string; observedAt: string; t: number; value: number }
+export interface TimePoint { observationId: string; observedAt: string; t: number; value: number; qualifier?: string }
 export interface TimeSeries extends SiteRef { points: TimePoint[] }
 export interface PairedPoint extends SiteRef { observationId: string; observedAt: string; x: number; y: number }
 
@@ -51,6 +52,8 @@ const makeScale = (option: ChartOption, kind: ScaleKind, values: number[], pixel
     : linearScale(values, { zero: option.ratio, count: Math.max(2, Math.min(6, Math.floor(pixels / spacing))) });
 
 const omittedNote = (count: number) => count > 0 ? [`${count} ${count === 1 ? "reading of zero is" : "readings of zero are"} in the table but can’t be drawn on a log axis.`] : [];
+
+const qualifiedNote = (count: number) => `${count === 1 ? "One reading carries" : `${count} readings carry`} a qualifier, such as below detection. ${count === 1 ? "It is shown as a hollow mark" : "They are shown as hollow marks"} under the axis, by date only, and left out of lines, ranges and medians. No value is substituted.`;
 
 /** Keeps a reading that sits on the first or last tick clear of the axis line. An axis from zero needs no room below. */
 const inset = (scale: Scale) => (scale.min === 0 ? 0 : 8);
@@ -82,29 +85,43 @@ function xAxis(nodes: FigureNode[], scale: Scale, plot: Plot, title: string) {
 type Plot = { left: number; right: number; top: number; bottom: number };
 const leftMargin = (scale: Scale) => Math.max(34, Math.max(...scale.ticks.map((tick) => textWidth(tickLabel(scale, tick)))) + 14);
 
-/** Splits a site's readings wherever two in a row are more than GAP_DAYS apart. */
+/**
+ * Splits a site's readings wherever two in a row are more than GAP_DAYS apart. A qualified reading also breaks the
+ * line and is left out, so a line never runs through a value that is not drawn.
+ */
 export function segments(points: TimePoint[]): TimePoint[][] {
   const out: TimePoint[][] = [];
+  let open = false;
   for (const point of points) {
+    if (isQualified(point)) { open = false; continue; }
     const last = out.at(-1);
-    if (last && point.t - last.at(-1)!.t <= GAP_DAYS * DAY) last.push(point); else out.push([point]);
+    if (open && last && point.t - last.at(-1)!.t <= GAP_DAYS * DAY) last.push(point); else out.push([point]);
+    open = true;
   }
   return out;
 }
 
+/** "Qualifier <" for the tooltip, the table and the screen reader. */
+export const qualifiedText = (qualifier: string) => `Qualifier ${qualifier.trim()}, not drawn at a value`;
+
 /** Readings over time, one series per site. */
 export function timeFigure({ series, option, scale: kind }: { series: TimeSeries[]; option: ChartOption; scale: ScaleKind }, size: Size): Figure {
-  const all = series.flatMap((item) => item.points);
+  const every = series.flatMap((item) => item.points);
+  const all = every.filter((point) => !isQualified(point));
+  const qualified = every.length - all.length;
   const nodes: FigureNode[] = [], points: FigurePoint[] = [];
-  if (all.length === 0) return { ...size, nodes, points, notes: [] };
+  if (all.length === 0) return { ...size, nodes, points, notes: qualified ? [qualifiedNote(qualified)] : [] };
   const compact = size.height < 230;
+  // Qualified readings sit in a strip of their own under the value axis, placed by date only.
+  const strip = qualified ? (compact ? 14 : 18) : 0;
   const top = 26, bottom = size.height - (compact ? 24 : 46);
-  const scale = makeScale(option, kind, all.map((point) => point.value), bottom - top, compact ? 34 : 64);
-  const drawable = (point: TimePoint) => scale.kind === "linear" || point.value > 0;
+  const scale = makeScale(option, kind, all.map((point) => point.value), bottom - strip - top, compact ? 34 : 64);
+  const drawable = (point: TimePoint) => !isQualified(point) && (scale.kind === "linear" || point.value > 0);
   const plot = { left: leftMargin(scale), right: size.width - 14, top, bottom };
-  const y = yAxis(nodes, scale, plot, axisTitle(option));
+  const y = yAxis(nodes, scale, { ...plot, bottom: bottom - strip }, axisTitle(option));
+  if (strip) nodes.push({ kind: "path", d: line(plot.left, bottom - strip, plot.right, bottom - strip), style: "grid" });
 
-  const times = all.map((point) => point.t);
+  const times = every.map((point) => point.t);
   const first = Math.min(...times), last = Math.max(...times);
   const pad = Math.max((last - first) * 0.025, 1.5 * DAY);
   const x = (t: number) => plot.left + ((t - first + pad) / (last - first + 2 * pad)) * (plot.right - plot.left);
@@ -117,25 +134,40 @@ export function timeFigure({ series, option, scale: kind }: { series: TimeSeries
   if (!compact) nodes.push({ kind: "text", x: (plot.left + plot.right) / 2, y: plot.bottom + 38, text: "Sampling date", style: "title", anchor: "middle" });
 
   let joined = false;
-  if (option.join) for (const item of series) for (const segment of segments(item.points.filter(drawable))) {
+  if (option.join) for (const item of series) for (const segment of segments(item.points.filter((point) => isQualified(point) || drawable(point)))) {
     if (segment.length < 2) continue;
     joined = true;
     nodes.push({ kind: "path", d: segment.map((point, i) => `${i ? "L" : "M"}${n1(x(point.t))} ${n1(y(point.value))}`).join(""), style: "series", slot: item.slot, siteId: item.siteId });
   }
-  for (const item of series) for (const point of item.points.filter(drawable)) {
-    const place = { x: n1(x(point.t)), y: n1(y(point.value)), siteId: item.siteId, slot: item.slot };
-    nodes.push({ kind: "mark", r: compact ? 3.6 : 4.2, ...place });
-    points.push({ id: point.observationId, name: item.name, date: day(point.observedAt), values: [formatValue(point.value, option.decimals, option.unit)], ...place });
+  // One pass per site in date order, so the arrow keys reach a qualified reading between its neighbours.
+  for (const item of series) for (const point of item.points) {
+    if (isQualified(point)) {
+      const place = { x: n1(x(point.t)), y: n1(bottom - strip / 2), siteId: item.siteId, slot: item.slot };
+      nodes.push({ kind: "mark", r: compact ? 3 : 3.6, hollow: true, ...place });
+      points.push({ id: point.observationId, name: item.name, date: day(point.observedAt), values: [qualifiedText(point.qualifier!)], ...place });
+    } else if (drawable(point)) {
+      const place = { x: n1(x(point.t)), y: n1(y(point.value)), siteId: item.siteId, slot: item.slot };
+      nodes.push({ kind: "mark", r: compact ? 3.6 : 4.2, ...place });
+      points.push({ id: point.observationId, name: item.name, date: day(point.observedAt), values: [formatValue(point.value, option.decimals, option.unit)], ...place });
+    }
   }
   const notes = [
     joined ? `Lines join visits up to ${GAP_DAYS} days apart. They guide the eye and are not readings.`
       : option.join ? "" : `${axisTitle(option).split(" (")[0]} can change within hours, so the visits are not joined by a line.`,
     ...omittedNote(all.length - all.filter(drawable).length),
+    ...(qualified ? [qualifiedNote(qualified)] : []),
   ].filter(Boolean);
   return { ...size, nodes, points, notes };
 }
 
-export interface DistributionRow extends SiteRef { points: TimePoint[] }
+export interface DistributionRow extends SiteRef {
+  points: TimePoint[];
+  /** Readings left out of this row's median (qualified or not a number). Defaults to the qualified points given. */
+  excluded?: number;
+}
+
+/** "n = 12" or "n = 12, 2 not in median". */
+export const rowCount = (count: number, excluded: number) => `n = ${count}${excluded ? `, ${excluded} not in median` : ""}`;
 /** Fewer readings than this show as points and a median only. */
 export const BOX_MINIMUM = 5;
 
@@ -162,11 +194,15 @@ function swarm(xs: number[], gap: number, limit: number): number[] {
 }
 
 /** Every reading at each site, with a box for the middle half of them and a line at the median. */
-export function distributionFigure({ rows, option, scale: kind }: { rows: DistributionRow[]; option: ChartOption; scale: ScaleKind }, size: Size): Figure {
+export function distributionFigure({ rows: given, option, scale: kind }: { rows: DistributionRow[]; option: ChartOption; scale: ScaleKind }, size: Size): Figure {
+  const rows = given.map((row) => {
+    const usable = row.points.filter((point) => !isQualified(point) && Number.isFinite(point.value));
+    return { ...row, points: usable, excluded: row.excluded ?? row.points.length - usable.length };
+  }).filter((row) => row.points.length > 0);
   const all = rows.flatMap((row) => row.points.map((point) => point.value));
   const nodes: FigureNode[] = [], points: FigurePoint[] = [];
   if (all.length === 0) return { ...size, nodes, points, notes: [] };
-  const top = 26, longest = Math.max(...rows.map((row) => textWidth(row.name)));
+  const top = 26, longest = Math.max(...rows.map((row) => Math.max(textWidth(row.name), textWidth(rowCount(row.points.length, row.excluded)))));
   const plot = { left: Math.min(longest + 16, size.width * 0.36), right: size.width - 66, top, bottom: 0 };
   const band = Math.min((size.height - top - 46) / rows.length, 104);
   plot.bottom = top + band * rows.length;
@@ -180,7 +216,7 @@ export function distributionFigure({ rows, option, scale: kind }: { rows: Distri
     const middle = top + band * (index + 0.5);
     const stats = describe(row.points.map((point) => point.value))!;
     nodes.push({ kind: "text", x: 2, y: middle - 2, text: row.name, style: "name", anchor: "start", siteId: row.siteId });
-    nodes.push({ kind: "text", x: 2, y: middle + 14, text: `n = ${stats.count}`, style: "note", anchor: "start", siteId: row.siteId });
+    nodes.push({ kind: "text", x: 2, y: middle + 14, text: rowCount(stats.count, row.excluded), style: "note", anchor: "start", siteId: row.siteId });
     if (stats.count >= BOX_MINIMUM && drawable(stats.q1)) {
       nodes.push({ kind: "box", x: n1(x(stats.q1)), y: n1(middle - thick / 2), width: n1(Math.max(x(stats.q3) - x(stats.q1), 1)), height: n1(thick), slot: row.slot, siteId: row.siteId });
     }
@@ -198,6 +234,7 @@ export function distributionFigure({ rows, option, scale: kind }: { rows: Distri
   return { ...size, nodes, points, notes: [
     "Each mark is one reading. The box covers the middle half (25th to 75th percentile) and the dark line is the median.",
     "Sites were not all visited on the same days, so part of a difference can come from timing.",
+    ...(rows.some((row) => row.excluded) ? ["Readings with a qualifier, such as below detection, are counted beside n but left out of the box and the median. No value is substituted."] : []),
     ...omittedNote(all.length - all.filter(drawable).length),
   ] };
 }

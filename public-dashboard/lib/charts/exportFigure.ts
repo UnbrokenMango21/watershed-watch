@@ -41,7 +41,9 @@ function nodeSvg(node: FigureNode): string {
   switch (node.kind) {
     case "path": return `<path d="${node.d}" fill="none" ${node.slot === undefined ? "" : `stroke="${color(node.slot)}" `}${LINES[node.style]}/>`;
     case "box": return `<rect x="${node.x}" y="${node.y}" width="${node.width}" height="${node.height}" rx="2" fill="${color(node.slot)}" fill-opacity="0.16" stroke="${color(node.slot)}" stroke-width="1"/>`;
-    case "mark": return `<path d="${markPath(node.slot, node.x, node.y, node.r)}" fill="${color(node.slot)}" stroke="#FFFFFF" stroke-width="1"/>`;
+    case "mark": return node.hollow
+      ? `<path d="${markPath(node.slot, node.x, node.y, node.r)}" fill="#FFFFFF" stroke="${color(node.slot)}" stroke-width="1.6"/>`
+      : `<path d="${markPath(node.slot, node.x, node.y, node.r)}" fill="${color(node.slot)}" stroke="#FFFFFF" stroke-width="1"/>`;
     case "text": return `<text x="${Math.round(node.x * 10) / 10}" y="${Math.round(node.y * 10) / 10}" text-anchor="${node.anchor ?? "start"}" ${TEXTS[node.style]}>${escapeXml(node.text)}</text>`;
   }
 }

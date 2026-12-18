@@ -4,6 +4,9 @@ import type { DashboardObservationRecord, DashboardParameter, DashboardSite } fr
 /** Visits more than this many days apart are never joined by a line. Most sites were visited every 4 to 16 days. */
 export const GAP_DAYS = 21;
 
+/** A reading that carries a published qualifier (for example below detection). It is never drawn at a value. */
+export const isQualified = (reading: { qualifier?: string | null } | undefined) => Boolean(reading?.qualifier && String(reading.qualifier).trim());
+
 export interface Summary { count: number; min: number; max: number; median: number }
 
 /** Count, minimum, maximum and median of finite values; null when there are none. */
@@ -80,10 +83,9 @@ export function siteMedians(records: DashboardObservationRecord[], sites: Dashbo
   const values = new Map<string, number[]>();
   const excluded = new Map<string, number>();
   for (const record of records) {
-    const measurement = record.measurements[parameter] as (DashboardObservationRecord["measurements"][DashboardParameter] & { qualifier?: unknown }) | undefined;
+    const measurement = record.measurements[parameter];
     if (!measurement) continue;
-    const qualified = measurement.qualifier != null && String(measurement.qualifier).trim() !== "";
-    if (qualified || typeof measurement.value !== "number" || !Number.isFinite(measurement.value)) {
+    if (isQualified(measurement) || typeof measurement.value !== "number" || !Number.isFinite(measurement.value)) {
       excluded.set(record.siteId, (excluded.get(record.siteId) ?? 0) + 1);
       continue;
     }

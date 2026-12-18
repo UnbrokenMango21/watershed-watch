@@ -79,7 +79,9 @@ function Node({ node, faded }: { node: FigureNode; faded: boolean }) {
   switch (node.kind) {
     case "path": return <path d={node.d} className={`figure-line figure-line-${node.style}`} data-faded={fade} style={node.slot === undefined ? undefined : { stroke: siteColorVar(node.slot) }} />;
     case "box": return <rect x={node.x} y={node.y} width={node.width} height={node.height} rx={2} className="figure-box" data-faded={fade} style={{ fill: siteColorVar(node.slot), stroke: siteColorVar(node.slot) }} />;
-    case "mark": return <path d={markPath(node.slot, node.x, node.y, node.r)} className="figure-mark" data-faded={fade} style={{ fill: siteColorVar(node.slot) }} />;
+    case "mark": return node.hollow
+      ? <path d={markPath(node.slot, node.x, node.y, node.r)} className="figure-mark figure-mark-hollow" data-faded={fade} style={{ stroke: siteColorVar(node.slot) }} />
+      : <path d={markPath(node.slot, node.x, node.y, node.r)} className="figure-mark" data-faded={fade} style={{ fill: siteColorVar(node.slot) }} />;
     case "text": return <text x={node.x} y={node.y} textAnchor={node.anchor} className={`figure-text figure-text-${node.style}`} data-faded={fade}>{node.text}</text>;
   }
 }

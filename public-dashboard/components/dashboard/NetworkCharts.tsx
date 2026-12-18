@@ -4,10 +4,10 @@ import { useCallback, useMemo, useState } from "react";
 import type { DashboardObservationRecord, DashboardSite } from "@/lib/data/DashboardDataSource";
 import type { Dataset } from "@/lib/downloads/dataset";
 import { datasetColumns, longCsv } from "@/lib/downloads/dataset";
-import { axisTitle, canLog, defaultScale, distributionFigure, pairFigure, timeFigure, type Figure, type PairedPoint, type Size, type TimeSeries } from "@/lib/charts/figure";
+import { axisTitle, canLog, defaultScale, distributionFigure, pairFigure, qualifiedText, timeFigure, type DistributionRow, type Figure, type PairedPoint, type Size, type TimeSeries } from "@/lib/charts/figure";
 import type { ScaleKind } from "@/lib/charts/scales";
 import { siteSlots } from "@/lib/charts/siteStyle";
-import { countWith, describe, formatRange, formatValue, pairedPoints, summarize } from "./chart-data";
+import { countWith, describe, formatRange, formatValue, isQualified, pairedPoints, siteMedians, summarize } from "./chart-data";
 import { dischargeComparisonOptions, dischargeOption, dissolvedOxygenOption, readingOptions, temperatureOption, type ChartOption } from "./chart-options";
 import { sampleLine } from "./chart-caption";
 import { DownloadMenu, type ChartDownload } from "./DownloadMenu";
@@ -91,7 +91,7 @@ function NetworkChartsReady({ records, sites }: { records: DashboardObservationR
 
   const seriesFor = useCallback((o: ChartOption): TimeSeries[] => refs.map((site) => ({ ...site,
     points: records.filter((r) => r.siteId === site.siteId && r.measurements[o.parameter!])
-      .map((r) => ({ observationId: r.observationId, observedAt: r.observedAt, t: Date.parse(r.observedAt), value: r.measurements[o.parameter!]!.value }))
+      .map((r) => ({ observationId: r.observationId, observedAt: r.observedAt, t: Date.parse(r.observedAt), value: r.measurements[o.parameter!]!.value, qualifier: r.measurements[o.parameter!]!.qualifier }))
       .sort((a, b) => a.t - b.t) })).filter((series) => series.points.length > 0), [records, refs]);
   const pairsFor = useCallback((x: ChartOption, y: ChartOption): PairedPoint[] => {
     const points = pairedPoints(records, x.parameter!, y.parameter!);
@@ -105,27 +105,36 @@ function NetworkChartsReady({ records, sites }: { records: DashboardObservationR
     if (!chosen) return null;
     if (view === "time" || view === "sites") {
       const readings = series.flatMap((s) => s.points.map((p) => ({ ...p, siteId: s.siteId })));
-      const values = readings.map((p) => p.value), stats = summarize(values);
+      const values = readings.filter((p) => !isQualified(p)).map((p) => p.value), stats = summarize(values);
       if (!stats) return null;
       const scale = choice ?? defaultScale(chosen, values);
-      const line = sampleLine(readings);
+      const qualified = readings.length - values.length;
+      const line = sampleLine(readings) + (qualified ? `. ${qualified} with a qualifier, not drawn at a value` : "");
       const csv = longCsv({ sites, records }, [chosen.parameter!]);
       const legend = series.map(({ name, slot }) => ({ name, slot }));
       if (view === "time") return { scale, view: {
         values, summary: `${line}. Range ${formatRange(stats, chosen.decimals, chosen.unit)}.`,
         build: (size) => timeFigure({ series, option: chosen, scale }, size),
         headers: ["Site", "Date", axisTitle(chosen)],
-        rows: series.flatMap((s) => s.points.map((p) => [s.name, day(p.observedAt), formatValue(p.value, chosen.decimals, "")])),
+        rows: series.flatMap((s) => s.points.map((p) => [s.name, day(p.observedAt), isQualified(p) ? qualifiedText(p.qualifier!) : formatValue(p.value, chosen.decimals, "")])),
         download: { stem: `${slug(chosen.name)}-over-time`, csv, build: (size) => timeFigure({ series, option: chosen, scale }, size),
           caption: { title: `${axisTitle(chosen)} over time`, subtitle: line }, sites: legend },
       } };
+      // Sites in order of their median (siteMedians), each with its n and the readings left out of the median.
+      const medians = siteMedians(records, sites, chosen.parameter!);
+      const rows: DistributionRow[] = medians.map((m) => ({ ...series.find((s) => s.siteId === m.site.id)!, excluded: m.excluded }));
+      const unranked = series.filter((s) => !medians.some((m) => m.site.id === s.siteId));
+      const order = `Sites are in order of median, highest first${unranked.length ? `. Not ranked, every reading qualified: ${unranked.map((s) => s.name).join(", ")}` : ""}`;
+      const build = (size: Size) => distributionFigure({ rows, option: chosen, scale }, size);
       return { scale, view: {
-        values, summary: `${line}.`,
-        build: (size) => distributionFigure({ rows: series, option: chosen, scale }, size),
-        headers: ["Site", "n", "Lowest", "25th percentile", "Median", "75th percentile", "Highest"],
-        rows: series.map((s) => { const d = describe(s.points.map((p) => p.value))!; return [s.name, String(d.count), ...[d.min, d.q1, d.median, d.q3, d.max].map((v) => formatValue(v, chosen.decimals, ""))]; }),
-        download: { stem: `${slug(chosen.name)}-by-site`, csv, build: (size) => distributionFigure({ rows: series, option: chosen, scale }, size),
-          caption: { title: `${axisTitle(chosen)} at each site`, subtitle: line }, sites: [] },
+        values, summary: `${line}. ${order}.`, build,
+        headers: ["Site", "n", "Not in median", "Lowest", "25th percentile", "Median", "75th percentile", "Highest"],
+        rows: rows.map((row) => {
+          const d = describe(row.points.filter((p) => !isQualified(p)).map((p) => p.value))!;
+          return [row.name, String(d.count), String(row.excluded ?? 0), ...[d.min, d.q1, d.median, d.q3, d.max].map((v) => formatValue(v, chosen.decimals, ""))];
+        }),
+        download: { stem: `${slug(chosen.name)}-by-site`, csv, build,
+          caption: { title: `${axisTitle(chosen)} at each site`, subtitle: `${line}. ${order}.` }, sites: [] },
       } };
     }
     const [x, y] = view === "discharge" ? [dischargeOption, chosen] : [temperatureOption, dissolvedOxygenOption];
@@ -183,7 +192,7 @@ function NetworkChartsReady({ records, sites }: { records: DashboardObservationR
             <button type="button" aria-pressed={mode === "table"} onClick={() => setMode("table")}>Table</button>
           </div>
           {view === "time" && mode === "chart" && option ? (
-            <ListenButton series={series.filter((s) => !pinned || s.siteId === pinned)} label={pinned ? `${option.name} at ${refs.find((site) => site.siteId === pinned)?.name}` : `${option.name} at every site`} />
+            <ListenButton series={series.filter((s) => !pinned || s.siteId === pinned).map((s) => ({ ...s, points: s.points.filter((p) => !isQualified(p)) }))} label={pinned ? `${option.name} at ${refs.find((site) => site.siteId === pinned)?.name}` : `${option.name} at every site`} />
           ) : null}
         </div>
       </div>
@@ -224,7 +233,7 @@ function NetworkChartsReady({ records, sites }: { records: DashboardObservationR
             </div>
           )}
         </>
-      ) : <p className="network-chart-summary">No visit has both readings yet.</p>}
+      ) : <p className="network-chart-summary">{view === "time" || view === "sites" ? "Every published reading of this parameter carries a qualifier, so none can be drawn at a value. Choose Table for the list." : "No visit has both readings yet."}</p>}
     </div>
   );
 }
