@@ -27,12 +27,42 @@ service firebase.storage {
       return firestore.get(/databases/(default)/documents/submissions/$(submissionId)/revisions/$(revisionId));
     }
 
+    function profile() {
+      return firestore.get(/databases/(default)/documents/users/$(request.auth.uid));
+    }
+
+    // Lab members read what firestore.rules lets them read: revisions, measurements and attachments.
+    function labMember() {
+      return signedIn()
+        && request.auth.token.get('email_verified', false) == true
+        && firestore.exists(/databases/(default)/documents/users/$(request.auth.uid))
+        && profile().data.active == true
+        && profile().data.get('lab_access', false) == true;
+    }
+
+    // Same as notPaused() in firestore.rules: a paused account cannot add or remove files.
+    function notPaused() {
+      return !firestore.exists(/databases/(default)/documents/users/$(request.auth.uid))
+        || profile().data.get('active', true) != false;
+    }
+
+    // Same as deskOwned() in firestore.rules: once the lab saved the visit on the web (desktop lock,
+    // server-owned web_owned marker or science editors), the phone cannot change its files.
+    function deskOwned(submissionId) {
+      let parent = submission(submissionId).data;
+      return parent.get('desktop_revision_id', null) != null
+        || parent.get('web_owned', false) == true
+        || parent.get('science_editors', null) != null;
+    }
+
     function ownsDraft(userId, submissionId, revisionId) {
       return signedIn()
         && request.auth.uid == userId
         && submission(submissionId).data.collector_user_id == userId
         && revision(submissionId, revisionId).data.collector_user_id == userId
-        && revision(submissionId, revisionId).data.revision_status == "DRAFT";
+        && revision(submissionId, revisionId).data.revision_status == "DRAFT"
+        && !deskOwned(submissionId)
+        && notPaused();
     }
 
     function validContent() {
@@ -60,7 +90,7 @@ service firebase.storage {
 
     match /users/{userId}/submissions/{submissionId}/revisions/{revisionId}/{fileName} {
       allow read: if signedIn()
-        && (request.auth.uid == userId || privilegedReader())
+        && (request.auth.uid == userId || privilegedReader() || labMember())
         && submission(submissionId).data.collector_user_id == userId;
 
       allow create: if resource == null

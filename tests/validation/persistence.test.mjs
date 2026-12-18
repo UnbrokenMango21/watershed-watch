@@ -53,6 +53,7 @@ test('nonblocking validation advances to PENDING_REVIEW', () => {
   assert.equal(plan.blocking, false);
   assert.equal(plan.next_status, 'PENDING_REVIEW');
   assert.equal(plan.submission_patch.status, 'PENDING_REVIEW');
+  assert.equal('returned_at' in plan.submission_patch, false);
   assert.equal(plan.submission_patch.overall_quality_score, 96);
   assert.equal(plan.audit_event.event_type, 'VALIDATION_COMPLETED');
 });
@@ -81,6 +82,7 @@ test('blocking validation routes to NEEDS_CORRECTION, never PENDING_REVIEW', () 
   assert.equal(plan.blocking, true);
   assert.equal(plan.next_status, 'NEEDS_CORRECTION');
   assert.equal(plan.submission_patch.status, 'NEEDS_CORRECTION');
+  assert.equal(plan.submission_patch.returned_at, plan.submission_patch.updated_at);
   assert.equal(plan.submission_patch.overall_quality_score, null);
   assert.equal(plan.audit_event.event_type, 'VALIDATION_BLOCKED');
 });

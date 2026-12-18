@@ -41,19 +41,28 @@ async function siteFor(tx, db, siteId) {
   return { ...site, site_id: siteId };
 }
 
+// The open drafts of a visit, the current one first. A collector may leave more than one N+1
+// correction draft on the server (a reinstall, a second phone, iOS "New observation"); the newest
+// one is current and the others stay on record. Ties fall back to the revision id, so every reader
+// picks the same draft.
+export function openDrafts(parent, docs) {
+  return docs
+    .filter(
+      (d) =>
+        d.get('revision_status') === 'DRAFT' &&
+        !d.get('superseded_by') &&
+        (d.id === parent.current_revision_id || d.get('revision_no') === parent.current_revision_no + 1),
+    )
+    .sort((a, b) => b.createTime.toMillis() - a.createTime.toMillis() || (a.id < b.id ? 1 : a.id > b.id ? -1 : 0));
+}
+
 async function readVisit(tx, ref) {
   const snap = await tx.get(ref);
   const parent = snap.data();
   if (!parent) denied();
   const revisions = await tx.get(ref.collection('revisions'));
-  const draft = revisions.docs.filter(
-    (d) =>
-      d.get('revision_status') === 'DRAFT' &&
-      (d.id === parent.current_revision_id || d.get('revision_no') === parent.current_revision_no + 1),
-  );
-  if (draft.length > 1)
-    fail('Multiple draft revisions need a curator to reconcile them.', 'failed-precondition');
-  const selected = parent.desktop_revision_id ?? draft[0]?.id ?? parent.current_revision_id;
+  const drafts = openDrafts(parent, revisions.docs);
+  const selected = parent.desktop_revision_id ?? drafts[0]?.id ?? parent.current_revision_id;
   const current = revisions.docs.find((r) => r.id === selected);
   if (!current) fail('The field device is still syncing. Refresh when it finishes.', 'unavailable');
   const rows = await tx.get(current.ref.collection('measurements'));
@@ -77,6 +86,7 @@ async function readVisit(tx, ref) {
     current,
     rows,
     revisions,
+    drafts,
     version: hash.digest('hex'),
   };
 }
@@ -118,6 +128,7 @@ function createDraft(tx, db, uid, rev, readings, now, source) {
     mobile_app_version: rev.mobile_app_version,
     schema_version: rev.schema_version,
     science_editors: [uid],
+    web_owned: true,
     collector_stage: rev.collection_stage,
     ...(source ? { import_source: source } : {}),
   });
@@ -245,6 +256,10 @@ async function saveVisit({ tx, db, account, data, now }) {
   }
   if (!submitting)
     for (const m of measurements) tx.set(r.collection('measurements').doc(id(m.measurement_id)), m);
+  // The lab now owns the visit, so the phone can no longer write it. Older open N+1 drafts the
+  // collector left on the server stay on record, marked as replaced by the draft the lab works in.
+  for (const other of old.drafts)
+    if (other.id !== r.id) tx.update(other.ref, { superseded_by: r.id, superseded_at: now });
   const status = submitting ? (revision.revision_no === 1 ? 'SUBMITTED' : 'RESUBMITTED') : parent.status;
   const patch = {
     desktop_collected_at: submitting ? null : revision.collected_at,
@@ -252,6 +267,9 @@ async function saveVisit({ tx, db, account, data, now }) {
     updated_at: now,
     collector_stage: revision.collection_stage,
     desktop_revision_id: submitting ? null : r.id,
+    // Server-owned and never cleared: the phone rules refuse any later write to this visit, also
+    // after submit clears the temporary desktop lock and a reviewer returns it for correction.
+    web_owned: true,
     science_editors: [...new Set([...(parent.science_editors ?? []), uid])],
     ...(submitting || parent.status === 'DRAFT' ? { latest_collected_at: revision.collected_at } : {}),
   };

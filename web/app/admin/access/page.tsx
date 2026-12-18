@@ -11,7 +11,7 @@ type Person = {
   uid: string; email: string; name: string; verified: boolean; disabled: boolean; profile: boolean; paused: boolean;
   level: Level | null; providers: string[]; lastSeen: number | null; request: { reason: string } | null;
 };
-type Directory = { people: Person[]; invites: { email: string; level: Level; status?: 'PENDING' | 'APPLYING' | 'FAILED' }[]; more: boolean };
+type Directory = { people: Person[]; invites: { email: string; level: Level; status?: 'PENDING' | 'APPLYING' | 'FAILED'; stuck?: boolean }[]; more: boolean };
 const CHOICES: Level[] = ['VOLUNTEER', 'LAB', 'SUPERVISOR'];
 const MEANING: Record<Level, string> = {
   VOLUNTEER: 'Records visits in the phone app and sees only their own.',
@@ -76,13 +76,19 @@ function People() {
         <h2 id="waiting">Not signed in yet</h2>
         <ul className="people-list">{data.invites.map((i) => <li key={i.email}>
           <div><strong>{i.email}</strong><span>{LEVEL_LABELS[i.level]}</span>
-            {i.status === 'APPLYING' && <span>Applying access. If this remains, check the actual account role and contact the administrator.</span>}
+            {i.status === 'APPLYING' && !i.stuck && <span>Applying access. Reload in a few minutes.</span>}
+            {i.status === 'APPLYING' && i.stuck && <span>Stuck while applying access for over 10 minutes. Mark it failed, then check the account’s actual role.</span>}
             {i.status === 'FAILED' && <span>Access update failed or could not be confirmed. Check the actual account role before dismissing.</span>}
           </div>
-          <button type="button" className="btn" disabled={Boolean(busy) || i.status === 'APPLYING'} onClick={() => {
-            if (i.status === 'FAILED' && !confirm('Have you checked this account’s actual role? Dismissing this invitation does not change access.')) return;
-            void run(i.email, { action: 'cancel', email: i.email }, `Invitation for ${i.email} dismissed. Account access was not changed.`);
-          }}>{i.status === 'FAILED' ? 'Dismiss' : 'Cancel'}</button>
+          {i.status === 'APPLYING'
+            ? <button type="button" className="btn" disabled={Boolean(busy) || !i.stuck} onClick={() => {
+                if (!confirm('Mark this invitation failed? Account access is not changed. Check the account’s actual role next.')) return;
+                void run(i.email, { action: 'release', email: i.email }, `Invitation for ${i.email} marked failed. Check the account’s role before dismissing it.`);
+              }}>Mark failed</button>
+            : <button type="button" className="btn" disabled={Boolean(busy)} onClick={() => {
+                if (i.status === 'FAILED' && !confirm('Have you checked this account’s actual role? Dismissing this invitation does not change access.')) return;
+                void run(i.email, { action: 'cancel', email: i.email }, `Invitation for ${i.email} dismissed. Account access was not changed.`);
+              }}>{i.status === 'FAILED' ? 'Dismiss' : 'Cancel'}</button>}
         </li>)}</ul>
       </section>}
       {data && <section aria-labelledby="accounts">

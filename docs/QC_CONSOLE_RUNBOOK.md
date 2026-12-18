@@ -56,7 +56,7 @@ there is no signup route or form.
 ## Test identities and sites
 
 The live development project keeps one persistent human Firebase Auth account:
-`pzc5420@psu.edu`. It is an `ADMIN` and is used for manual end-to-end checks.
+the project admin account. It is an `ADMIN` and is used for manual end-to-end checks.
 Automated role separation never depends on persistent live test accounts.
 
 Dry runs are credential-free:

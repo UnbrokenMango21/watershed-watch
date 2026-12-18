@@ -1069,11 +1069,18 @@ enum GoogleSignInFailure: LocalizedError {
     }
 }
 
+/// A new email/password account. The account exists even when the first verification email did not
+/// send, so that failure is reported here instead of failing the sign-up.
+struct CreatedAccount {
+    let user: User
+    let verificationEmailSent: Bool
+}
+
 @MainActor protocol RemoteMobileRepository: AnyObject {
     func signIn(email: String, password: String) async throws -> User
     func signInWithGoogle(presenting viewController: UIViewController) async throws -> User
     func signInWithApple(idToken: String, rawNonce: String, fullName: PersonNameComponents?) async throws -> User
-    func createAccount(fullName: String, email: String, password: String) async throws -> User
+    func createAccount(fullName: String, email: String, password: String) async throws -> CreatedAccount
     func sendPasswordReset(email: String) async throws
     func resendEmailVerification() async throws
     func refreshAccount() async throws -> User
@@ -1128,16 +1135,28 @@ enum GoogleSignInFailure: LocalizedError {
         return user
     }
 
-    func createAccount(fullName: String, email: String, password: String) async throws -> User {
+    func createAccount(fullName: String, email: String, password: String) async throws -> CreatedAccount {
         let user = try await Auth.auth().createUser(withEmail: email, password: password).user
         let change = user.createProfileChangeRequest()
         change.displayName = fullName
         try await change.commitChanges()
         // Local collection remains available; verified membership is initialized by the server only
-        // after the person opens the verification link and refreshes their account.
-        try? await user.sendEmailVerification()
+        // after the person opens the verification link and refreshes their account. A failed send is
+        // returned, not thrown: the account already exists and the person can ask for another email.
+        let sent = await Self.attemptVerificationEmail { try await user.sendEmailVerification() }
         try await ProfileCallable.updateDisplayName(fullName, user: user)
-        return user
+        return CreatedAccount(user: user, verificationEmailSent: sent)
+    }
+
+    /// True when the verification email was accepted for sending. Never throws, so a failed email can
+    /// never be reported as a failed sign-up.
+    static func attemptVerificationEmail(_ send: () async throws -> Void) async -> Bool {
+        do {
+            try await send()
+            return true
+        } catch {
+            return false
+        }
     }
 
     func sendPasswordReset(email: String) async throws {

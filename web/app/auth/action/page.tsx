@@ -11,6 +11,7 @@ import { Suspense, useEffect, useState, type FormEvent } from 'react';
 
 import { IdentityReveal } from '../../../components/IdentityReveal';
 import { Notice } from '../../../components/ui';
+import { confirmStep, matchesOperation } from '../../../lib/authAction.mjs';
 import { clientAuth, isFirebaseConfigured } from '../../../lib/firebase-client';
 
 /**
@@ -18,12 +19,16 @@ import { clientAuth, isFirebaseConfigured } from '../../../lib/firebase-client';
  * restore a changed email). Firebase sends people here once the project's action URL points at
  * https://review.watershedwatch.app/auth/action. Every check happens in Firebase Auth; this page only
  * applies the one-time code from the link and explains the result in plain words.
+ *
+ * Opening the page never uses up the code. Mail scanners and link previews load links before people
+ * do, so on load the page only inspects the code. The change waits for the person to press the button.
  */
 
 type Mode = 'verifyEmail' | 'resetPassword' | 'recoverEmail' | 'verifyAndChangeEmail';
 
 type View =
   | { kind: 'working'; label: string }
+  | { kind: 'confirm'; email: string | null }
   | { kind: 'done'; title: string; body: string }
   | { kind: 'reset'; email: string }
   | { kind: 'error'; title: string; body: string };
@@ -70,6 +75,7 @@ function ActionHandler() {
   const [confirm, setConfirm] = useState('');
   const [formError, setFormError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+  const step = confirmStep(mode);
 
   useEffect(() => {
     if (!mode || !oobCode) {
@@ -84,29 +90,15 @@ function ActionHandler() {
     let cancelled = false;
     (async () => {
       try {
-        if (mode === 'verifyEmail') {
-          await applyActionCode(auth, oobCode);
-          if (!cancelled) setView({
-            kind: 'done',
-            title: 'Your email is verified',
-            body: 'You can close this page. In the Watershed Watch app, tap I’ve Verified. In the review console, choose Refresh access.',
-          });
-        } else if (mode === 'verifyAndChangeEmail') {
+        // Both calls only inspect the code. Nothing here uses it up.
+        if (step) {
           const info = await checkActionCode(auth, oobCode);
-          await applyActionCode(auth, oobCode);
-          if (!cancelled) setView({
-            kind: 'done',
-            title: 'Your sign-in email is updated',
-            body: `From now on, sign in with ${info.data.email ?? 'your new email address'}.`,
-          });
-        } else if (mode === 'recoverEmail') {
-          const info = await checkActionCode(auth, oobCode);
-          await applyActionCode(auth, oobCode);
-          if (!cancelled) setView({
-            kind: 'done',
-            title: 'Your sign-in email is restored',
-            body: `Your account uses ${info.data.email ?? 'your original email address'} again. If you did not ask for the change, reset your password now.`,
-          });
+          if (cancelled) return;
+          if (!matchesOperation(mode, info.operation)) {
+            setView({ kind: 'error', title: 'Unknown link', body: 'This link is not one Watershed Watch sends.' });
+            return;
+          }
+          setView({ kind: 'confirm', email: info.data.email ?? null });
         } else if (mode === 'resetPassword') {
           const email = await verifyPasswordResetCode(auth, oobCode);
           if (!cancelled) setView({ kind: 'reset', email });
@@ -118,7 +110,19 @@ function ActionHandler() {
       }
     })();
     return () => { cancelled = true; };
-  }, [mode, oobCode]);
+  }, [mode, oobCode, step]);
+
+  async function applyCode() {
+    if (!step || !oobCode || view.kind !== 'confirm') return;
+    const email = view.email;
+    setView({ kind: 'working', label: step.working });
+    try {
+      await applyActionCode(clientAuth(), oobCode);
+      setView({ kind: 'done', title: step.doneTitle, body: step.doneBody(email) });
+    } catch (error) {
+      setView({ kind: 'error', ...linkProblem(error) });
+    }
+  }
 
   async function submitReset(event: FormEvent) {
     event.preventDefault();
@@ -145,6 +149,17 @@ function ActionHandler() {
           <span className="loading-mark"><IdentityReveal /></span>
           <span>{view.label}</span>
         </div>
+      ) : null}
+
+      {view.kind === 'confirm' && step ? (
+        <>
+          <p className="auth-kicker">Watershed Watch</p>
+          <h1>{step.title}</h1>
+          <p className="muted">{step.body(view.email)}</p>
+          <div className="action-links">
+            <button type="button" className="btn btn-primary btn-lg" onClick={() => void applyCode()}>{step.button}</button>
+          </div>
+        </>
       ) : null}
 
       {view.kind === 'done' ? (
