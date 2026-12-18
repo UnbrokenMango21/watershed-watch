@@ -4,7 +4,7 @@
 
 import { checkDay } from './visits.mjs';
 import ExcelJS from 'exceljs';
-import { COLUMN_SPECS, normalizeHeader, parseCell } from './engine.mjs';
+import { COLUMN_SPECS, calendarDay, normalizeHeader, parseCell } from './engine.mjs';
 
 export function cellValue(v) {
   if (v == null) return null;
@@ -98,12 +98,16 @@ export async function rowsFromBuffer(buffer, fileName, sheetName) {
  * Per-site sheets (named by workbook site ID) still say "BDL" where the single sheet went blank.
  * Returns Map("site-id|yyyy-mm-dd" -> Map(parameter code -> { qualifier, sheet, row, file })).
  * `qualifier` is the cell text exactly as written, so "<DL" never becomes "BDL".
+ * The map's `warnings` lists result cells and dates on those sheets that could not be read, so a mark
+ * is never dropped without a word.
  */
 export async function belowDetectionFromBuffer(buffer, sites, { file = null } = {}) {
   const map = new Map();
+  map.warnings = [];
   if (!buffer) return map;
   const wb = new ExcelJS.Workbook();
   await wb.xlsx.load(buffer);
+  const where = (sheet, row) => `${file ? file + ' ' : ''}sheet "${sheet}" row ${row}`;
   for (const site of sites) {
     const ws = wb.getWorksheet(String(site.workbook_site_id));
     if (!ws) continue;
@@ -111,17 +115,24 @@ export async function belowDetectionFromBuffer(buffer, sites, { file = null } = 
     ws.getRow(1).eachCell({ includeEmpty: true }, (cell, c) => { header[c] = normalizeHeader(readCell(cell)); });
     ws.eachRow((row, n) => {
       if (n === 1) return;
-      const date = readCell(row.getCell(1));
-      if (!(date instanceof Date)) return;
+      const marks = [];
       row.eachCell((cell, c) => {
-        const parsed = parseCell(readCell(cell));
-        if (parsed.state !== 'below_detection') return;
         const spec = COLUMN_SPECS.find((s) => s.kind === 'measurement' && s.match.includes(header[c]));
         if (!spec) return;
-        const key = `${site.site_id}|${date.toISOString().slice(0, 10)}`;
-        if (!map.has(key)) map.set(key, new Map());
-        map.get(key).set(spec.parameter, { qualifier: parsed.raw, sheet: ws.name, row: n, file });
+        const parsed = parseCell(readCell(cell));
+        if (parsed.state === 'below_detection') marks.push([spec, parsed.raw]);
+        else if (parsed.state === 'invalid') map.warnings.push(`Companion ${where(ws.name, n)}: ${spec.display} "${parsed.raw}" is neither a number nor a below-detection mark, so it was not read.`);
       });
+      if (!marks.length) return;
+      const raw = readCell(row.getCell(1));
+      const day = calendarDay(raw);
+      if (!day) {
+        map.warnings.push(`Companion ${where(ws.name, n)}: date "${raw ?? ''}" could not be read, so its below-detection marks (${marks.map(([spec]) => spec.display).join(', ')}) were not applied.`);
+        return;
+      }
+      const key = `${site.site_id}|${day}`;
+      if (!map.has(key)) map.set(key, new Map());
+      for (const [spec, qualifier] of marks) map.get(key).set(spec.parameter, { qualifier, sheet: ws.name, row: n, file });
     });
   }
   return map;
@@ -133,9 +144,10 @@ export async function belowDetectionFromBuffer(buffer, sites, { file = null } = 
  * Where both mark the same visit and result, the separate companion file wins.
  */
 export async function companionBelowDetection({ buffer, fileName, companion, companionName, sites }) {
-  const own = String(fileName ?? '').toLowerCase().endsWith('.xlsx') ? await belowDetectionFromBuffer(buffer, sites, { file: fileName }) : new Map();
-  const extra = companion ? await belowDetectionFromBuffer(companion, sites, { file: companionName ?? 'companion workbook' }) : new Map();
+  const own = String(fileName ?? '').toLowerCase().endsWith('.xlsx') ? await belowDetectionFromBuffer(buffer, sites, { file: fileName }) : Object.assign(new Map(), { warnings: [] });
+  const extra = companion ? await belowDetectionFromBuffer(companion, sites, { file: companionName ?? 'companion workbook' }) : Object.assign(new Map(), { warnings: [] });
   for (const [key, results] of extra) own.set(key, new Map([...(own.get(key) ?? []), ...results]));
+  own.warnings = [...own.warnings, ...extra.warnings];
   return own;
 }
 

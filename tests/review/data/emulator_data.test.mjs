@@ -102,22 +102,17 @@ test('re-import after a correction: revision 1 and the lab draft of revision 2 a
   assert.deepEqual((await stored(id, 'desktop_revision_id')).m, { PH: 7.1, CHLORIDE_MG_L: 12.4 }, 'revision 2 draft unchanged');
 });
 
-test('[finding 12] reviewer path: a value that a companion sheet calls below detection is written with no trace on the record', async () => {
+test('reviewer path: a value that a companion sheet calls below detection is refused until the two agree', async () => {
   const siteId = await newSite();
   const fileBase64 = await book([['9', 'Fixture Run', new Date('2026-04-02T00:00:00Z'), 9.5, 7.1, 4.2]], (wb) => {
     const s = wb.addWorksheet('9'); s.addRow(['Date', 'Chloride (mg/L)']); s.addRow([new Date('2026-04-02T00:00:00Z'), 'BDL']);
   });
   const data = { fileName: 'conflict.xlsx', fileBase64, siteMap: { '9|fixture run': siteId }, basis };
   const checked = await reviewerImport({ ...data, mode: 'check' });
-  assert.equal(checked.warningCount, 1);
-  let applied;
-  try { applied = await reviewerImport({ ...data, mode: 'apply' }); } catch (error) { return; } // refusing is acceptable
-  assert.equal(applied.applied.created, 1);
-  const id = (await db.collection('submissions').where('site_id', '==', siteId).get()).docs[0].id;
-  const { rev, m } = await stored(id);
-  assert.equal(m.CHLORIDE_MG_L, 4.2);
-  const flags = (await db.collection('submissions').doc(id).collection('revisions').doc(rev.revision_id).collection('validationFlags').get()).docs.map((d) => d.get('message'));
-  assert.ok(/chloride/i.test(rev.field_notes_original) || flags.some((f) => /below detection/i.test(f)), 'the reviewer of this visit cannot see that a companion sheet says BDL');
+  assert.equal(checked.errorCount, 1);
+  assert.match(checked.errors[0], /Chloride is 4.2 here but below detection on a companion sheet \(conflict.xlsx sheet "9" row 2, BDL\)/);
+  await assert.rejects(reviewerImport({ ...data, mode: 'apply' }), /Every row must pass/);
+  assert.equal((await db.collection('submissions').where('site_id', '==', siteId).get()).size, 0, 'nothing written');
 });
 
 test('Collector staging stages up to 20 rows and refuses 21', async () => {
@@ -172,10 +167,10 @@ test('Eastern days: visits a minute either side of midnight are different days; 
   await make('2026-08-23T00:01');
   await assert.rejects(make('2026-08-22T00:05'), /already exists/);
   await assert.rejects(make('2026-03-08T02:30'), /daylight-saving/);
-  await assert.rejects(make('2025-11-02T01:30'), /daylight-saving/, '[observation] a real 01:30 visit on the fall-back night cannot be entered at all');
+  await assert.rejects(make('2025-11-02T01:30'), /daylight-saving/);
 });
 
-test('[finding 13] a new sheet row with a field reading and no field method can be created', async () => {
+test('a new sheet row with a field reading and no field method can be created', async () => {
   // patch() sends only the cells the user filled. editScience() then sets measurement.method_name to
   // rev.method_name, which is undefined, and Firestore refuses the write.
   const siteId = await newSite();

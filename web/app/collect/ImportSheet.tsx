@@ -31,7 +31,7 @@ type Row = {
   belowDetection?: string[];
   incoming?: Incoming;
 };
-type Preview = { records: Row[]; issues: { row: number; message: string }[] };
+type Preview = { records: Row[]; issues: { row: number; message: string }[]; notices?: string[] };
 type FileData = { fileName: string; fileBase64: string };
 
 export function ImportSheet({
@@ -315,6 +315,16 @@ export function ImportSheet({
       )}
       {preview && (
         <section className="cw-results">
+          {preview.notices?.length ? (
+            <div className="cw-alert" role="status">
+              <p>Some cells on the below-detection sheets could not be read. Check them in the source file.</p>
+              <ul>
+                {preview.notices.map((notice) => (
+                  <li key={notice}>{notice}</li>
+                ))}
+              </ul>
+            </div>
+          ) : null}
           <div className="cw-tabs">
             {categories.map((f, i) => (
               <button

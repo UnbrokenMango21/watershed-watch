@@ -138,7 +138,8 @@ export async function runWorkbookImport({ db, auth, uid, data, Timestamp, GeoPoi
     ...base,
     summary: plan.summary ? { ...plan.summary, perSite: Object.entries(plan.summary.perSite).map(([siteId, count]) => ({ siteId, name: names.get(siteId) ?? siteId, count })) } : null,
     errors: plan.errors.slice(0, 300), errorCount: plan.errors.length,
-    warnings: plan.warnings.slice(0, 300), warningCount: plan.warnings.length,
+    // Companion sheet cells that could not be read come first, so no mark is dropped without a word.
+    warnings: [...belowDetection.warnings, ...plan.warnings].slice(0, 300), warningCount: belowDetection.warnings.length + plan.warnings.length,
     belowDetectionCount: countBelowDetection(belowDetection),
     preview: plan.records.slice(0, 8).map((r) => ({
       site: names.get(r.siteId) ?? r.siteId, day: r.day,

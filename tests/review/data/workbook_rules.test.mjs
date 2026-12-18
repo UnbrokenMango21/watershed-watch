@@ -1,5 +1,4 @@
 // Independent review of workbook/engine.mjs and workbook/io.mjs with invented workbooks.
-// Tests marked [finding N] assert what the lab needs and fail on the current code.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import ExcelJS from 'exceljs';
@@ -9,6 +8,7 @@ import { rowsFromBuffer, rowsFromCsvText, companionBelowDetection } from '../../
 import { editCell, sheetColumns } from '../../../web/lib/sheet.mjs';
 import { formConfig } from '../../../profile/collector_science.mjs';
 import { toCsv } from '../../../web/lib/csvExport.mjs';
+import { sheetWorkbook } from '../../../profile/sheet_workbook.mjs';
 
 const sites = [{ site_id: 'site-fx', site_code: 'FX', workbook_site_id: '9', workbook_name: 'Fixture Run', latitude: 40.8, longitude: -77.8 }];
 const base = { fileName: 'fx.xlsx', fileSha256: 'a'.repeat(64), sites, importerUid: 'import:fixture', basis: { nitrate: 'mg-n-l', phosphate: 'mg-p-l' }, now: new Date('2026-12-01T12:00:00Z') };
@@ -28,22 +28,26 @@ test('zero, blank, text zero and numbers stored as text', () => {
   assert.equal(blank.records[0].revision.temp_c, null);
 });
 
-test('[finding 4] "ND" in a lab column is read as a blank cell, losing the non-detect', () => {
-  // The lab spreadsheet (web/lib/sheet.mjs) treats ND as below detection; the importer treats it as no data.
-  assert.equal(parseCell('ND').state, 'below_detection', `ND parsed as ${parseCell('ND').state}`);
+test('"ND" in a lab column is kept as a below-detection mark, as the lab spreadsheet reads it', () => {
+  // Whether ND means "not detected" is a lab decision; the mark is kept as written and no value is stored.
+  assert.deepEqual(parseCell('ND'), { state: 'below_detection', raw: 'ND' });
+  assert.equal(parseCell('NA').state, 'missing');
+  assert.match(plan([['9', 'Fixture Run', day('2025-06-04'), 'ND', 7, 1, 3]]).errors.join(' '), /Water temperature "ND" is not a number/);
 });
 
 test('below-detection variants on the main sheet: recognised, or the row is refused, never silently dropped', () => {
-  for (const cell of ['BDL', 'bdl', '<DL', '<MDL', 'below detection limit']) {
+  // One shared reading (workbook/qualifier.mjs): each mark is kept verbatim and no number is stored from it.
+  for (const cell of ['BDL', 'bdl', '<DL', '<MDL', 'below detection limit', '<0.05', '< DL', '<LOD', 'ND']) {
     const p = plan([['9', 'Fixture Run', day('2025-06-04'), 10, 7, cell, 3]]);
     assert.deepEqual(p.errors, [], cell);
     assert.equal(p.records[0].belowDetection[0].qualifier, cell);
     assert.match(p.records[0].revision.field_notes_original, /Below detection limit: Nitrate/);
+    assert.ok(!p.records[0].measurements.some((m) => m.parameter_code === 'NITRATE_MG_L'), cell + ' stores no nitrate value');
   }
-  for (const cell of ['<0.05', '< DL', '<LOD', 'n.d.', 'U', '0.05U']) assert.match(plan([['9', 'Fixture Run', day('2025-06-04'), 10, 7, cell, 3]]).errors.join(' '), /is not a number/, cell);
+  for (const cell of ['n.d.', 'U', '0.05U', '<abc']) assert.match(plan([['9', 'Fixture Run', day('2025-06-04'), 10, 7, cell, 3]]).errors.join(' '), /is not a number/, cell);
 });
 
-test('[finding 5] a companion sheet that writes "<0.05" or "ND" loses the qualifier without a word', async () => {
+test('a companion sheet that writes "<0.05" or "ND" keeps each mark as written', async () => {
   const buffer = await xlsx((wb) => {
     const s = wb.addWorksheet('9');
     s.addRow(['Date', 'Nitrate (mg/L as N)', 'Chloride (mg/L)']);
@@ -51,20 +55,29 @@ test('[finding 5] a companion sheet that writes "<0.05" or "ND" loses the qualif
   });
   const map = await companionBelowDetection({ buffer, fileName: 'fx.xlsx', sites });
   const found = map.get('site-fx|2025-06-05');
-  assert.deepEqual([...(found?.keys() ?? [])].sort(), ['CHLORIDE_MG_L', 'NITRATE_MG_L'], 'companion qualifiers that the main sheet would refuse are dropped');
+  assert.deepEqual([...(found?.keys() ?? [])].sort(), ['CHLORIDE_MG_L', 'NITRATE_MG_L']);
+  assert.deepEqual([found.get('NITRATE_MG_L').qualifier, found.get('CHLORIDE_MG_L').qualifier], ['<0.05', 'ND']);
+  assert.deepEqual(map.warnings, []);
 });
 
-test('[finding 5b] a companion row whose date is text is skipped, so its BDL never reaches the visit', async () => {
+test('a companion row whose date is ISO text is read; unreadable dates and cells are reported, never dropped silently', async () => {
   const buffer = await xlsx((wb) => {
     const s = wb.addWorksheet('9');
-    s.addRow(['Date', 'Nitrate (mg/L as N)']);
-    s.addRow(['2025-06-06', 'BDL']);
+    s.addRow(['Date', 'Nitrate (mg/L as N)', 'Chloride (mg/L)']);
+    s.addRow(['2025-06-06', 'BDL', 2]);
+    s.addRow(['6/7/2025', 'BDL', null]);
+    s.addRow([day('2025-06-08'), 'n.d.', 3]);
   });
   const map = await companionBelowDetection({ buffer, fileName: 'fx.xlsx', sites });
-  assert.ok(map.get('site-fx|2025-06-06')?.has('NITRATE_MG_L'), 'the main sheet accepts ISO text dates, the companion does not');
+  assert.ok(map.get('site-fx|2025-06-06')?.has('NITRATE_MG_L'), 'the main sheet and the companion read ISO text dates alike');
+  assert.equal(map.size, 1);
+  assert.deepEqual(map.warnings, [
+    'Companion fx.xlsx sheet "9" row 3: date "6/7/2025" could not be read, so its below-detection marks (Nitrate) were not applied.',
+    'Companion fx.xlsx sheet "9" row 4: Nitrate "n.d." is neither a number nor a below-detection mark, so it was not read.',
+  ]);
 });
 
-test('companion BDL fills a blank, a separate companion file wins over own sheets, and a value beside a BDL only warns', async () => {
+test('companion BDL fills a blank, a separate companion file wins over own sheets, and a value beside a BDL refuses the row', async () => {
   const own = await xlsx((wb) => {
     wb.addWorksheet('Main').addRow(H);
     const s = wb.addWorksheet('9'); s.addRow(['Date', 'Nitrate (mg/L as N)', 'Chloride (mg/L)']); s.addRow([day('2025-06-07'), 'BDL', 'BDL']);
@@ -75,11 +88,10 @@ test('companion BDL fills a blank, a separate companion file wins over own sheet
   assert.equal(map.get('site-fx|2025-06-07').get('NITRATE_MG_L').file, 'bdl.xlsx');
   assert.equal(map.get('site-fx|2025-06-07').get('CHLORIDE_MG_L').file, 'fx.xlsx');
   const p = plan([['9', 'Fixture Run', day('2025-06-07'), 10, 7, null, 4.2]], { belowDetection: map });
-  assert.deepEqual(p.errors, []);
-  assert.match(p.warnings.join(' '), /Chloride is 4.2 here but below detection on a companion sheet/);
-  assert.ok(p.records.length === 1 && p.records[0].measurements.some((m) => m.parameter_code === 'CHLORIDE_MG_L'),
-    'reviewer path: the conflicting value is still in the plan that apply writes');
-  assert.doesNotMatch(p.records[0].revision.field_notes_original, /Chloride/, 'and the stored record carries no trace of the companion BDL');
+  assert.deepEqual(p.errors, ['Sheet1 row 2: Chloride is 4.2 here but below detection on a companion sheet (fx.xlsx sheet "9" row 2, BDL). Reconcile the two before importing.']);
+  assert.equal(p.records.length, 0, 'the reviewer path writes nothing until the two agree, as the Collector path');
+  const fixed = plan([['9', 'Fixture Run', day('2025-06-07'), 10, 7, null, null]], { belowDetection: map });
+  assert.match(fixed.records[0].revision.field_notes_original, /Below detection limit: Nitrate \(<DL, bdl.xlsx sheet "9" row 2\), Chloride \(BDL, fx.xlsx sheet "9" row 2\)/);
 });
 
 test('a formula with no cached result is refused', async () => {
@@ -87,7 +99,7 @@ test('a formula with no cached result is refused', async () => {
   await assert.rejects(rowsFromBuffer(buffer, 'fx.xlsx'), /recalculate formulas/);
 });
 
-test('[finding 2] a filled-down (shared) formula with no cached result imports as a blank', async () => {
+test('a filled-down (shared) formula with no cached result is refused, never read as a blank', async () => {
   const buffer = await xlsx((wb) => {
     const s = wb.addWorksheet('S'); s.addRow(H);
     s.addRow(['9', 'Fixture Run', day('2025-06-09'), 10, 7, 1, { formula: 'F2*2', shareType: 'shared', ref: 'G2:G3', result: 2 }]);
@@ -115,21 +127,21 @@ async function cachedZero(fill, formula = /(<f[^>]*(?:\/>|>[^<]*<\/f>))<v>[^<]*<
   return zip.generateAsync({ type: 'nodebuffer' });
 }
 
-test('[finding 2b] a formula whose cached result is 0 is read as no result (ExcelJS drops falsy results)', async () => {
+test('a formula whose saved result is 0 imports as 0', async () => {
   // Plain formula = 0: the whole file is refused with "recalculate formulas" although Excel saved the value.
   const plain = await cachedZero((wb) => { const s = wb.addWorksheet('S'); s.addRow(H); s.addRow(['9', 'Fixture Run', day('2025-06-20'), 10, 7, { formula: 'E2*0', result: 5 }, 2]); });
   const read = await rowsFromBuffer(plain, 'fx.xlsx').catch((e) => e);
   assert.ok(!(read instanceof Error), 'a saved 0 from a formula must import: ' + read.message);
 });
 
-test('[finding 2c] a filled-down formula whose cached result is 0 becomes a blank cell, so a measured 0 is lost', async () => {
+test('a filled-down formula whose saved result is 0 reads as 0, not a blank cell', async () => {
   const shared = await cachedZero((wb) => {
     const s = wb.addWorksheet('S'); s.addRow(H);
     s.addRow(['9', 'Fixture Run', day('2025-06-21'), 10, 7, 1, { formula: 'F2*0', shareType: 'shared', ref: 'G2:G3', result: 5 }]);
     s.addRow(['9', 'Fixture Run', day('2025-06-22'), 10, 7, 0, { sharedFormula: 'G2', result: 5 }]);
   }, /(<f t="shared" si="0"\/>)<v>[^<]*<\/v>/g); // only the filled-down cell evaluates to 0
   const read = await rowsFromBuffer(shared, 'fx.xlsx').catch((e) => e);
-  if (read instanceof Error) return; // refusing the file is safe
+  assert.ok(!(read instanceof Error), read.message);
   assert.equal(read.rows[2][6], 0, `row 3 chloride read as ${JSON.stringify(read.rows[2][6])} instead of the cached 0`);
 });
 
@@ -158,20 +170,23 @@ test('large, negative and non-finite numbers', () => {
   assert.equal(parseCell(Number.NaN).state, 'invalid');
 });
 
-test('[finding 10] a site name typed with a different Unicode form is refused as a different site', () => {
+test('a site name typed with a different Unicode form matches the same site', () => {
   const u = [{ ...sites[0], workbook_name: 'Bäck Run' }];
   const nfd = 'Ba\u0308ck Run';
   const p = buildImportPlan({ ...base, sites: u, rows: [H, ['9', nfd, day('2025-06-17'), 10, 7, 1, 2]] });
   assert.deepEqual(p.errors, [], 'the same visible name in NFD form');
 });
 
-test('[finding 11] a CSV exported by the lab spreadsheet does not read back when visits have a time', () => {
-  // Sheet.tsx exports the Date column as the text "2026-08-20T10:15" in CSV; the importer accepts only yyyy-mm-dd text.
+test('a CSV whose Date column holds a time of day reads back, keeping the calendar day only', () => {
+  // Older lab sheet exports wrote "2026-08-20T10:15" in the Date column. The time of day is not imported.
   const titles = ['SiteID', 'SiteName', 'Date', 'Temp_C', 'PH'];
   const csv = toCsv([{ SiteID: '9', SiteName: 'Fixture Run', Date: '2025-06-18T10:15', Temp_C: 11.2, PH: 7.1 }], titles, { bom: true });
   const rows = rowsFromCsvText(csv);
   const p = buildImportPlan({ ...base, fileName: 'fx.csv', rows: rows.filter((r) => r.some((c) => c != null)) });
   assert.deepEqual(p.errors, []);
+  assert.equal(p.records[0].day, '2025-06-18');
+  assert.equal(p.records[0].revision.time_known, false);
+  assert.match(plan([['9', 'Fixture Run', '2025-06-18T25:15', 10, 7, 1, 2]]).errors.join(), /could not be read/);
 });
 
 test('the sheet and the importer agree on what counts as below detection', () => {
@@ -183,4 +198,19 @@ test('the sheet and the importer agree on what counts as below detection', () =>
     return sheetBelow !== importBelow;
   });
   assert.deepEqual(disagreements, [], 'texts the two paths classify differently');
+});
+
+test('an Excel export shows a day-only visit without a time and reads back through the importer', async () => {
+  const columns = ['SiteID', 'SiteName', 'Date', 'Time', 'Temp_C', 'PH'].map((title) => ({ title, kind: title === 'Date' ? 'date' : 'text' }));
+  const rows = [['9', 'Fixture Run', '2025-06-23', null, 11.2, 7.1], ['9', 'Fixture Run', '2025-06-24T00:00', '00:00', 11.4, 7.2]];
+  const book = new ExcelJS.Workbook();
+  await book.xlsx.load(Buffer.from(await sheetWorkbook({ columns, rows }, new Date('2026-12-01T12:00:00Z')), 'base64'));
+  const sheet = book.worksheets[0];
+  assert.deepEqual([sheet.getCell('C2').numFmt, sheet.getCell('C3').numFmt], ['yyyy-mm-dd', 'yyyy-mm-dd hh:mm']);
+  assert.deepEqual([sheet.getCell('D2').value, sheet.getCell('D3').value], [null, '00:00']);
+  const buffer = Buffer.from(await book.xlsx.writeBuffer());
+  const { rows: back } = await rowsFromBuffer(buffer, 'export.xlsx');
+  const p = buildImportPlan({ ...base, fileName: 'export.xlsx', rows: back });
+  assert.deepEqual(p.errors, []);
+  assert.deepEqual(p.records.map((r) => r.day), ['2025-06-23', '2025-06-24']);
 });
