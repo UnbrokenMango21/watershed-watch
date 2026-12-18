@@ -4,8 +4,9 @@
 //   inspect: read the file, report the columns and the distinct workbook sites (writes nothing)
 //   check:   with the reviewer's confirmed site mapping, check every row (writes nothing)
 //   apply:   the same check again on the server, then write only if every row passes
-// Only an active QC_REVIEWER or ADMIN may call it. Rows are attributed to the import itself
-// ('import:supervisor-workbook'), never to the reviewer, so the reviewer can still review them.
+// Only an active QC_REVIEWER or ADMIN may call it. Rows are collected by the import itself
+// ('import:supervisor-workbook'). The importing reviewer is recorded as a science editor, so another
+// reviewer must decide the imported visits.
 
 import { createHash } from 'node:crypto';
 import { AccessError, currentAccount } from './access.mjs';
