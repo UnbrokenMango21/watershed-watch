@@ -50,11 +50,11 @@ function linkProblem(error: unknown): { title: string; body: string } {
   if (code === 'auth/expired-action-code' || code === 'auth/invalid-action-code') {
     return {
       title: 'This link has expired',
-      body: 'Links in Watershed Watch emails work once and expire after a while. Each new email also replaces the one before it. Request a fresh email from the app or the review console and use the newest one.',
+      body: 'Links in Watershed Watch emails work once and expire after a while. Each new email also replaces the one before it. Request a new email from the app or the web workspace and use the newest one.',
     };
   }
   if (code === 'auth/user-disabled') {
-    return { title: 'This account is turned off', body: 'Contact the project administrator if you think this is a mistake.' };
+    return { title: 'This account is turned off', body: 'Contact the project admin if you think this is a mistake.' };
   }
   if (code === 'auth/user-not-found') {
     return { title: 'Account not found', body: 'The account for this link no longer exists.' };
@@ -62,7 +62,7 @@ function linkProblem(error: unknown): { title: string; body: string } {
   if (code === 'auth/network-request-failed') {
     return { title: 'No connection', body: 'Check your internet connection and open the link again.' };
   }
-  return { title: 'Something went wrong', body: 'The link could not be used. Open it again, or request a new email.' };
+  return { title: 'This link did not work', body: 'The link could not be used. Open it again from the email, or request a new email and use the newest link.' };
 }
 
 function ActionHandler() {
@@ -132,7 +132,7 @@ function ActionHandler() {
     setSaving(true);
     try {
       await confirmPasswordReset(clientAuth(), oobCode as string, password);
-      setView({ kind: 'done', title: 'Your password is changed', body: 'Sign in with your new password in the app or the review console.' });
+      setView({ kind: 'done', title: 'Your password is changed', body: 'Sign in with your new password in the app or the web workspace.' });
     } catch (error) {
       const code = (error as { code?: string })?.code;
       if (code === 'auth/weak-password') setFormError('Choose a longer password that is harder to guess.');
@@ -169,7 +169,7 @@ function ActionHandler() {
           <p className="muted">{view.body}</p>
           <div className="action-links">
             {continueUrl ? <a className="btn btn-primary btn-lg" href={continueUrl}>Continue</a> : null}
-            <a className={continueUrl ? 'btn' : 'btn btn-primary btn-lg'} href="/review">Open the review console</a>
+            <a className={continueUrl ? 'btn' : 'btn btn-primary btn-lg'} href="/">Open the workspace</a>
           </div>
         </>
       ) : null}
@@ -202,7 +202,7 @@ function ActionHandler() {
           <h1>{view.title}</h1>
           <p className="muted">{view.body}</p>
           <div className="action-links">
-            <a className="btn btn-primary btn-lg" href="/review">Open the review console</a>
+            <a className="btn btn-primary btn-lg" href="/">Open the workspace</a>
           </div>
         </>
       ) : null}

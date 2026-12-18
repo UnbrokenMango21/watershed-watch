@@ -1,89 +1,117 @@
 import type { Metadata } from 'next';
 
-export const metadata: Metadata = { title: 'Reviewer help | Watershed Watch' };
+export const metadata: Metadata = { title: 'Help | Watershed Watch' };
 
 /**
- * Reviewer guidance for the existing interface and workflow. It mirrors docs/QC_REVIEWER_GUIDE.md and
- * sets no scientific policy. Public on purpose: it holds no data and helps before sign-in.
+ * How the private workspace works, for every role. It describes rules that are already built in
+ * (firebase/firestore.rules, the callables and the review API) and sets no scientific policy.
+ * Public on purpose: it holds no data and helps before sign-in.
  */
 export default function HelpPage() {
   return (
     <div className="app">
       <header className="appbar">
-        <a className="brand" href="/review">
+        <a className="brand" href="/">
           {/* eslint-disable-next-line @next/next/no-img-element -- static SVG mark */}
           <img className="brand-mark" src="/brand/pww-mark-master.svg" alt="" width={22} height={26} />
           <span className="brand-text">
             <strong>Watershed Watch</strong>
-            <span>Reviewer help</span>
+            <span>Help</span>
           </span>
         </a>
         <div className="appbar-spacer" />
-        <a className="btn" href="/review">Back to review</a>
+        <a className="btn" href="/">Back to the workspace</a>
       </header>
 
       <main className="help">
-        <h1>Reviewing observations</h1>
-        <p className="help-lede">How the QC Console works. The rules it describes are the ones already built into Watershed Watch.</p>
+        <h1>Using the workspace</h1>
+        <p className="help-lede">
+          Field visits start in the phone app or here. Lab members add results, supervisors review them, and only an
+          approved revision can be published. Times are Eastern.
+        </p>
 
-        <section>
-          <h2>Access</h2>
+        <section aria-labelledby="help-access">
+          <h2 id="help-access">Access</h2>
           <p>
-            Reviewer accounts are created by a program administrator. There is no public sign-up. You need an account with
-            the QC reviewer or administrator role and an active reviewer profile. If you sign in and see “Not authorized”,
-            ask an administrator to check your access.
+            Sign in with the same account as the phone app. A new account confirms its email, adds a name and then asks
+            for access. An admin sets each person’s role on the People page.
+          </p>
+          <dl className="help-list">
+            <dt>Volunteer</dt>
+            <dd>Records visits in the phone app and sees only their own.</dd>
+            <dt>Lab member</dt>
+            <dd>Also opens the shared Data workspace: edits drafts, adds lab results, imports and exports.</dd>
+            <dt>Supervisor</dt>
+            <dd>Also reviews visits, except any they collected or edited.</dd>
+            <dt>Admin</dt>
+            <dd>Also manages people.</dd>
+          </dl>
+        </section>
+
+        <section aria-labelledby="help-data">
+          <h2 id="help-data">Entering data</h2>
+          <p>
+            The Data page shows visits as a spreadsheet or a list. Edits in the sheet are not saved until you choose
+            Save. A saved visit is a draft. Nothing is reviewed until someone opens the visit and submits it.
+          </p>
+          <dl className="help-list">
+            <dt>Changed</dt>
+            <dd>A small corner mark. The cell differs from the saved value.</dd>
+            <dt>Conflict</dt>
+            <dd>A bar and a larger corner mark. Someone else saved the same cell first. Keep the saved value or yours before saving.</dd>
+            <dt>To fix</dt>
+            <dd>A wavy underline. The value cannot be saved as typed. The line under the sheet says why.</dd>
+          </dl>
+          <p>
+            Check data compares each value with the others shown. An unusual value can be real, and the check never
+            changes data. After a visit is saved here, the phone app can no longer overwrite it.
           </p>
         </section>
 
-        <section>
-          <h2>The queue</h2>
+        <section aria-labelledby="help-import">
+          <h2 id="help-import">Importing a workbook</h2>
           <p>
-            The queue lists submissions waiting for review, longest wait first. Search by site, collector or identifier, and
-            filter by records that need attention, have environmental alerts, or are clean.
+            Import on the Data page lays workbook results over saved visits as unsaved cells, so you can compare them and
+            save the ones you want. Confirm the reporting basis for nitrate and phosphate first. Supervisors can bring in
+            complete historical records from Import a spreadsheet, which checks every row before anything is saved.
           </p>
         </section>
 
-        <section>
-          <h2>Reading a record</h2>
+        <section aria-labelledby="help-review">
+          <h2 id="help-review">Reviewing a visit</h2>
           <p>
-            Each record opens with what the collector recorded: the site, who collected it and when, the method and
-            instrument, the measurements (the entered value and unit next to the stored canonical value), and any field
-            notes. Validation findings are grouped by severity.
+            The review queue lists submitted visits, longest wait first. A record shows what was collected, the entered
+            value and unit beside the stored value, and the validation findings.
           </p>
           <dl className="help-list">
             <dt>Blocking errors</dt>
-            <dd>Break a validation rule. Approval is unavailable until the collector files a corrected revision.</dd>
+            <dd>Break a validation rule. Approval waits for a corrected revision.</dd>
             <dt>Plausibility warnings</dt>
-            <dd>Values that are possible but unusual for the site. They do not block approval.</dd>
+            <dd>Possible but unusual for the site. They do not block approval.</dd>
             <dt>Environmental alerts</dt>
-            <dd>A notable condition in the water. These are findings about the watershed, not problems with the submission.</dd>
+            <dd>A notable condition in the water. A finding about the stream, not a problem with the record.</dd>
             <dt>Information</dt>
             <dd>Context from the validation service.</dd>
           </dl>
-          <p>Identifiers and version details are kept under Technical provenance at the bottom of the record.</p>
-        </section>
-
-        <section>
-          <h2>Decisions</h2>
           <dl className="help-list">
             <dt>Approve</dt>
-            <dd>Accepts the revision. It leaves the queue and moves on toward publication. Approval is not publication; the public release happens separately.</dd>
+            <dd>Accepts the revision. Approval is not publication; the public release happens separately.</dd>
             <dt>Request correction</dt>
-            <dd>Sends it back to the collector for a new revision. A reason is required, and the collector sees it.</dd>
+            <dd>Sends it back with a reason the collector can read.</dd>
             <dt>Reject</dt>
-            <dd>Permanent. A reason is required and recorded in the audit trail.</dd>
+            <dd>Permanent. The reason is kept in the audit trail.</dd>
           </dl>
           <p>
-            Every decision applies to the revision shown. If the collector files a newer revision first, your decision is
-            not applied; refresh to see the latest revision.
+            A decision applies to the revision on screen. If a newer revision arrives first, the decision is not applied.
+            Reload and review the newer one.
           </p>
         </section>
 
-        <section>
-          <h2>Revisions</h2>
+        <section aria-labelledby="help-revisions">
+          <h2 id="help-revisions">Revisions</h2>
           <p>
-            Submitted revisions never change. A correction creates the next revision and keeps every earlier one, so the
-            revision history shows exactly what was submitted each time and what the collector checked.
+            A submitted revision never changes. A correction becomes the next revision and keeps every earlier one.
+            Published values stay as they are until the new revision is approved and then published.
           </p>
         </section>
       </main>

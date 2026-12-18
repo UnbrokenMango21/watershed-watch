@@ -429,6 +429,18 @@ test('collector can create a valid revision under own DRAFT submission', async (
   await assertSucceeds(setDoc(doc(db, `submissions/${submissionId}/revisions/${revisionId}`), draftRevision()));
 });
 
+test('whole-number water temperatures are accepted in either unit', async () => {
+  await seed(`submissions/${submissionId}`, draftSubmission());
+  const db = env.authenticatedContext('collector-a').firestore();
+  const ref = doc(db, `submissions/${submissionId}/revisions/${revisionId}`);
+  // Integer values once hit integer division in the rules (12 C was refused with 53.6 F).
+  await assertSucceeds(setDoc(ref, draftRevision({ temp_entered_value: 12, temp_entered_unit: 'C', temp_c: 12, temp_f: 53.6 })));
+  await assertSucceeds(setDoc(ref, draftRevision({ temp_entered_value: 50, temp_entered_unit: 'F', temp_c: 10, temp_f: 50 })));
+  await assertSucceeds(setDoc(ref, draftRevision({ temp_entered_value: 41, temp_entered_unit: 'F', temp_c: 5, temp_f: 41 })));
+  await assertFails(setDoc(ref, draftRevision({ temp_entered_value: 12, temp_entered_unit: 'C', temp_c: 12, temp_f: 54.5 })));
+  await assertFails(setDoc(ref, draftRevision({ temp_entered_value: 50, temp_entered_unit: 'F', temp_c: 11, temp_f: 51.8 })));
+});
+
 test('collector revision cannot contain server-owned validation map', async () => {
   await seed(`submissions/${submissionId}`, draftSubmission());
   const db = env.authenticatedContext('collector-a').firestore();

@@ -385,7 +385,7 @@ export function Editor({ id, sites, config, go, dirty, offline, own, comparison,
         <p className="cw-notice">
           This revision is read-only.{' '}
           {detail?.status === 'PENDING_REVIEW'
-            ? 'Ask your reviewer to return it if a correction is needed.'
+            ? 'Ask a supervisor to return it if a correction is needed.'
             : ''}{' '}
           {own && <a href="/my-observations">Review messages</a>}
         </p>
@@ -717,10 +717,11 @@ export function Editor({ id, sites, config, go, dirty, offline, own, comparison,
           approval.
         </p>
         <div className="cw-row">
-          <button className="btn" onClick={() => confirmation.current?.close()}>
+          <button type="button" className="btn" onClick={() => confirmation.current?.close()}>
             Cancel
           </button>
           <button
+            type="button"
             className="btn btn-primary"
             disabled={!submitReady}
             onClick={() => {

@@ -65,7 +65,8 @@ import type {
 const ACTOR_LABELS: Record<string, string> = {
   COLLECTOR: 'Collector',
   VALIDATION_SERVICE: 'Validation service',
-  QC_REVIEWER: 'QC reviewer',
+  QC_REVIEWER: 'Supervisor',
+  ADMIN: 'Admin',
   PUBLISHING_SERVICE: 'Publishing service',
 };
 

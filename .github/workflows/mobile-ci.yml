@@ -83,6 +83,8 @@ jobs:
           cache: npm
           cache-dependency-path: web/package-lock.json
       - run: npm ci
+      - name: Words, labels, table headings and colour contrast
+        run: npm run check:ui
       - run: npm run typecheck
       - run: npm run build
 

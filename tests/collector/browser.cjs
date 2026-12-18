@@ -306,7 +306,7 @@ async function exercise(browser) {
     assert.equal(reply.status(), 200, await reply.text());
   };
   await wait(review, review.locator('[data-decision="APPROVE"]'));
-  assert.deepEqual(await workspaceLinks(review), ['Data', 'Review', 'Calendar', 'Sites', 'Messages', 'Help']);
+  assert.deepEqual(await workspaceLinks(review), ['Data', 'Review', 'Calendar', 'Import', 'Export', 'Sites', 'Messages', 'Help']);
   await review.waitForTimeout(1000);
   const temperatures = review.locator('.temp-figures .figure');
   assert.equal(await temperatures.first().textContent(), '11.4°C');

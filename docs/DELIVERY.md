@@ -133,6 +133,13 @@ Use the checkout prerequisites and browser dependencies above. Keep local public
 - Roll back by reverting #91 on `main` and advancing `release/website` to the revert, or by returning App Hosting traffic to `build-2026-12-15-002`.
 - Firebase traffic was not read back separately. Safari, physical phones and signed-in pages were outside this check.
 
+## December 18 • night run summary
+
+- Full status, merge order, open decisions and what was not verified: [claude/STATE.md](../claude/STATE.md). Production steps with change, check and rollback: `docs/RELEASE_RUNBOOK.md` on branch `claude/release-runbook`.
+- Draft PRs from tonight: #98 journey rehearsal (39 of 39 PASS on emulators), #99 backup drill (16 of 16), #100 iOS offline parity, #101 Android sync follow-ups, plus charts and downloads on #96. All green in CI. No device runs.
+- The temperature rules used integer division, so a whole-number value such as 12 C with 53.6 F was refused. The rules now multiply by 1.8. A new rules test failed on the old rules and passes now (63 of 63).
+- Workspace copy and accessibility: one set of role names, plain errors, shape plus colour for changed and conflict cells, labelled dialogs, table scopes, 4.5:1 text contrast. `npm run check:ui` in the QC web CI job guards dashes, labels, scopes and contrast.
+
 ## December 18 • account emails
 
 - Web, branch `chatgpt/workspace-release-hardening`: a new account whose first verification email fails now opens the verify step with "Your account was created, but the verification email did not send." and a primary Send the link again button. Only a failure to create the account is reported as a failed sign-up (`web/lib/signup.mjs`).

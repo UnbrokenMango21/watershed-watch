@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react
 import AuthGate, { useSession } from '@/components/AuthGate';
 import { Notice } from '@/components/ui';
 import { accountAction } from '@/lib/firebase-client';
+import { explainError } from '@/lib/errors';
 import { LEVEL_LABELS, type Level } from '@/lib/roles.mjs';
 import './people.css';
 
@@ -20,7 +21,7 @@ const MEANING: Record<Level, string> = {
   ADMIN: 'Also manages people. Set outside this page.',
 };
 const day = (value: number | null) => (value ? new Date(value).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' }) : 'Never');
-const problem = (cause: unknown) => (cause instanceof Error ? cause.message : 'That change could not be saved.');
+const problem = (cause: unknown) => explainError(cause, 'That change was not saved. Reload the page to see current access, then try again.');
 
 function state(person: Person) {
   if (person.disabled) return 'Sign-in disabled';
@@ -63,7 +64,7 @@ function People() {
       <h1>People</h1>
       <p className="muted">Check that you know the person before opening the workspace to them.</p>
       {error && <Notice kind="error" role="alert">{error}</Notice>}
-      {message && <p role="status" className="people-done">{message}</p>}
+      <p role="status" className="people-done">{message}</p>
       <form className="people-invite" onSubmit={invite}>
         <label className="field"><span className="field-label">Add someone by email</span>
           <input type="email" required value={email} onChange={(e) => setEmail(e.target.value)} placeholder="name@psu.edu" /></label>
