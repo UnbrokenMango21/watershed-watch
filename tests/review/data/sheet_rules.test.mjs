@@ -3,7 +3,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { formConfig } from '../../../profile/collector_science.mjs';
-import { cellText, changedKeys, editCell, mergeIncoming, rebase, resolveSheetConflicts, sameReading, sheetColumns, canSaveEdit } from '../../../web/lib/sheet.mjs';
+import { cellText, changedKeys, editCell, mergeIncoming, othersChanges, rebase, resolveSheetConflicts, sameReading, sheetColumns, canSaveEdit } from '../../../web/lib/sheet.mjs';
 
 const columns = sheetColumns(formConfig);
 const col = (key, cols = columns) => cols.find((c) => c.key === key);
@@ -130,4 +130,12 @@ test('unicode in text cells and long notes', () => {
   assert.equal(r.science.fields.field_notes_original, 'Bäck Run · ⌀ 3 m · 渓流');
   assert.ok(editCell(science(), col('field_notes_original'), 'x'.repeat(5001)).error);
   assert.equal(cellText(science({ PH: reading(7, 'ph-standard') }), col('PH')), '7');
+});
+
+test('othersChanges: a method the server fills on a saved reading is not news; a different stored value is', () => {
+  const before = science({ PH: reading(7.1, 'ph-standard') });
+  const saved = science({ PH: reading(7.5, 'ph-standard') });
+  assert.deepEqual(othersChanges(before, saved, science({ PH: reading(7.5, 'ph-standard', { method: 'Field meter' }) })), []);
+  assert.deepEqual(othersChanges(before, saved, science({ PH: reading(7.0, 'ph-standard') })), ['reading:PH']);
+  assert.deepEqual(othersChanges(before, saved, science({ PH: reading(7.5, 'ph-standard') }, { weather_condition: 'Cloudy' })), ['weather_condition']);
 });

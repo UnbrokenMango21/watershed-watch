@@ -192,6 +192,20 @@ export function changedKeys(before, after) {
 const pick = (science, key) => (key.startsWith('reading:') ? science.readings[key.slice(8)] : science.fields[key]);
 
 /**
+ * Cells someone else changed, given this sheet's copy before its own save, what it saved, and the copy now
+ * stored. A cell this save wrote counts only when the stored value or unit differs from what was sent: the
+ * server may fill a reading's method from the visit, which is not another person's change.
+ */
+export function othersChanges(before, saved, stored) {
+  const ours = new Set(changedKeys(before, saved));
+  const core = (science, key) => {
+    const v = pick(science, key);
+    return key.startsWith('reading:') ? (v ? [v.value === '' || v.value == null ? null : Number(v.value), v.unit] : null) : v;
+  };
+  return changedKeys(before, stored).filter((key) => !ours.has(key) || !equal(core(saved, key), core(stored, key)));
+}
+
+/**
  * A phone or another desk saved this visit while it had unsaved cells here. Untouched cells take the
  * incoming value; edited cells stay. `conflicts` lists cells that both sides changed to different values.
  */

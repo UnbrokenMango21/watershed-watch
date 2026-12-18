@@ -117,16 +117,26 @@ for (const keepMine of [false, true]) {
   });
 }
 
-test('[observation] a phone save to one visit clears undo for every visit', async () => {
+test('a phone save to one visit keeps undo for the other visits and never revives the old copy of that visit', async () => {
   const server = fakeServer([wire('a', 'v', payload({ PH: [7, 'ph-standard'] })), wire('b', 'v', payload({ PH: [7, 'ph-standard'] }))]);
   const h = await start([visit('a', 1), visit('b', 1)]);
+  h.current.apply([{ id: 'b', column: col('DO_MG_L'), text: '9.1' }]);
   h.current.apply([{ id: 'a', column: col('PH'), text: '7.4' }]);
   await h.settle();
   assert.equal(h.current.canUndo, true);
   server.rows.set('b', wire('b', 'v2', payload({ PH: [6.8, 'ph-standard'] })));
   h.rerender({ visits: [visit('a', 1), visit('b', 2)] });
   await h.settle(400);
-  assert.equal(h.current.canUndo, false, 'documents current behaviour: another device saving visit b removes undo for visit a');
+  assert.equal(h.current.canUndo, true, 'undo for visit a survives another device saving visit b');
+  const bEdit = h.current.edits.get('b');
+  assert.equal(bEdit.science.readings.PH.value, 6.8);
+  h.current.undo();
+  await h.settle();
+  assert.equal(h.current.edits.has('a'), false, 'undo removed the unsaved 7.4 on visit a');
+  assert.equal(h.current.edits.get('b'), bEdit, 'undo left visit b as merged with the phone save');
+  h.current.undo();
+  await h.settle();
+  assert.equal(h.current.edits.get('b'), bEdit, 'an older step cannot bring back visit b before the phone save');
 });
 
 test('control: when the save call returns before its echo, the row takes the new version and nothing flashes', async () => {
