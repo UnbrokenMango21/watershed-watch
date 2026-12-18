@@ -60,6 +60,8 @@ jobs:
         run: npx firebase emulators:exec --project central-pa-watershed-dev --only firestore "npm run test:review"
       - name: Membership, reviewer access, coordinate proposal and discussion integration
         run: npx firebase emulators:exec --project central-pa-watershed-dev --only firestore,auth "npm run test:profile"
+      - name: Lab workspace access, spreadsheet rules and both workbook import paths
+        run: npx firebase emulators:exec --project demo-watershed-collector --only firestore,auth "npm run test:collector"
 
   web:
     name: QC reviewer web app

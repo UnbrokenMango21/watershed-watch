@@ -28,6 +28,7 @@ type Row = {
   siteId: string;
   day: string;
   values: number;
+  belowDetection?: string[];
   incoming?: Incoming;
 };
 type Preview = { records: Row[]; issues: { row: number; message: string }[] };
@@ -44,6 +45,7 @@ export function ImportSheet({
   bring: (seeds: Seed[]) => void;
 }) {
   const [file, setFile] = useState<FileData>();
+  const [companion, setCompanion] = useState<FileData>();
   const [info, setInfo] = useState<Inspection>();
   const [siteMap, setMap] = useState<Record<string, string>>({});
   const [basis, setBasis] = useState({ nitrate: '', phosphate: '' });
@@ -84,6 +86,7 @@ export function ImportSheet({
     reset();
     setInfo(undefined);
     setFile(undefined);
+    setCompanion(undefined);
     setBasis({ nitrate: '', phosphate: '' });
     setSite('');
     if (f.size > 6 * 1024 * 1024) {
@@ -103,6 +106,19 @@ export function ImportSheet({
     };
     reader.readAsDataURL(f);
   }
+  function chooseCompanion(f?: File) {
+    reset();
+    setCompanion(undefined);
+    if (!f) return;
+    if (f.size > 6 * 1024 * 1024) {
+      setError('Choose a below-detection workbook under 6 MB.');
+      return;
+    }
+    const reader = new FileReader();
+    reader.onload = () => setCompanion({ fileName: f.name, fileBase64: String(reader.result).split(',')[1] });
+    reader.onerror = () => setError('The below-detection workbook could not be read.');
+    reader.readAsDataURL(f);
+  }
   async function run(stage = false) {
     if (!info || !file || busy) return;
     if (
@@ -117,7 +133,7 @@ export function ImportSheet({
     setBusy(true);
     setError('');
     setMessage('');
-    const request = { action: 'import', ...file, sha: info.sha, sheet: info.sheet, siteMap, basis };
+    const request = { action: 'import', ...file, sha: info.sha, sheet: info.sheet, siteMap, basis, ...(companion ? { bdlBase64: companion.fileBase64 } : {}) };
     try {
       if (stage) {
         // The server writes up to 20 visits in one all-or-nothing step, so report exactly how far it got.
@@ -268,6 +284,12 @@ export function ImportSheet({
                   </select>
                 </label>
               </div>
+              <h3>Below detection</h3>
+              <p>Per-site sheets named by the workbook site ID are read from this file. If those sheets are in a separate workbook, add it here. A blank result marked BDL there is kept as below detection.</p>
+              <label>
+                Below-detection workbook (optional)
+                <input type="file" accept=".xlsx" onChange={(e) => chooseCompanion(e.target.files?.[0])} />
+              </label>
               <button
                 type="button"
                 className="btn btn-primary"
@@ -396,7 +418,7 @@ export function ImportSheet({
                         <td>{r.row}</td>
                         <td>{sites.find((s) => s.id === r.siteId)?.name}</td>
                         <td>{dayLabel(r.day)}</td>
-                        <td>{r.values}</td>
+                        <td>{r.values}{r.belowDetection?.length ? `, ${r.belowDetection.length} below detection` : ''}</td>
                         <td>
                           {!r.matches.length ? (
                             <input

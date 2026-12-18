@@ -168,7 +168,8 @@ function siteKey(value) {
  * @param {string} args.fileSha256
  * @param {Array<object>} args.sites  siteCatalog docs with workbook_site_id and workbook_names
  * @param {{nitrate: 'mg-no3-l'|'mg-n-l', phosphate: 'mg-po4-l'|'mg-p-l'}} args.basis
- * @param {Map<string, Set<string>>} [args.belowDetection]  "siteId|yyyy-mm-dd" -> parameter codes reported BDL elsewhere
+ * @param {Map<string, Map<string, {qualifier: string, sheet: string, row: number, file?: string|null}>|Set<string>>} [args.belowDetection]
+ *   "siteId|yyyy-mm-dd" -> parameter codes reported below detection on a companion sheet, with the cell text and where it was
  * @param {string} args.importerUid
  * @param {Date} args.now
  */
@@ -251,15 +252,26 @@ export function buildImportPlan({ rows, sheetName = 'Sheet1', fileName, fileSha2
 
     const measurements = [];
     const bdlNotes = [];
-    const knownBdl = dup ? belowDetection.get(dup) ?? new Set() : new Set();
+    const bdl = [];
+    const knownBdl = dup ? belowDetection.get(dup) ?? new Map() : new Map();
     for (const [, spec] of mapping) {
       if (spec.kind !== 'measurement') continue;
       const cell = parseCell(get[spec.key]);
       if (cell.state === 'invalid') { rowErrors.push(`${spec.display} "${cell.raw}" is not a number.`); continue; }
-      if (cell.state === 'below_detection' || (cell.state === 'missing' && knownBdl.has(spec.parameter))) {
-        bdlNotes.push(spec.display);
+      // A blank cell is only below detection when a companion sheet says so; a measured 0 stays a value.
+      const elsewhere = cell.state === 'missing' && knownBdl.has(spec.parameter);
+      if (cell.state === 'below_detection' || elsewhere) {
+        const found = elsewhere && typeof knownBdl.get === 'function' ? knownBdl.get(spec.parameter) : null;
+        const source = elsewhere
+          ? { kind: 'companion', sheet: found?.sheet ?? null, row: found?.row ?? null, file: found?.file ?? null }
+          : { kind: 'main', sheet: sheetName, row: rowNumber, file: fileName ?? null };
+        const qualifier = elsewhere ? found?.qualifier ?? 'BDL' : cell.raw;
+        bdl.push({ parameter_code: spec.parameter, display_name: spec.display, qualifier, source });
+        bdlNotes.push(`${spec.display} (${qualifier}, ${source.file && source.kind === 'companion' ? source.file + ' ' : ''}sheet "${source.sheet ?? '?'}" row ${source.row ?? '?'})`);
         continue;
       }
+      if (cell.state === 'value' && knownBdl.has(spec.parameter))
+        warnings.push(`${sheetName} row ${rowNumber}: ${spec.display} is ${cell.value} here but below detection on a companion sheet. Reconcile the two before importing.`);
       if (cell.state !== 'value') continue;
       if (cell.value < 0 && spec.parameter !== 'ORP_MV') { rowErrors.push(`${spec.display} ${cell.value} is negative.`); continue; }
       const entered = spec.basisDependent ? basis?.[spec.basisDependent] : spec.entered;
@@ -328,6 +340,7 @@ export function buildImportPlan({ rows, sheetName = 'Sheet1', fileName, fileSha2
       rowNumber,
       siteId: site.site_id,
       day: dayKey,
+      belowDetection: bdl,
       submission: {
         submission_id: submissionId,
         event_id: eventId,

@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { rowsFromBuffer, batchIdFor } from '../workbook/io.mjs';
+import { rowsFromBuffer, batchIdFor, companionBelowDetection, countBelowDetection } from '../workbook/io.mjs';
 import { buildImportPlan, mapColumns } from '../workbook/engine.mjs';
 import { decode, catalogSites, workbookSites, suggest, mappedSites } from './workbook_import.mjs';
 import { checkDay, indexVisits } from '../workbook/visits.mjs';
@@ -8,7 +8,7 @@ import { editable, fail, only, text } from './collector_science.mjs';
 // Never accept a client-built plan. Reparse, remap, and recheck selected rows on the server.
 // Deterministic workbook IDs remain compatible with the command-line and reviewer imports.
 export async function collectorImport({ db, data, now, uid, accessFor, createDraft, siteFor }) {
-  only(data, ['action', 'mode', 'fileName', 'fileBase64', 'sheet', 'siteMap', 'basis', 'selected', 'sha']);
+  only(data, ['action', 'mode', 'fileName', 'fileBase64', 'bdlBase64', 'sheet', 'siteMap', 'basis', 'selected', 'sha']);
   const fileName = text(data.fileName);
   if (!/\.(xlsx|csv)$/i.test(fileName ?? '')) fail('Select an Excel workbook or CSV.');
   const buffer = decode(data.fileBase64, 'Spreadsheet', true);
@@ -45,6 +45,15 @@ export async function collectorImport({ db, data, now, uid, accessFor, createDra
   )
     fail('Confirm how nitrate and phosphate were reported.');
   const mapped = mappedSites(entries, sites, data.siteMap ?? {});
+  // Companion below-detection sheets are read exactly as the reviewer import reads them, so a result
+  // that is blank on this sheet but "BDL" on its per-site sheet keeps that qualifier and its source.
+  let belowDetection;
+  try {
+    belowDetection = await companionBelowDetection({ buffer, fileName, companion: decode(data.bdlBase64, 'The below-detection workbook', false), sites: mapped });
+  } catch (error) {
+    if (error?.code) throw error;
+    fail('Could not read the below-detection workbook. Check the file.');
+  }
   const plan = buildImportPlan({
     rows,
     sheetName: sheet,
@@ -52,6 +61,7 @@ export async function collectorImport({ db, data, now, uid, accessFor, createDra
     fileSha256,
     sites: mapped,
     basis: data.basis,
+    belowDetection,
     importerUid: uid,
     now,
     staging: true,
@@ -93,6 +103,7 @@ export async function collectorImport({ db, data, now, uid, accessFor, createDra
         day: r.day,
         matches,
         values: r.measurements.length + Number(r.revision.temp_c != null),
+        belowDetection: r.belowDetection.map((b) => b.display_name),
         ...(matches.length === 1
           ? {
               incoming: {
@@ -106,6 +117,7 @@ export async function collectorImport({ db, data, now, uid, accessFor, createDra
     });
     return {
       records,
+      belowDetectionCount: countBelowDetection(belowDetection),
       issues: [...issues]
         .sort(([a], [b]) => a - b)
         .map(([row, messages]) => ({ row, message: messages.join(' ') })),
@@ -148,6 +160,7 @@ export async function collectorImport({ db, data, now, uid, accessFor, createDra
     // selection record. Never copy workbook comments into a QC decision or public view.
     const originals = chosen.map((r) => ({
       row: r.rowNumber,
+      below_detection: r.belowDetection,
       cells: Object.fromEntries(
         [...mapping].map(([column, spec]) => [spec.key, rows[r.rowNumber - 1][column] ?? null]),
       ),

@@ -11,7 +11,7 @@ import { createHash } from 'node:crypto';
 import { AccessError, currentAccount } from './access.mjs';
 import { buildImportPlan, mapColumns } from '../workbook/engine.mjs';
 import { indexVisits } from '../workbook/visits.mjs';
-import { applyImportPlan, batchIdFor, belowDetectionFromBuffer, rowsFromBuffer } from '../workbook/io.mjs';
+import { applyImportPlan, batchIdFor, companionBelowDetection, countBelowDetection, rowsFromBuffer } from '../workbook/io.mjs';
 
 const fail = (code, message) => { throw new AccessError(code, message); };
 const REVIEWERS = new Set(['QC_REVIEWER', 'ADMIN']);
@@ -129,7 +129,7 @@ export async function runWorkbookImport({ db, auth, uid, data, Timestamp, GeoPoi
   const siteMap = data.siteMap && typeof data.siteMap === 'object' && !Array.isArray(data.siteMap) ? data.siteMap : {};
   const engineSites = mappedSites(entries, sites, siteMap);
   const bdlBuffer = decode(data.bdlBase64, 'The below-detection workbook', false);
-  const belowDetection = bdlBuffer ? await belowDetectionFromBuffer(bdlBuffer, engineSites) : new Map();
+  const belowDetection = await companionBelowDetection({ buffer, fileName, companion: bdlBuffer, sites: engineSites });
   const plan = buildImportPlan({
     rows, sheetName: sheet, fileName, fileSha256, sites: engineSites, basis, belowDetection, importerUid: IMPORT_COLLECTOR_ID, now,
   });
@@ -139,7 +139,7 @@ export async function runWorkbookImport({ db, auth, uid, data, Timestamp, GeoPoi
     summary: plan.summary ? { ...plan.summary, perSite: Object.entries(plan.summary.perSite).map(([siteId, count]) => ({ siteId, name: names.get(siteId) ?? siteId, count })) } : null,
     errors: plan.errors.slice(0, 300), errorCount: plan.errors.length,
     warnings: plan.warnings.slice(0, 300), warningCount: plan.warnings.length,
-    belowDetectionCount: [...belowDetection.values()].reduce((n, s) => n + s.size, 0),
+    belowDetectionCount: countBelowDetection(belowDetection),
     preview: plan.records.slice(0, 8).map((r) => ({
       site: names.get(r.siteId) ?? r.siteId, day: r.day,
       readings: r.measurements.map((m) => `${m.display_name ?? m.parameter_code} ${m.entered_value ?? m.value} ${m.entered_unit_code ?? m.unit_code ?? ''}`.trim()),

@@ -81,9 +81,10 @@ export async function rowsFromBuffer(buffer, fileName, sheetName) {
 
 /**
  * Per-site sheets (named by workbook site ID) still say "BDL" where the single sheet went blank.
- * Returns Map("site-id|yyyy-mm-dd" -> Set(parameter codes)).
+ * Returns Map("site-id|yyyy-mm-dd" -> Map(parameter code -> { qualifier, sheet, row, file })).
+ * `qualifier` is the cell text exactly as written, so "<DL" never becomes "BDL".
  */
-export async function belowDetectionFromBuffer(buffer, sites) {
+export async function belowDetectionFromBuffer(buffer, sites, { file = null } = {}) {
   const map = new Map();
   if (!buffer) return map;
   const wb = new ExcelJS.Workbook();
@@ -98,17 +99,32 @@ export async function belowDetectionFromBuffer(buffer, sites) {
       const date = cellValue(row.getCell(1).value);
       if (!(date instanceof Date)) return;
       row.eachCell((cell, c) => {
-        if (parseCell(cellValue(cell.value)).state !== 'below_detection') return;
+        const parsed = parseCell(cellValue(cell.value));
+        if (parsed.state !== 'below_detection') return;
         const spec = COLUMN_SPECS.find((s) => s.kind === 'measurement' && s.match.includes(header[c]));
         if (!spec) return;
         const key = `${site.site_id}|${date.toISOString().slice(0, 10)}`;
-        if (!map.has(key)) map.set(key, new Set());
-        map.get(key).add(spec.parameter);
+        if (!map.has(key)) map.set(key, new Map());
+        map.get(key).set(spec.parameter, { qualifier: parsed.raw, sheet: ws.name, row: n, file });
       });
     });
   }
   return map;
 }
+
+/**
+ * The companion below-detection data for one upload, read the same way by every import path:
+ * a separate companion workbook when one is given, and the uploaded workbook's own per-site sheets.
+ * Where both mark the same visit and result, the separate companion file wins.
+ */
+export async function companionBelowDetection({ buffer, fileName, companion, companionName, sites }) {
+  const own = String(fileName ?? '').toLowerCase().endsWith('.xlsx') ? await belowDetectionFromBuffer(buffer, sites, { file: fileName }) : new Map();
+  const extra = companion ? await belowDetectionFromBuffer(companion, sites, { file: companionName ?? 'companion workbook' }) : new Map();
+  for (const [key, results] of extra) own.set(key, new Map([...(own.get(key) ?? []), ...results]));
+  return own;
+}
+
+export const countBelowDetection = (map) => [...map.values()].reduce((n, s) => n + s.size, 0);
 
 export const batchIdFor = (fileSha256) => `wb-${fileSha256.slice(0, 16)}`;
 

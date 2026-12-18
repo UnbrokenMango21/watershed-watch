@@ -12,6 +12,7 @@
     "test:review": "node tests/review/run-tests.cjs",
     "test:publication": "node --test tests/publication/*.test.mjs",
     "test:profile": "node --test tests/profile/*.test.mjs",
+    "test:collector": "node --test tests/collector/*.test.mjs",
     "auth:ensure-dev-admin": "node scripts/ensure_dev_admin.mjs",
     "auth:cleanup-dev-users": "node scripts/cleanup_dev_auth_users.mjs",
     "test:emulator-identities": "node scripts/provision_test_users.mjs --apply && node scripts/seed_qc_smoke_data.mjs --apply"
