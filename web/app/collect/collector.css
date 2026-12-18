@@ -317,7 +317,7 @@
   text-align: right;
 }
 .cw-table td.state-PUBLISHED {
-  color: var(--pww-fern);
+  color: var(--ok);
 }
 .cw-table td.state-NEEDS_CORRECTION,
 .cw .cw-remove.cw-link {
@@ -592,6 +592,16 @@
 }
 .cw-changed td:last-child {
   font-weight: 600;
+}
+.cw-changed-tag {
+  display: inline-block;
+  margin-left: 8px;
+  padding: 0 6px;
+  border: 1px solid var(--pww-line-strong);
+  border-radius: 4px;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--pww-ink);
 }
 .cw-import .cw-row {
   align-items: flex-end;

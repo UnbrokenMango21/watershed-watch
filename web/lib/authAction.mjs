@@ -15,7 +15,7 @@ const CONFIRM = {
     button: 'Verify email',
     working: 'Verifying',
     doneTitle: 'Your email is verified',
-    doneBody: () => 'You can close this page. In the Watershed Watch app, tap I’ve Verified. In the review console, choose Refresh access.',
+    doneBody: () => 'You can close this page. In the Watershed Watch app, tap I’ve Verified. In the web workspace, choose I opened the link.',
   },
   verifyAndChangeEmail: {
     operation: 'VERIFY_AND_CHANGE_EMAIL',

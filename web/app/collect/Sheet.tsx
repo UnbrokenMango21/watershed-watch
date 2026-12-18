@@ -510,7 +510,13 @@ export function Sheet({ uid, visits, nudges, sites, config, offline, dirty, seed
       </div>
       <div className="sheet-foot">
         <span role="status">{cellNote || status || (offline ? 'Offline. Keep working and save when you reconnect.' : broken ? `${broken} ${broken === 1 ? 'visit has' : 'visits have'} a cell to fix before saving.` : sheet.loading ? 'Opening visits…' : `${rows.length} ${rows.length === 1 ? 'visit' : 'visits'}`)}</span>
-        <span>{stats}</span>
+        {edits.size > 0 && !stats ? (
+          <span className="sheet-legend">
+            <span data-tone="changed">Changed</span>
+            {conflicted > 0 && <span data-tone="conflict">Conflict</span>}
+            {[...edits.values()].some((e) => Object.keys(e.errors).length) && <span data-tone="error">To fix</span>}
+          </span>
+        ) : <span>{stats}</span>}
       </div>
 
       {menu && <HeaderMenu key={menu.column.key} column={menu.column} box={menu.box} sort={sort} filter={filters[menu.column.key]}
@@ -520,8 +526,8 @@ export function Sheet({ uid, visits, nudges, sites, config, offline, dirty, seed
         onUnit={(unit) => setUnits((u) => ({ ...u, [menu.column.key]: unit }))}
         onFilter={(f) => setFilters((old) => { const next = { ...old }; if (f) next[menu.column.key] = f; else delete next[menu.column.key]; return next; })} />}
       {dialog === 'corrections' && (
-        <dialog className="cw-dialog sheet-dialog" ref={(d) => { if (d && !d.open) d.showModal(); }} onClose={() => setDialog(undefined)}>
-          <h2>Start {corrections.length} {corrections.length === 1 ? 'correction' : 'corrections'}?</h2>
+        <dialog className="cw-dialog sheet-dialog" aria-labelledby="corrections-heading" ref={(d) => { if (d && !d.open) d.showModal(); }} onClose={() => setDialog(undefined)}>
+          <h2 id="corrections-heading">Start {corrections.length} {corrections.length === 1 ? 'correction' : 'corrections'}?</h2>
           <p>{corrections.length === 1 ? 'This visit has' : 'These visits have'} already been reviewed. Saving makes a new draft beside the earlier version. Published values stay as they are until a supervisor approves the new one.</p>
           <ul>{corrections.slice(0, 8).map((id) => { const r = base.get(id)!; return <li key={id}>{siteNames.get(r.siteId)} · {String(r.science.fields.collected).slice(0, 10)}</li>; })}{corrections.length > 8 && <li>and {corrections.length - 8} more</li>}</ul>
           <div className="cw-row"><button type="button" className="btn" onClick={() => setDialog(undefined)}>Cancel</button><button type="button" className="btn btn-primary" onClick={() => void store()}>Save drafts</button></div>

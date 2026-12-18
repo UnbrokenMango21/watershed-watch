@@ -54,7 +54,7 @@ function ExportWorkspace() {
   }, [reviewer]);
 
   if (!reviewer) {
-    return <main className="record-inner"><h1>Reviewer access required</h1><p>Only an active QC reviewer or administrator can download research records.</p><a href="/review">Return to review</a></main>;
+    return <main className="record-inner"><h1>Supervisor access needed</h1><p>Only a supervisor or admin can download research records. Ask an admin to change your role on the People page.</p><a href="/">Back to the workspace</a></main>;
   }
 
   async function prepare(event: FormEvent) {

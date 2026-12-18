@@ -69,7 +69,7 @@ function CalendarWorkspace() {
   const calendar = useMemo(() => (data ? buildVisitCalendar(data.submissions, data.sites, { year: shownYear, today }) : null), [data, shownYear, today]);
 
   if (!reviewer) {
-    return <main className="record-inner"><h1>Reviewer access required</h1><p>Only an active QC reviewer or administrator can open the sampling calendar.</p><a href="/review">Return to review</a></main>;
+    return <main className="record-inner"><h1>Supervisor access needed</h1><p>Only a supervisor or admin can open the sampling calendar. Ask an admin to change your role on the People page.</p><a href="/">Back to the workspace</a></main>;
   }
 
   const monthStarts = new Set(calendar?.months.map(m => m.week) ?? []);

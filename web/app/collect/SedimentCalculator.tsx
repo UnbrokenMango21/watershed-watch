@@ -32,11 +32,11 @@ export function SedimentCalculator({ rows, close, use }: {
     setEntries(next);
   }
   return (
-    <dialog className="cw-dialog sheet-dialog sheet-calc" ref={(d) => { if (d && !d.open) d.showModal(); }} onClose={close} onKeyDown={(e) => e.stopPropagation()}>
-      <h2>Suspended sediment</h2>
+    <dialog className="cw-dialog sheet-dialog sheet-calc" aria-labelledby="sediment-heading" ref={(d) => { if (d && !d.open) d.showModal(); }} onClose={close} onKeyDown={(e) => e.stopPropagation()}>
+      <h2 id="sediment-heading">Suspended sediment</h2>
       <p>Mass gained on the filter divided by the volume filtered. You can paste three columns from Excel.</p>
       <div className="sheet-calc-scroll"><table>
-        <thead><tr><th>Visit</th>{parts.map((p) => <th key={p}>{titles[p]}</th>)}<th>mg/L</th></tr></thead>
+        <thead><tr><th scope="col">Visit</th>{parts.map((p) => <th scope="col" key={p}>{titles[p]}</th>)}<th scope="col">mg/L</th></tr></thead>
         <tbody>{rows.map((row, r) => {
           const e = get(row.id), value = result(row.id), filled = parts.every((p) => e[p].trim());
           return <tr key={row.id}><th scope="row">{row.name}</th>

@@ -12,6 +12,7 @@
 import { useMemo, useState, type ChangeEvent } from 'react';
 import AuthGate, { useSession } from '@/components/AuthGate';
 import { Notice } from '@/components/ui';
+import { explainError } from '@/lib/errors';
 import { importAction } from '@/lib/firebase-client';
 import { canOpen } from '@/lib/roles.mjs';
 import '@/components/site-history.css';
@@ -36,7 +37,7 @@ async function toBase64(file: File): Promise<string> {
   for (let i = 0; i < bytes.length; i += 0x8000) binary += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
   return btoa(binary);
 }
-const messageOf = (error: unknown) => (error && typeof error === 'object' && 'message' in error ? String((error as { message: unknown }).message) : 'Something went wrong.');
+const messageOf = (error: unknown) => explainError(error, 'The workbook could not be read. Check that the file is the lab workbook (.xlsx or .csv), then try again.');
 const FIELD_LABELS: Record<string, string> = {
   site_id: 'Site ID', site_name: 'Site name', date: 'Date', latitude: 'Latitude', longitude: 'Longitude', water_temp_c: 'Water temperature (°C)',
   air_temp_f: 'Air temperature (°F, kept as a note)', weather: 'Weather', test_type: 'Test type', collected_by: 'Collected by',
@@ -60,7 +61,7 @@ function ImportWorkspace() {
   const allMapped = useMemo(() => Boolean(inspected && inspected.workbookSites.length > 0 && inspected.workbookSites.every((s) => siteMap[s.key])), [inspected, siteMap]);
   const basisSet = Boolean(basis.nitrate && basis.phosphate);
 
-  if (!reviewer) return <main className="record-inner"><h1>Reviewer access required</h1><p>Only an active QC reviewer or administrator can import spreadsheets.</p><a href="/review">Return to review</a></main>;
+  if (!reviewer) return <main className="record-inner"><h1>Supervisor access needed</h1><p>Only a supervisor or admin can import spreadsheets. Ask an admin to change your role on the People page.</p><a href="/">Back to the workspace</a></main>;
 
   async function payload(mode: 'inspect' | 'check' | 'apply') {
     if (!file) throw new Error('Choose a spreadsheet first.');

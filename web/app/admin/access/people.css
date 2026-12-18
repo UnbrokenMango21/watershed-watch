@@ -22,3 +22,4 @@
   .people-list li > div { flex-basis: 100%; }
   .people-roles div { grid-template-columns: 1fr; gap: 2px; }
 }
+.people-done:empty { padding: 0; margin: 0; background: none; }
