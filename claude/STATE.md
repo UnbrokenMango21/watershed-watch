@@ -66,4 +66,4 @@ Production steps waiting for a yes (details in the runbook): confirm and grant t
 
 ## Later
 
-Android and iOS physical-device runs (install over an existing build, airplane mode, reminders, paused and desk-owned refusals), notifications when the lab returns a visit, AI-assisted tools (needs Parth's decision before any private data reaches an AI service), a spacing-scale cleanup in the web app, the same role names on the phones (they still say QC reviewer and Administrator in discussions), and the unused tests/qc/identity-workflow.mjs, which still looks for removed labels.
+Android and iOS physical-device runs (install over an existing build, airplane mode, reminders, paused and desk-owned refusals), notifications when the lab returns a visit, AI-assisted tools (needs Parth's decision before any private data reaches an AI service), a spacing-scale cleanup in the web app, and the unused tests/qc/identity-workflow.mjs, which still looks for removed labels.
