@@ -11,10 +11,12 @@ All are drafts. Nothing was merged, deployed, or changed in production tonight. 
 | #93 | claude/research-workspace | main | Research workspace: roles, invitations, lab spreadsheet | green |
 | #94 | chatgpt/workspace-release-hardening | #93 | Hardening, onboarding fixes, three rounds of review fixes, copy and accessibility polish | green (recheck head) |
 | #96 | claude/public-science | main | Charts, siteMedians, qualified readings, dataset downloads, laptop overflow fix, home page copy | green |
-| #98 | claude/journey-rehearsal | #94 | Emulator rehearsal, phone writes to dashboard data, 39 of 39 PASS | green |
-| #99 | claude/backup-drill | #94 | Backup, verify and restore drill on emulators, 16 of 16 PASS | green |
-| #100 | claude/ios-offline | #94 | iOS offline parity with Android, store upgrade test, recovery screen, correction draft reuse | green (CI only, no device) |
+| #98 | claude/journey-rehearsal | #94 | Emulator rehearsal, phone writes to dashboard data, 39 of 39 PASS | green on an earlier #94 head |
+| #99 | claude/backup-drill | #94 | Backup, verify and restore drill on emulators, 16 of 16 PASS | green on an earlier #94 head |
+| #100 | claude/ios-offline | #94 | iOS offline parity with Android, store upgrade test, recovery screen, correction draft reuse | green on an earlier #94 head (CI only, no device) |
 | #101 | claude/android-sync-followups | main | Android: correction draft reuse, desk-owned markers, paused account, safer empty-visit check | green (CI only, no device) |
+
+The final reviewer merged #98, #99 and #100 into the latest #94 head locally with no conflicts; the rehearsal passed 39 of 39 and the drill 16 of 16 on that merged tree.
 
 Branches without a PR: `claude/release-runbook` (docs/RELEASE_RUNBOOK.md), `claude/review-security`, `claude/review-data`, `claude/review-round2`, `claude/review-science-ios` (independent reviewers' tests; their passing tests were moved into #94 and #96).
 
@@ -64,4 +66,4 @@ Production steps waiting for a yes (details in the runbook): confirm and grant t
 
 ## Later
 
-Android and iOS physical-device runs (install over an existing build, airplane mode, reminders, paused and desk-owned refusals), notifications when the lab returns a visit, AI-assisted tools (needs Parth's decision before any private data reaches an AI service), and a spacing-scale cleanup in the web app.
+Android and iOS physical-device runs (install over an existing build, airplane mode, reminders, paused and desk-owned refusals), notifications when the lab returns a visit, AI-assisted tools (needs Parth's decision before any private data reaches an AI service), a spacing-scale cleanup in the web app, the same role names on the phones (they still say QC reviewer and Administrator in discussions), and the unused tests/qc/identity-workflow.mjs, which still looks for removed labels.
