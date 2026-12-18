@@ -296,7 +296,16 @@ test('an invitation stuck while applying can be marked failed by an administrato
   const email = 'stuck-' + tag + '@example.org';
   const ref = db.collection('accessInvites').doc(inviteId(email));
   const minutesAgo = (m) => Timestamp.fromMillis(Date.now() - m * 60_000);
-  await ref.set({ email, level: 'LAB', status: 'APPLYING', invitation_id: 'i-' + tag, operation_id: 'op-' + tag, target_uid: 'someone', created_by: admin, updated_at: minutesAgo(2) });
+  // The invited person exists as a volunteer; the stuck invitation would have made them a lab member.
+  const target = await person('stuck-target');
+  await profile(target, { active: true, role: 'COLLECTOR', lab_access: false });
+  const access = async () => {
+    const a = await auth.getUser(target);
+    return JSON.stringify({ claims: a.customClaims ?? null, profile: (await db.doc('users/' + target).get()).data(), level: await level(target) });
+  };
+  const before = await access();
+  const audits = async () => (await db.collection('identityAudit').where('target_uid', '==', target).get()).docs.map((d) => d.data());
+  await ref.set({ email, level: 'LAB', status: 'APPLYING', invitation_id: 'i-' + tag, operation_id: 'op-' + tag, target_uid: target, created_by: admin, updated_at: minutesAgo(2) });
   await assert.rejects(manage(admin, { action: 'release', email }), { code: 'failed-precondition' });
   assert.equal((await manage(admin, { action: 'list' })).invites.find((i) => i.email === email).stuck, false);
   await ref.update({ updated_at: minutesAgo(11) });
@@ -308,7 +317,19 @@ test('an invitation stuck while applying can be marked failed by an administrato
   assert.equal(failed.status, 'FAILED');
   assert.equal(failed.failure_code, 'timed-out');
   assert.equal(failed.operation_id, null, 'a late worker can no longer settle it');
+  assert.equal(failed.released_by, admin);
+  // Exactly one audit entry names who marked it failed, for whom and why; the refused attempts left none.
+  const entries = await audits();
+  assert.equal(entries.length, 1, JSON.stringify(entries));
+  assert.equal(entries[0].event, 'INVITE_MARKED_FAILED');
+  assert.equal(entries[0].actor_uid, admin);
+  assert.ok(entries[0].reason && entries[0].occurred_at);
+  assert.equal(await access(), before, 'marking it failed changed no access');
+  assert.equal(await level(target), 'VOLUNTEER');
   await assert.rejects(manage(admin, { action: 'release', email }), { code: 'not-found' });
   // The existing dismiss path then clears it without changing access.
   assert.deepEqual(await manage(admin, { action: 'cancel', email }), { cancelled: true });
+  assert.equal((await ref.get()).get('status'), 'CANCELLED');
+  assert.equal(await access(), before, 'dismissing it changed no access');
+  assert.equal((await audits()).length, 1);
 });
