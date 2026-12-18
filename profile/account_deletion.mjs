@@ -10,8 +10,10 @@
 //   decision left to the project owner (see docs/DELIVERY.md, 2026-12-18).
 // - Submitted records keep every measurement, timestamp, location and validation/review result.
 //   Only personal attribution is redacted: `data_collected_by` becomes "Former volunteer" and
-//   `collector_organization` is cleared on each revision; the collector's own discussion messages
-//   keep their text but lose the sender's name. `collector_user_id` stays as an opaque link that
+//   `collector_organization` is cleared on each revision and in the lab's draft before-images;
+//   every discussion message the person sent, on any visit, keeps its text but loses the sender's
+//   name, and their site coordinate proposals lose the proposer's name. Storage files of a deleted
+//   personal draft are removed with it. `collector_user_id` stays as an opaque link that
 //   no longer resolves to a person once the Auth account is gone.
 // - Every redaction leaves a server-authored audit entry on the submission.
 // - The profile, reviewer display profile, reviewer access request and Firebase Auth account
@@ -63,8 +65,9 @@ async function commitInChunks(db, writes) {
 async function redactSubmission({ db, submission, uid, serverTimestamp, keptDraft = false }) {
   const revisions = await submission.ref.collection('revisions').get();
   const messages = await submission.ref.collection('messages').where('sender_uid', '==', uid).get();
-  // Older desk saves kept attribution in their private before-images; remove it there too.
-  const history = keptDraft ? await submission.ref.collection('draftHistory').get() : { docs: [] };
+  // Older desk saves kept attribution in their private before-images, also on visits submitted
+  // since; remove it there too.
+  const history = await submission.ref.collection('draftHistory').get();
   const writes = [];
   for (const revision of revisions.docs) {
     writes.push((batch) => batch.update(revision.ref, {
@@ -95,11 +98,48 @@ async function redactSubmission({ db, submission, uid, serverTimestamp, keptDraf
   return { revisions: revisions.size, messages: messages.size };
 }
 
+// Messages the person sent on visits they did not collect (a lab member's question, a reviewer's
+// decision note) keep their text and lose the sender's name. Own visits were handled above.
+async function redactMessagesElsewhere({ db, uid, serverTimestamp }) {
+  const writes = [];
+  for (const group of ['messages', 'internalNotes']) {
+    const sent = await db.collectionGroup(group).where('sender_uid', '==', uid).get();
+    for (const message of sent.docs) {
+      const visit = message.ref.parent.parent;
+      if (visit?.parent?.id !== 'submissions') continue;
+      if (message.get('sender_display_name') === REDACTED_COLLECTOR) continue;
+      writes.push((batch) => batch.update(message.ref, { sender_display_name: REDACTED_COLLECTOR, privacy_redacted_at: serverTimestamp() }));
+    }
+  }
+  await commitInChunks(db, writes);
+  return writes.length;
+}
+
+// Site coordinate proposals keep the proposal and its decision; only the proposer's name goes.
+async function redactProposals({ db, uid, serverTimestamp }) {
+  const proposals = await db.collection('siteCoordinateProposals').where('submitted_by_uid', '==', uid).get();
+  const writes = proposals.docs
+    .filter((proposal) => proposal.get('submitted_by_display_name') != null)
+    .map((proposal) => (batch) => batch.update(proposal.ref, { submitted_by_display_name: null, privacy_redacted_at: serverTimestamp() }));
+  await commitInChunks(db, writes);
+  return writes.length;
+}
+
+async function deleteDraftFiles(bucket, prefix) {
+  if (!bucket) return;
+  try {
+    await bucket.deleteFiles({ prefix });
+  } catch (error) {
+    // A project without a default Storage bucket has no draft files to remove.
+    if (error?.code !== 404) throw error;
+  }
+}
+
 /**
  * Deletes the caller's own account. `uid` and `role` must come from a verified ID token,
  * never from the request body.
  */
-export async function deleteOwnAccount({ db, auth, uid, role, data, serverTimestamp }) {
+export async function deleteOwnAccount({ db, auth, uid, role, data, serverTimestamp, bucket = null }) {
   if (typeof uid !== 'string' || !uid) fail('unauthenticated', 'Sign in to delete your account.');
   parseDeletionRequest(data);
   if (role === 'ADMIN') {
@@ -110,6 +150,8 @@ export async function deleteOwnAccount({ db, auth, uid, role, data, serverTimest
   let draftsDeleted = 0, submissionsRedacted = 0;
   for (const submission of owned.docs) {
     if (personalPhoneDraft(submission.data(), uid)) {
+      // Photos and recordings of a personal draft live under the person's own Storage folder.
+      await deleteDraftFiles(bucket, `users/${uid}/submissions/${submission.id}/`);
       await db.recursiveDelete(submission.ref);
       draftsDeleted += 1;
     } else {
@@ -117,6 +159,8 @@ export async function deleteOwnAccount({ db, auth, uid, role, data, serverTimest
       submissionsRedacted += 1;
     }
   }
+  await redactMessagesElsewhere({ db, uid, serverTimestamp });
+  await redactProposals({ db, uid, serverTimestamp });
 
   for (const path of [['users', uid], ['reviewerDisplayProfiles', uid], ['reviewerAccessRequests', uid]]) {
     await db.recursiveDelete(db.collection(path[0]).doc(path[1]));

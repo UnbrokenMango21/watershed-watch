@@ -26,6 +26,7 @@ const sub = 'aaaaaaaa-0000-4000-8000-000000000001';
 const r1 = 'aaaaaaaa-0000-4000-8000-0000000000r1';
 const r2 = 'aaaaaaaa-0000-4000-8000-0000000000r2';
 const r2b = 'aaaaaaaa-0000-4000-8000-000000000r2b';
+const r2c = 'aaaaaaaa-0000-4000-8000-000000000r2c';
 const event = 'aaaaaaaa-0000-4000-8000-0000000000e1';
 const site = 'SITE-REVIEW-001';
 const at = () => Timestamp.fromDate(new Date('2026-08-08T20:00:00Z'));
@@ -211,18 +212,19 @@ test('a paused account cannot create, change or submit a visit; an account with 
   await assertSucceeds(setDoc(doc(as('active'), `${P}/revisions/${r1}/measurements/m1`), ph));
 });
 
-test('the phone owner can open only one N+1 draft, so the lab can always open the visit', async () => {
+test('the phone owner is never locked out of a correction, and only one N+1 draft can ever be submitted', async () => {
   await seed(P, returned());
   await seed(`${P}/revisions/${r1}`, revision({ revision_status: 'SUBMITTED', submitted_at: at() }));
   const phone = as('phone-owner');
   await assertSucceeds(startCorrection(phone, r2));
-  await assertFails(startCorrection(phone, r2b));
-  await assertFails(setDoc(doc(phone, `${P}/revisions/${r2b}`), revision({ revision_id: r2b, revision_no: 2 })));
-  // A visit returned before returned_at existed keeps the earlier behaviour until it is resubmitted.
-  await env.clearFirestore();
-  await seed(`siteCatalog/${site}`, { site_id: site, active: true });
-  await seed(P, parent({ status: 'NEEDS_CORRECTION', submitted_at: at() }));
-  await assertSucceeds(startCorrection(phone, r2));
+  // A reinstall or a second phone mints a new revision id beside the collector's own saved draft.
+  await assertSucceeds(startCorrection(phone, r2b));
+  // A correction draft still needs the parent write the apps always send.
+  await assertFails(setDoc(doc(phone, `${P}/revisions/${r2c}`), revision({ revision_id: r2c, revision_no: 2 })));
+  await assertSucceeds(resubmit(phone, r2b));
+  // The older draft can no longer be submitted, alone or with the parent.
+  await assertFails(updateDoc(doc(phone, `${P}/revisions/${r2}`), { revision_status: 'SUBMITTED', submitted_at: serverTimestamp() }));
+  await assertFails(resubmit(phone, r2));
   // A second revision 1 beside the current draft is refused too.
   await env.clearFirestore();
   await seed(`siteCatalog/${site}`, { site_id: site, active: true });
