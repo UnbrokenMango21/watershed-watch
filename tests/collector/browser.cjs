@@ -740,8 +740,10 @@ async function accountEmails(browser) {
   await link.close();
 
   // The verify step also checks on its own every few seconds, so it may already have moved on.
-  await button(page, 'I opened the link').click({ timeout: 3000 }).catch(() => undefined);
-  await page.getByRole('heading', { name: 'Add your name' }).waitFor({ timeout: 20000 });
+  await page.bringToFront();
+  const named = page.getByRole('heading', { name: 'Add your name' });
+  if (!(await named.isVisible())) await button(page, 'I opened the link').click();
+  await wait(page, named);
   await page.close();
   console.log('Kept a new account whose first email did not send, resent it, and verified only on the button.');
 }
