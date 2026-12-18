@@ -37,6 +37,10 @@ const nextConfig: NextConfig = {
   // The reviewer console lives on its own origin so reviewer sign-in never shares the public site's.
   async redirects() {
     return [
+      // Pages merged on December 17, 2026. Temporary redirects, so browsers do not remember them if a page returns.
+      { source: "/how-it-works", destination: "/research#method", permanent: false },
+      { source: "/about", destination: "/research#about", permanent: false },
+      { source: "/get-the-app", destination: "/support#app", permanent: false },
       { source: "/collect", destination: "https://review.watershedwatch.app/collect", permanent: false },
       { source: "/review", destination: "https://review.watershedwatch.app/review", permanent: false },
       { source: "/review/:path*", destination: "https://review.watershedwatch.app/review/:path*", permanent: false },

@@ -74,8 +74,6 @@
 .ww-home-question { font-size: 24px; font-weight: 630; line-height: 1.2; letter-spacing: -0.035em; }
 .ww-home-pick { display: flex; gap: 12px; margin-top: 18px; }
 .ww-home-pick .ww-home-button { flex: 1; max-width: 210px; min-height: 58px; font-size: 18px; }
-.ww-home-mark { flex: none; width: 13px; height: 13px; border-radius: 50%; background: var(--pww-primary); }
-.ww-home-mark[data-side="second"] { width: 12px; height: 12px; border-radius: 0; background: var(--pww-gold-graphic); }
 .ww-home-answer { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; max-width: 440px; margin: 16px 0 20px; }
 .ww-home-answer dt { display: flex; align-items: center; gap: 9px; font-weight: 590; }
 .ww-home-answer dd { margin: 0; font-size: clamp(38px, 4.2vw, 59px); font-weight: 570; line-height: 1.05; letter-spacing: -0.065em; }
@@ -84,9 +82,7 @@
 .ww-home-chart figcaption { min-height: 3em; margin-top: 12px; color: var(--pww-ink-muted); font-size: 15px; line-height: 1.5; }
 .ww-home-grid { stroke: var(--pww-line); }
 .ww-home-stem { stroke: var(--pww-line-strong); stroke-width: 2; }
-.ww-home-first, .ww-home-second { stroke: var(--pww-canvas); stroke-width: 1.5; }
-.ww-home-first { fill: var(--pww-primary); }
-.ww-home-second { fill: var(--pww-gold-graphic); }
+.ww-home-point { stroke: var(--pww-canvas); stroke-width: 1.5; }
 .ww-home-ring { fill: none; stroke: var(--pww-ink); stroke-width: 2.5; }
 
 /* Land */
@@ -114,13 +110,9 @@
 /* Field and lab */
 .ww-home-lab { container-type: inline-size; overflow: hidden; background: var(--pww-surface-raised); }
 .ww-home-lab > .ww-wrap { display: grid; grid-template-columns: minmax(0, 0.9fr) minmax(0, 1.1fr); gap: clamp(32px, 6vw, 110px); }
-.ww-home-lab-copy { padding-block: clamp(60px, 8vw, 130px); }
+.ww-home-lab-copy { align-self: center; padding-block: clamp(60px, 8vw, 130px); }
 .ww-home-lab .ww-home-lead { margin-top: 24px; }
 .ww-home-lab .ww-actions { margin-top: 32px; }
-.ww-home-steps { margin: 44px 0 0; border-top: 1px solid var(--pww-line-strong); }
-.ww-home-steps > div { display: grid; grid-template-columns: 7.2em 1fr; gap: 18px; padding: 14px 0; border-bottom: 1px solid var(--pww-line); }
-.ww-home-steps dt { font-weight: 640; }
-.ww-home-steps dd { margin: 0; }
 /* The photograph runs to the edge of the window. */
 .ww-home-lab-media { position: relative; min-height: 640px; margin-right: calc(-1 * max(var(--ww-gutter), (100cqw - var(--ww-max)) / 2)); }
 .ww-home-lab-photo { position: absolute; inset: 0; }

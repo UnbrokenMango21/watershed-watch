@@ -1,0 +1,6 @@
+/* One color per public site in every chart. Values and checks are documented in lib/charts/siteStyle.ts. */
+:root { --site-1: #0858af; --site-2: #f24e33; --site-3: #369a7a; --site-4: #a17acf; --site-5: #834c03; --site-6: #b1056f; --site-7: #576bf5; --site-8: #df4ead; }
+:root[data-theme="dark"] { --site-1: #1182fd; --site-2: #d22b0d; --site-3: #0a7f60; --site-4: #9b51ac; --site-5: #ba9320; --site-6: #f155a5; --site-7: #958ed6; --site-8: #38b366; }
+@media (prefers-color-scheme: dark) {
+  :root[data-theme="system"] { --site-1: #1182fd; --site-2: #d22b0d; --site-3: #0a7f60; --site-4: #9b51ac; --site-5: #ba9320; --site-6: #f155a5; --site-7: #958ed6; --site-8: #38b366; }
+}

@@ -8,6 +8,7 @@ export function DashboardLink({ children, ...props }: Omit<React.ComponentProps<
   return (
     <Link href="/dashboard" target="_blank" rel="noopener" onPointerEnter={preloadMapModules} onFocus={preloadMapModules} onTouchStart={preloadMapModules} {...props}>
       {children}
+      <span className="ww-visually-hidden"> (opens in a new tab)</span>
     </Link>
   );
 }

@@ -264,7 +264,8 @@ test('network observations join approved records across sites and fail closed li
 });
 
 test('chart statistics use only published values: median, range, count, pairing and per-site medians', async () => {
-  const { summarize, pairedPoints, siteMedians, niceTicks, formatRange, formatValue, stepOption } = await import('../components/dashboard/chart-data.ts');
+  const { summarize, pairedPoints, siteMedians, formatRange, formatValue, stepOption } = await import('../components/dashboard/chart-data.ts');
+  const { niceTicks } = await import('../lib/charts/scales.ts');
   assert.equal(summarize([]), null);
   assert.deepEqual(summarize([3, 0.5, 1]), { count: 3, min: 0.5, max: 3, median: 1 });
   assert.equal(summarize([4, 1, 3, 2]).median, 2.5);
@@ -282,10 +283,38 @@ test('chart statistics use only published values: median, range, count, pairing 
   const sites = [{ id: 's1', code: 'A', name: 'A' }, { id: 's2', code: 'B', name: 'B' }, { id: 's3', code: 'C', name: 'C' }];
   const medians = siteMedians(records, sites, 'nitrate');
   assert.deepEqual(medians.map((m) => [m.site.id, m.summary.median, m.summary.count]), [['s2', 1.1, 1], ['s1', 0.6, 2]], 'sites without the parameter are left out, not zero');
+  assert.ok(medians.every((m) => m.excluded === 0));
   const ticks = niceTicks(0.42, 3.1);
   assert.ok(ticks[0] <= 0.42 && ticks.at(-1) >= 3.1 && ticks.length >= 3);
   assert.equal(stepOption(['a', 'b', 'c'], 'a', -1), 'c');
   assert.equal(stepOption(['a', 'b', 'c'], 'c', 1), 'a');
+});
+
+test('per-site medians: odd and even counts, zero kept, missing and qualified readings never become zero', async () => {
+  const { siteMedians } = await import('../components/dashboard/chart-data.ts');
+  const at = (d) => new Date(Date.UTC(2026, 5, d)).toISOString();
+  const reading = (value, extra = {}) => ({ parameter: 'nitrate', value, unit: 'mg/L', observedAt: at(1), ...extra });
+  const row = (id, siteId, nitrate) => ({ observationId: id, siteId, observedAt: at(1), measurements: nitrate === undefined ? { ph: { parameter: 'ph', value: 7, unit: 'pH', observedAt: at(1) } } : { nitrate } });
+  const sites = [{ id: 'odd', code: 'B' }, { id: 'even', code: 'A' }, { id: 'zero', code: 'C' }, { id: 'bdl', code: 'D' }, { id: 'none', code: 'E' }, { id: 'tie', code: 'F' }];
+  const records = [
+    row('1', 'odd', reading(5)), row('2', 'odd', reading(1)), row('3', 'odd', reading(3)), row('4', 'odd'),
+    row('5', 'even', reading(4)), row('6', 'even', reading(1)), row('7', 'even', reading(2)), row('8', 'even', reading(10)),
+    row('9', 'zero', reading(0)), row('10', 'zero', reading(0)), row('11', 'zero', reading(0.4)),
+    row('12', 'bdl', reading(0.2, { qualifier: '<' })), row('13', 'bdl', reading(0.8)), row('14', 'bdl', reading(1.2)),
+    row('15', 'bdl', reading(Number.NaN)), row('16', 'none', reading(0.1, { qualifier: 'BDL' })), row('17', 'none'),
+    row('18', 'tie', reading(3)), row('19', 'elsewhere', reading(99)),
+  ];
+  const result = siteMedians(records, sites, 'nitrate');
+  const by = Object.fromEntries(result.map((m) => [m.site.id, m]));
+  assert.equal(by.odd.summary.median, 3, 'odd count takes the middle reading');
+  assert.equal(by.odd.summary.count, 3, 'a visit without the parameter adds nothing');
+  assert.equal(by.even.summary.median, 3, 'even count averages the two middle readings (2 and 4)');
+  assert.equal(by.zero.summary.median, 0, 'zero is a reading, not a missing value');
+  assert.deepEqual([by.bdl.summary.median, by.bdl.summary.count, by.bdl.excluded], [1, 2, 2], 'qualified and non-finite readings are excluded and counted, not set to zero');
+  assert.equal(by.none, undefined, 'a site whose only reading is qualified has no median rather than a zero');
+  assert.ok(!result.some((m) => m.site.id === 'elsewhere'), 'records for unknown sites are ignored');
+  assert.deepEqual(result.map((m) => m.site.code), ['A', 'B', 'F', 'D', 'C'], 'highest median first, ties by site code');
+  assert.deepEqual(siteMedians([], sites, 'nitrate'), []);
 });
 
 test('ORP remains retired and the sediment option refers only to its own measurement', async () => {
@@ -314,8 +343,9 @@ test('network chart downloads keep values exact, dates sortable and formulas ine
 test('chart sound: higher readings play higher, long gaps rest, one shared scale', async () => {
   const { toneSteps } = await import('../components/dashboard/network-data.ts');
   const day = 86_400_000;
-  const { steps, duration } = toneSteps([{ t: 0, value: 0 }, { t: 30 * day, value: 10 }, { t: 120 * day, value: 5 }], 0, 10);
+  const { steps, duration } = toneSteps([{ t: 0, value: 0 }, { t: 21 * day, value: 10 }, { t: 43 * day, value: 5 }], 0, 10);
   assert.deepEqual(steps.map((s) => s.frequency), [220, 1244.51, null, 523.25]);
+  assert.deepEqual(toneSteps([{ t: 0, value: 0 }, { t: 30 * day, value: 10 }, { t: 120 * day, value: 5 }], 0, 10).steps.map((s) => s.frequency), [220, null, 1244.51, null, 523.25], 'gaps beyond 21 days are represented by rests');
   assert.ok(steps[1].frequency > steps[0].frequency);
   assert.equal(duration, 0.62);
   assert.equal(toneSteps([{ t: 0, value: 3 }], 3, 3).steps[0].frequency, 523.25, 'a flat scale plays the middle note');

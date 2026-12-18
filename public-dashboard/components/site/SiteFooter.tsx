@@ -10,27 +10,23 @@ export function SiteFooter() {
             <source media="(prefers-color-scheme: dark)" srcSet="/brand/watershed-watch-horizontal-dark.svg" />
             <img src="/brand/watershed-watch-horizontal.svg" alt="Watershed Watch" width={147} height={30} />
           </picture>
-          <p>Field observations of stream water quality in Central Pennsylvania, supporting watershed research at Penn State.</p>
+          <p>Stream readings from Central Pennsylvania, for watershed research at Penn State.</p>
         </div>
         <nav aria-label="Footer" className="ww-footer-nav">
-          <Link href="/dashboard">Dashboard</Link>
           <Link href="/research">Research</Link>
-          <Link href="/how-it-works">How It Works</Link>
           <Link href="/gallery">Gallery</Link>
-          <Link href="/about">About</Link>
-          <Link href="/get-the-app">Get the App</Link>
+          <Link href="/dashboard">Dashboard</Link>
         </nav>
-        <nav aria-label="Team access and policies" className="ww-footer-nav">
+        <nav aria-label="Field team" className="ww-footer-nav">
           <a href="/collect">Collector sign-in</a>
           <a href="/review">Reviewer sign-in</a>
-          <Link href="/privacy">Privacy</Link>
-          <Link href="/accessibility">Accessibility</Link>
           <Link href="/support">Support</Link>
         </nav>
-        <div className="ww-footer-credits">
-          <p>Photographs from the research group’s field work. Screenshot captions say whether they show a test record or published readings. Watershed Watch is an independent project site and is not the official website of Penn State or the WaQuM Lab.</p>
-          <p>Watershed boundaries: <a href="https://www.usgs.gov/national-hydrography/watershed-boundary-dataset">USGS Watershed Boundary Dataset</a>. Basemaps and streams: Esri.</p>
-        </div>
+        <nav aria-label="Policies" className="ww-footer-nav">
+          <Link href="/privacy">Privacy</Link>
+          <Link href="/accessibility">Accessibility</Link>
+        </nav>
+        <p className="ww-footer-credits">A project site, not the official website of Penn State or the Water Quality Management Lab. Photographs from the research group’s field work. Map data from the <a href="https://www.usgs.gov/national-hydrography/watershed-boundary-dataset">USGS Watershed Boundary Dataset</a> and Esri.</p>
       </div>
     </footer>
   );

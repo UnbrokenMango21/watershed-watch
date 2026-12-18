@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState, type ReactNode } from "react";
 
-/** Measures an SVG's real pixel size so axis text renders at its CSS size, as in TrendChart. */
+/** Measures an SVG's real pixel size so axis text renders at its CSS size, in every chart. */
 export function useChartSize(initial: { width: number; height: number }, dependency: unknown) {
   const ref = useRef<SVGSVGElement | null>(null);
   const [size, setSize] = useState(initial);
@@ -48,22 +48,5 @@ export function ChartStepper<T>({ options, current, labelFor, onChange, noun = "
         <svg viewBox="0 0 16 16" aria-hidden="true" focusable="false"><path d="M6 3.5 10.5 8 6 12.5" /></svg>
       </button>
     </div>
-  );
-}
-
-/** A data table alternative for every chart, closed by default. */
-export function ChartTable({ caption, headers, rows }: { caption: string; headers: string[]; rows: Array<Array<string | number>> }) {
-  if (rows.length === 0) return null;
-  return (
-    <details className="chart-table">
-      <summary>Show the data as a table</summary>
-      <div className="chart-table-scroll">
-        <table>
-          <caption>{caption}</caption>
-          <thead><tr>{headers.map((header) => <th key={header} scope="col">{header}</th>)}</tr></thead>
-          <tbody>{rows.map((row, rowIndex) => <tr key={rowIndex}>{row.map((cell, cellIndex) => cellIndex === 0 ? <th key={cellIndex} scope="row">{cell}</th> : <td key={cellIndex}>{cell}</td>)}</tr>)}</tbody>
-        </table>
-      </div>
-    </details>
   );
 }
