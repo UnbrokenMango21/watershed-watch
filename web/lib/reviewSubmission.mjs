@@ -140,6 +140,8 @@ export async function applyReviewDecision({
       reviewed_at: occurredAt,
       reviewed_revision_id: expectedRevisionId,
       updated_at: occurredAt,
+      // Lets firestore.rules allow exactly one phone correction draft after this return.
+      ...(decision === 'NEEDS_CORRECTION' ? { returned_at: occurredAt } : {}),
     });
 
     tx.set(auditRef, {

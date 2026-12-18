@@ -4,8 +4,9 @@
 //   inspect: read the file, report the columns and the distinct workbook sites (writes nothing)
 //   check:   with the reviewer's confirmed site mapping, check every row (writes nothing)
 //   apply:   the same check again on the server, then write only if every row passes
-// Only an active QC_REVIEWER or ADMIN may call it. Rows are attributed to the import itself
-// ('import:supervisor-workbook'), never to the reviewer, so the reviewer can still review them.
+// Only an active QC_REVIEWER or ADMIN may call it. Rows are collected by the import itself
+// ('import:supervisor-workbook'). The importing reviewer is recorded as a science editor, so another
+// reviewer must decide the imported visits.
 
 import { createHash } from 'node:crypto';
 import { AccessError, currentAccount } from './access.mjs';
@@ -138,7 +139,8 @@ export async function runWorkbookImport({ db, auth, uid, data, Timestamp, GeoPoi
     ...base,
     summary: plan.summary ? { ...plan.summary, perSite: Object.entries(plan.summary.perSite).map(([siteId, count]) => ({ siteId, name: names.get(siteId) ?? siteId, count })) } : null,
     errors: plan.errors.slice(0, 300), errorCount: plan.errors.length,
-    warnings: plan.warnings.slice(0, 300), warningCount: plan.warnings.length,
+    // Companion sheet cells that could not be read come first, so no mark is dropped without a word.
+    warnings: [...belowDetection.warnings, ...plan.warnings].slice(0, 300), warningCount: belowDetection.warnings.length + plan.warnings.length,
     belowDetectionCount: countBelowDetection(belowDetection),
     preview: plan.records.slice(0, 8).map((r) => ({
       site: names.get(r.siteId) ?? r.siteId, day: r.day,

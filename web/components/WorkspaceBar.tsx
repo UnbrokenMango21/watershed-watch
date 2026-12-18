@@ -15,6 +15,8 @@ const links: Link[] = [
   { href: '/collect', label: 'Data', area: 'collector', waiting: 'corrections' },
   { href: '/review', label: 'Review', area: 'review', waiting: 'review' },
   { href: '/calendar', label: 'Calendar', area: 'review' },
+  { href: '/import', label: 'Import', area: 'review' },
+  { href: '/export', label: 'Export', area: 'review' },
   { href: '/site-locations', label: 'Sites' },
   { href: '/my-observations', label: 'Messages' },
   { href: '/admin/access', label: 'People', area: 'people', waiting: 'requests' },

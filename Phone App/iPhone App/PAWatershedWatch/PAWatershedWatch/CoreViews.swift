@@ -11,6 +11,9 @@ struct HomeView: View {
                 if model.connection != .online {
                     ConnectionBanner(connection: model.connection)
                 }
+                if model.showsVerificationEmailPanel {
+                    VerificationEmailPanel(model: model)
+                }
                 StartObservationPanel {
                     if model.draft == nil {
                         model.startNewObservation()
@@ -56,6 +59,42 @@ struct HomeView: View {
     }
 }
 
+
+/// Shown on Home when a new account's first verification email did not send. The account exists, so
+/// this offers the same retry as Account and Settings, right beside the message.
+struct VerificationEmailPanel: View {
+    let model: AppModel
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: FieldTheme.s) {
+            if model.verificationEmailFailed {
+                NoticeBanner(
+                    title: "Verification Email Not Sent",
+                    verbatimMessage: [AppModel.verificationEmailNotSent, model.authError].compactMap { $0 }.joined(separator: " "),
+                    systemImage: "envelope.badge",
+                    tone: .warning
+                )
+                .accessibilityIdentifier("home.verificationEmailNotSent")
+                Button {
+                    _ = model.resendEmailVerification()
+                } label: {
+                    Label("Send Verification Email", systemImage: "arrow.clockwise")
+                }
+                .buttonStyle(.bordered)
+                .accessibilityIdentifier("home.resendVerification")
+                .disabled(model.connection != .online || model.isAuthenticating)
+            } else {
+                NoticeBanner(
+                    title: "Verification Email Sent",
+                    message: "Open the link in the email, then tap I've Verified in Account and Settings.",
+                    systemImage: "envelope.badge",
+                    tone: .success
+                )
+                .accessibilityIdentifier("home.verificationEmailSent")
+            }
+        }
+    }
+}
 
 struct HomeFieldHeader: View {
     let name: String

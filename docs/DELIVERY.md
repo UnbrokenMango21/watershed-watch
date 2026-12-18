@@ -132,3 +132,50 @@ Use the checkout prerequisites and browser dependencies above. Keep local public
 - `collect.watershedwatch.app` answers over HTTPS and redirects to the private collector.
 - Roll back by reverting #91 on `main` and advancing `release/website` to the revert, or by returning App Hosting traffic to `build-2026-12-15-002`.
 - Firebase traffic was not read back separately. Safari, physical phones and signed-in pages were outside this check.
+
+## December 18 • night run summary
+
+- Full status, merge order, open decisions and what was not verified: [claude/STATE.md](../claude/STATE.md). Production steps with change, check and rollback: `docs/RELEASE_RUNBOOK.md` on branch `claude/release-runbook`.
+- Draft PRs from tonight: #98 journey rehearsal (39 of 39 PASS on emulators), #99 backup drill (16 of 16), #100 iOS offline parity, #101 Android sync follow-ups, plus charts and downloads on #96. All green in CI. No device runs.
+- The temperature rules used integer division, so a whole-number value such as 12 C with 53.6 F was refused. The rules now multiply by 1.8. A new rules test failed on the old rules and passes now (63 of 63).
+- Workspace copy and accessibility: one set of role names, plain errors, shape plus colour for changed and conflict cells, labelled dialogs, table scopes, 4.5:1 text contrast. `npm run check:ui` in the QC web CI job guards dashes, labels, scopes and contrast.
+
+## December 18 • account emails
+
+- Web, branch `chatgpt/workspace-release-hardening`: a new account whose first verification email fails now opens the verify step with "Your account was created, but the verification email did not send." and a primary Send the link again button. Only a failure to create the account is reported as a failed sign-up (`web/lib/signup.mjs`).
+- `/auth/action` inspects the code on load with the non-consuming `checkActionCode` and applies it only when the person presses Verify email, Confirm new email or Restore email. A code whose operation does not match the link mode is refused. Password reset still uses `verifyPasswordResetCode` on load and changes the password only on submit.
+- Fixed a web gate bug found by the new browser check: after the email was verified the page stayed on Connecting to your account until reloaded, because the default profile listener never delivers the server's confirmation of a cached missing profile. It now listens with metadata changes. Reproduced with the Firestore emulator before the fix.
+- iPhone: `createAccount` returns whether the first email was sent. Home shows the same message with Send Verification Email beside it, then a sent confirmation. Android already reported this case and was not changed.
+- Evidence: node unit tests (`tests/identity/account_email.test.mjs`), web typecheck and emulator build, `npm run test:contracts`, `npm run test:collector` on the Firestore and Auth emulators, the Chrome job (loading a verify link twice leaves the account unverified and the code unused; the button verifies it; the reused link reads as expired), and the iOS model test on Xcode 26.6 and 27.0 in CI. No device test, no live project, no deployment. The Firebase action URL setting for the live project was not read or changed.
+
+## December 18 • security review fixes
+
+- Branch `chatgpt/workspace-release-hardening`. The independent review tests from `claude/review-security` now live in `tests/review/security_*.test.mjs` and assert the fixed behaviour. CI runs them in the backend job (rules with the Storage emulator, then the server paths with Auth).
+- Account deletion deletes only a purely personal phone draft: never saved on the web, not imported, no other editor. Any other draft of the person is kept with attribution redacted and an audit entry, like submitted science. **Owner decision:** keep and redact (current default) or reassign such drafts to a lab owner.
+- The desk sets a server-owned `web_owned` marker on every visit it creates or saves. The rules treat `web_owned`, `science_editors` or a desktop lock as desk-owned, so after the desk submits and a reviewer returns the visit, the phone can no longer start or resubmit N+1. Storage applies the same check. Phone-only visits are unchanged; both native apps already hand web-submitted visits to the web.
+- A paused profile (`active: false`) can no longer create, change or submit a visit or its files. **Owner decision:** whether an account without a profile or with an unverified email may keep recording from the phone. It still can.
+- Correction drafts: see the round-2 entry below. The one-N+1 fence described here was replaced. Revision 1 must still be the parent's current revision.
+- Concurrent level changes are fenced on role and access version in the final transaction. The losing call fails instead of reporting success.
+- The publisher refuses an approval with no reviewer, or whose reviewer collected or edited the visit, before any ArcGIS write (`PUBLISH_FAILED`, `PUBLICATION_NOT_ELIGIBLE`).
+- Lab members now read attachment records and files, matching revisions and measurements, read only. `/import` uses the shared review area gate. The protected administrator address moved out of `profile/access.mjs` into the optional `PROTECTED_ADMIN_EMAILS` functions setting.
+- An invitation left APPLYING for 10 minutes can be marked failed on the People page. That changes no access. The administrator then checks the role and dismisses it.
+
+## December 18 • round-2 review fixes
+
+- Branch `chatgpt/workspace-release-hardening`. The round-2 review tests from `claude/review-round2` now live in `tests/phone-writes/` and `tests/account-deletion/`. CI runs them as `npm run test:phone-writes` and `npm run test:account-deletion` in the backend job.
+- The one-N+1 fence locked a volunteer out of a returned visit once a correction draft was on the server: both apps mint a new revision id after a reinstall, on a second phone, or after iOS New observation drops the local draft. The rules now let the collector start a new N+1 draft beside their own (the visit is not desk-owned, so every N+1 draft on it is theirs). The phone apps were not changed.
+- Two drafts no longer stop the lab. The collector callables (sheet rows, open, save) pick the newest open N+1 draft by creation time, then by id. A lab save marks the other open drafts `superseded_by` the draft it works in. They are kept unchanged, never deleted. Revision N and submitted revisions are not touched.
+- A revision is submitted only in the batch that points the parent at it, or while the parent still waits for exactly that revision number (older two-step builds). An older draft can no longer become a second submitted revision N+1.
+- Account deletion now also redacts the person's name in draft before-images of submitted visits, in messages they sent on other people's visits (collection-group query on `sender_uid`, also `internalNotes`) and in their site coordinate proposals, and deletes Storage files of a deleted personal draft. The collection-group query needs the `sender_uid` field overrides in `firebase/firestore.indexes.json`; they are not deployed.
+- Real people's email addresses were removed from the current tree. The identity scripts read the designated accounts from `PROTECTED_ADMIN_EMAILS` and `PROTECTED_REVIEWER_EMAILS`. Git history still holds the addresses.
+- The stuck-invitation test now checks the audit entry and that claims, profile and level are unchanged.
+
+## December 18 • data-integrity review fixes
+
+- Branch `chatgpt/workspace-release-hardening`. The independent data review tests from `claude/review-data` now live in `tests/data-integrity/` and assert the fixed behaviour. CI runs them as `npm run test:data-integrity` in the backend job.
+- Workbook import reads a formula's saved 0 (ExcelJS drops it from `cell.value`). A filled-down formula with no saved result is refused instead of read as blank.
+- A new sheet row with a field reading and no field method saves. The reading's method is null instead of undefined.
+- The sheet keeps the newer version when its own save echo arrives first, and a change from elsewhere clears undo only for that visit.
+- One reading of result marks for the sheet, both imports and companion sheets (`workbook/qualifier.mjs`, copied to `web/lib`). Marks are kept as written and never become a number. Companion sheets read ISO text dates and report cells they cannot read. The reviewer import refuses a value that a companion sheet marks below detection, like the Collector import. No stored value or decision was changed.
+- Sheet: a bare number under a heading in another unit than the saved result is refused; NA or a dash over a saved result is refused; 13:30 AM is refused; workbook results keep a reading's stage, instrument, exception and notes. Exports put the time in its own column (empty for day-only visits) and round converted temperatures to the places entered plus one.
+- **Lab decisions, not made:** what ND means, a numeric rule for below-detection results, and entry of a 01:30 visit on the fall-back night (still refused).

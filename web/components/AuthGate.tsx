@@ -12,6 +12,7 @@ import { doc, onSnapshot } from 'firebase/firestore';
 import { Notice } from '@/components/ui';
 import { clientAuth, clientDb, isFirebaseConfigured } from '@/lib/firebase-client';
 import { createAuthSequence, nextStep, type Step } from '@/lib/gate.mjs';
+import { createAccountWithVerification } from '@/lib/signup.mjs';
 import type { Area, Level } from '@/lib/roles.mjs';
 import { IdentityReveal } from './IdentityReveal';
 import Onboarding from './Onboarding';
@@ -53,7 +54,7 @@ function friendlyAuthError(error: unknown): string {
     case 'auth/weak-password':
       return 'Choose a stronger password with at least 8 characters.';
     case 'auth/operation-not-allowed':
-      return 'This sign-in method is not enabled. Contact the program administrator.';
+      return 'This sign-in method is turned off. Use email and password, or contact the project admin.';
     case 'auth/invalid-credential':
     case 'auth/wrong-password':
     case 'auth/user-not-found':
@@ -65,7 +66,7 @@ function friendlyAuthError(error: unknown): string {
     case 'auth/network-request-failed':
       return 'Could not reach the sign-in service. Check your network connection.';
     default:
-      return 'Sign-in failed. Try again or contact an administrator.';
+      return 'Sign-in did not finish. Try again. If it keeps happening, contact the project admin.';
   }
 }
 
@@ -79,6 +80,8 @@ export default function AuthGate({ children, area = null, bare = false }: { chil
   const [resetMessage, setResetMessage] = useState<string | null>(null);
   const [sendingReset, setSendingReset] = useState(false);
   const [registering, setRegistering] = useState(false);
+  /** Set when a new account exists but its first verification email did not send. */
+  const [verificationNotice, setVerificationNotice] = useState<string | null>(null);
   const refreshed = useRef(new Set<string>());
 
   async function providerLogin(kind: 'apple' | 'google') {
@@ -110,8 +113,11 @@ export default function AuthGate({ children, area = null, bare = false }: { chil
     const stopAuth = onIdTokenChanged(clientAuth(), (user) => {
       const isCurrent = sequence.begin();
       stopProfile();
-      if (!user) { refreshed.current.clear(); setState({ kind: 'signed-out' }); return; }
-      stopProfile = onSnapshot(doc(clientDb(), 'users', user.uid), async (snap) => {
+      if (!user) { refreshed.current.clear(); setVerificationNotice(null); setState({ kind: 'signed-out' }); return; }
+      // Metadata changes are included so the server's answer arrives even when it matches the cache. A
+      // new account has no profile yet; after the email is verified the token refresh starts a new
+      // listener whose first snapshot is that cached absence, and the server confirming it changes no data.
+      stopProfile = onSnapshot(doc(clientDb(), 'users', user.uid), { includeMetadataChanges: true }, async (snap) => {
         // An empty offline cache says nothing about the account, so wait for the server.
         if (!snap.exists() && snap.metadata.fromCache) {
           if (isCurrent()) setState({ kind: 'signed-in', user, step: 'refresh', level: null });
@@ -150,11 +156,17 @@ export default function AuthGate({ children, area = null, bare = false }: { chil
   async function handleSignIn(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setFormError(null);
+    setVerificationNotice(null);
     setSigningIn(true);
     try {
       if (registering) {
-        const credential = await createUserWithEmailAndPassword(clientAuth(), email.trim(), password);
-        await sendEmailVerification(credential.user).catch(() => undefined); // The next screen can send it again.
+        // Only a failure to create the account is a failed sign-up. A failed email leaves the account in
+        // place, so the verify step says so and offers to send the link again.
+        const outcome = await createAccountWithVerification(
+          () => createUserWithEmailAndPassword(clientAuth(), email.trim(), password),
+          (user) => sendEmailVerification(user),
+        );
+        if (outcome.notice) setVerificationNotice(outcome.notice);
       } else await signInWithEmailAndPassword(clientAuth(), email.trim(), password);
     } catch (error) {
       setFormError(friendlyAuthError(error));
@@ -218,7 +230,7 @@ export default function AuthGate({ children, area = null, bare = false }: { chil
                 />
               </label>
               <button type="submit" className="btn btn-primary btn-lg" disabled={signingIn || !email.trim() || !password}>
-                {signingIn ? 'Please wait…' : registering ? 'Create account' : 'Sign in'}
+                {signingIn ? (registering ? 'Creating account…' : 'Signing in…') : registering ? 'Create account' : 'Sign in'}
               </button>
             </form>
 
@@ -230,7 +242,7 @@ export default function AuthGate({ children, area = null, bare = false }: { chil
                 {sendingReset ? 'Sending link…' : 'Forgot password?'}
               </button>}
             </div>
-            {resetMessage && <p role="status">{resetMessage}</p>}
+            <p role="status" className="ww-reset-status">{resetMessage}</p>
             {!registering && <>
               <div className="ww-method">or continue with</div>
               <div className="ww-providers">
@@ -249,7 +261,7 @@ export default function AuthGate({ children, area = null, bare = false }: { chil
   }
 
   const session: Session = { user: state.user, level: state.level, role: state.level ? ROLE[state.level] : 'COLLECTOR' };
-  const content = state.step === 'ready' ? children : <Onboarding key={state.step} user={state.user} step={state.step} refresh={refresh} />;
+  const content = state.step === 'ready' ? children : <Onboarding key={state.step} user={state.user} step={state.step} refresh={refresh} notice={verificationNotice} />;
   return (
     <SessionContext.Provider value={session} key={session.user.uid}>
       <div className={bare && state.step === 'ready' ? undefined : 'app'}>

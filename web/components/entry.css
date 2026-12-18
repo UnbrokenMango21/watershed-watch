@@ -153,3 +153,9 @@
     }
   }
 }
+
+/* Live regions stay in the page so a new message is announced; empty ones take no space. */
+.onboarding-status:empty,
+.ww-reset-status:empty {
+  margin: 0;
+}

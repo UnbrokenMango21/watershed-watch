@@ -15,6 +15,12 @@ function identifier(value) {
   if (typeof value !== 'string' || !value || value.length > 128 || /[\/\u0000-\u001f]/.test(value)) fail('invalid-argument', 'Invalid account or request ID.');
   return value;
 }
+// Accounts this path never changes, in addition to every account holding the ADMIN claim and profile.
+// Configured as a comma-separated list in the functions environment, never committed to Git.
+function protectedEmails() {
+  return new Set(String(process.env.PROTECTED_ADMIN_EMAILS ?? '').split(',').map((e) => e.trim().toLowerCase()).filter(Boolean));
+}
+
 export async function currentAccount(auth, uid, { verified = true, allowDisabled = false } = {}) {
   if (!uid) fail('unauthenticated', 'Sign in to continue.');
   let account;
@@ -108,7 +114,7 @@ export async function decideReviewerAccess({ db, auth, uid, data, serverTimestam
   if (actor.customClaims?.role !== 'ADMIN') fail('permission-denied', 'Administrator authorization is required.');
   // Suspending or revoking must also work on a disabled account; only approval needs a usable one.
   const target = await currentAccount(auth, targetUid, { verified: data.status === 'APPROVED', allowDisabled: data.status !== 'APPROVED' });
-  if (targetUid === uid || target.customClaims?.role === 'ADMIN' || target.email?.toLowerCase() === 'pzc5420@psu.edu') {
+  if (targetUid === uid || target.customClaims?.role === 'ADMIN' || protectedEmails().has(target.email?.toLowerCase())) {
     fail('permission-denied', 'Administrator membership cannot be changed here.');
   }
   const actorRef = db.collection('users').doc(uid), targetRef = db.collection('users').doc(targetUid);

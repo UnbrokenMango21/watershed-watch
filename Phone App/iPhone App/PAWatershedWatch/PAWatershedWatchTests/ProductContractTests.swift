@@ -411,9 +411,9 @@ final class SupervisorFeedbackContractTests: XCTestCase {
         XCTAssertEqual(DiscussionKind(raw: "CORRECTION_REQUEST"), .correctionRequest)
         XCTAssertEqual(DiscussionKind(raw: "ADMINISTRATIVE_NOTE"), .unknown)
         XCTAssertEqual(DiscussionKind.correctionRequest.tone, .error)
-        XCTAssertEqual(DiscussionPresentation.role("QC_REVIEWER"), "QC reviewer")
+        XCTAssertEqual(DiscussionPresentation.role("QC_REVIEWER"), "Supervisor")
         XCTAssertEqual(DiscussionPresentation.role("COLLECTOR"), "Collector")
-        XCTAssertEqual(DiscussionPresentation.role("ADMIN"), "Administrator")
+        XCTAssertEqual(DiscussionPresentation.role("ADMIN"), "Admin")
         XCTAssertEqual(DiscussionPresentation.decision("NEEDS_CORRECTION"), "Needs Correction")
         XCTAssertNil(DiscussionPresentation.decision(nil))
     }

@@ -3,7 +3,7 @@
 /** Server rows, unsaved cells, live merging, undo and saving for the spreadsheet. */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { collectorAction } from '@/lib/firebase-client';
-import { canSaveEdit, changedKeys, copyScience, editCell, locked, mergeIncoming, rebase, resolveSheetConflicts, type SheetColumn, type SheetScience } from '@/lib/sheet.mjs';
+import { canSaveEdit, changedKeys, copyScience, editCell, locked, mergeIncoming, othersChanges, rebase, resolveSheetConflicts, type SheetColumn, type SheetScience } from '@/lib/sheet.mjs';
 import { asScience, patch, problem, type Incoming, type Payload, type Site, type Visit } from './model';
 
 export type Row = {
@@ -35,7 +35,8 @@ export function useSheet({ uid, visits, nudges, offline, columns, sites, seeds }
   const [saving, setSaving] = useState(false);
   const baseRef = useRef(base), editsRef = useRef(edits);
   const fetched = useRef(new Map<string, string>());
-  const mine = useRef(new Set<string>()); // Rows this sheet just saved: their echo is not news.
+  // Rows this sheet is saving or just saved, with the copy before and what was sent: their echo is not news.
+  const mine = useRef(new Map<string, { before: SheetScience; saved: SheetScience }>());
   const past = useRef<Edits[]>([]), future = useRef<Edits[]>([]);
   const alive = useRef(true);
   useEffect(() => { alive.current = true; return () => { alive.current = false; }; }, []);
@@ -83,10 +84,26 @@ export function useSheet({ uid, visits, nudges, offline, columns, sites, seeds }
           next.set(wire.id, { ...edit, science: merged.science, conflicts: [...new Set([...edit.conflicts, ...merged.conflicts])] });
         else next.delete(wire.id);
       }
-      if (old && data && !old.error && !mine.current.delete(wire.id)) {
-        const changed = changedKeys(old.science, row.science);
-        if (changed.length) { news.set(wire.id, new Set(changed)); past.current = []; future.current = []; }
+      if (old && data && !old.error) {
+        const own = mine.current.get(wire.id);
+        mine.current.delete(wire.id);
+        const changed = own ? othersChanges(own.before, own.saved, row.science) : changedKeys(old.science, row.science);
+        if (changed.length) news.set(wire.id, new Set(changed));
       }
+    }
+    // Undo and redo stop touching a visit that changed elsewhere. Other visits keep their history.
+    if (news.size) {
+      const keep = (snapshot: Edits) => {
+        const copy = new Map(snapshot);
+        for (const id of news.keys()) {
+          const edit = next.get(id);
+          if (edit) copy.set(id, edit);
+          else copy.delete(id);
+        }
+        return copy;
+      };
+      past.current = past.current.map(keep);
+      future.current = future.current.map(keep);
     }
     writeBase(rows);
     writeEdits(next);
@@ -241,18 +258,21 @@ export function useSheet({ uid, visits, nudges, offline, columns, sites, seeds }
             await collectorAction({ action: 'create', requestId: id, siteId: edit.siteId, changes: patch(edit.science, blank(), true) });
           } else {
             if (!row.version) throw Error('Still reading the last save. Try again in a moment.');
+            // Marked before the call: the saved copy can arrive before the call returns.
+            mine.current.set(id, { before: row.science, saved: edit.science });
             await collectorAction({ action: 'save', id, version: row.version, changes: patch(edit.science, row.science, false) });
-            mine.current.add(id);
           }
           saved += 1;
           const rows = new Map(baseRef.current), next = new Map(editsRef.current), latest = next.get(id);
           if (row.isNew) rows.delete(id);
-          else rows.set(id, { ...row, science: edit.science, version: '', draft: true, locked: true });
+          // If the saved copy already arrived, keep it and its version.
+          else if (rows.get(id) === row) rows.set(id, { ...row, science: edit.science, version: '', draft: true, locked: true });
           if (latest === edit || row.isNew) next.delete(id);
           writeBase(rows);
           writeEdits(next);
         } catch (error) {
           failed[id] = problem(error);
+          if (!row.isNew && mine.current.get(id)?.saved === edit.science) mine.current.delete(id);
           if ((error as { code?: string })?.code === 'functions/aborted') fetched.current.delete(id); // Read the newer copy and merge.
         }
       }

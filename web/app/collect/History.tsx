@@ -96,15 +96,18 @@ export function History({ detail, config, current }: { detail: Detail; config: S
         <table>
           <thead>
             <tr>
-              <th>Observation</th>
-              <th>Revision {old.number}</th>
-              <th>{detail.draft ? 'Draft' : 'Current'}</th>
+              <th scope="col">Observation</th>
+              <th scope="col">Revision {old.number}</th>
+              <th scope="col">{detail.draft ? 'Draft' : 'Current'}</th>
             </tr>
           </thead>
           <tbody>
             {(changed.length && changesOnly ? changed : keys).map((key) => (
               <tr key={key} className={active[key] === previous[key] ? '' : 'cw-changed'}>
-                <th>{key}</th>
+                <th scope="row">
+                  {key}
+                  {active[key] === previous[key] ? null : <span className="cw-changed-tag">Changed</span>}
+                </th>
                 <td>{previous[key] ?? 'Not recorded'}</td>
                 <td>{active[key] ?? 'Not recorded'}</td>
               </tr>
@@ -209,10 +212,10 @@ export function CompareSheet({
             <table>
               <thead>
                 <tr>
-                  <th>Use</th>
-                  <th>Parameter</th>
-                  <th>Saved</th>
-                  <th>Spreadsheet</th>
+                  <th scope="col">Use</th>
+                  <th scope="col">Parameter</th>
+                  <th scope="col">Saved</th>
+                  <th scope="col">Spreadsheet</th>
                 </tr>
               </thead>
               <tbody>
@@ -230,7 +233,7 @@ export function CompareSheet({
                         }
                       />
                     </td>
-                    <th>{r.name}</th>
+                    <th scope="row">{r.name}</th>
                     <td>{r.old}</td>
                     <td>{r.next}</td>
                   </tr>

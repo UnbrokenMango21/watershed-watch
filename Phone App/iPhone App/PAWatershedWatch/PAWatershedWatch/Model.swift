@@ -808,6 +808,13 @@ final class AppModel {
     var userDisplayName = ""
     var userEmail = ""
     var userEmailVerified = false
+    /// Set when a new account was created but its first verification email did not send. Home shows
+    /// the message with a way to send it again until an email goes out or the address is verified.
+    var verificationEmailFailed = false
+    /// Set after a verification email was sent again from Home, so the banner can confirm it.
+    var verificationEmailResent = false
+    /// Home shows the verification email panel (the failure with its retry, or the resend confirmation).
+    var showsVerificationEmailPanel: Bool { !userEmailVerified && (verificationEmailFailed || verificationEmailResent) }
     var signInProviders: [SignInProvider] = []
     /// Set once the person has confirmed the name that will identify their observations on this device.
     var identityConfirmed = false
@@ -852,6 +859,16 @@ final class AppModel {
         }
     }
 
+    /// A signed-in model with a substitute remote, for unit tests. No Firebase listeners start.
+    init(context: ModelContext, remote: any RemoteMobileRepository, signedInUID uid: String) {
+        store = LocalMobileStore(context: context)
+        self.remote = remote
+        authResolved = true
+        ownerUID = uid
+        isSignedIn = true
+        signInProviders = [.password]
+    }
+
     var needsIdentity: Bool { isSignedIn && (!identityConfirmed || userDisplayName.isEmpty) }
 
     func signIn() {
@@ -879,12 +896,14 @@ final class AppModel {
         authError = nil; authNotice = nil; isAuthenticating = true
         Task {
             do {
-                let user = try await remote.createAccount(fullName: name, email: cleanEmail, password: password)
+                let created = try await remote.createAccount(fullName: name, email: cleanEmail, password: password)
+                let user = created.user
                 Self.authLog.info("Account created")
                 password = ""
                 applySession(user, displayNameOverride: name)
                 identityConfirmed = true
                 storeIdentityConfirmation(uid: user.uid)
+                noteFirstVerificationEmail(sent: created.verificationEmailSent)
             } catch { authError = Self.authMessage(error) }
             isAuthenticating = false
         }
@@ -912,15 +931,28 @@ final class AppModel {
         }
     }
 
-    func resendEmailVerification() {
-        guard !isAuthenticating, let uid = ownerUID, let remote else { return }
-        guard connection == .online else { authError = "Reconnect to send a verification email."; return }
+    static let verificationEmailNotSent = "Your account was created, but the verification email did not send."
+
+    /// Records how the first verification email went. The account exists either way, so a failed email
+    /// is a notice with a retry on Home, never a failed sign-up.
+    func noteFirstVerificationEmail(sent: Bool) {
+        verificationEmailFailed = !sent
+        verificationEmailResent = false
+        if !sent { Self.authLog.error("Verification email after account creation did not send") }
+    }
+
+    @discardableResult
+    func resendEmailVerification() -> Task<Void, Never>? {
+        guard !isAuthenticating, let uid = ownerUID, let remote else { return nil }
+        guard connection == .online else { authError = "Reconnect to send a verification email."; return nil }
         authError = nil; authNotice = nil; isAuthenticating = true
-        Task {
+        return Task {
             defer { isAuthenticating = false }
             do {
                 try await remote.resendEmailVerification()
                 guard ownerUID == uid else { return }
+                if verificationEmailFailed { verificationEmailResent = true }
+                verificationEmailFailed = false
                 authNotice = "Verification email sent. Open the link, then return here and tap I've Verified."
             } catch {
                 guard ownerUID == uid else { return }
@@ -1289,6 +1321,7 @@ final class AppModel {
             Self.authLog.info("Session ended")
             remoteListener?.remove(); remoteListener = nil
             ownerUID = nil; isSignedIn = false; userDisplayName = ""; userEmail = ""; userEmailVerified = false
+            verificationEmailFailed = false; verificationEmailResent = false
             sitesVerified = false
             signInProviders = []; identityConfirmed = false; showAccount = false
             draft = nil; records = []; homePath = []; recentPath = []; selectedTab = .home
@@ -1306,6 +1339,7 @@ final class AppModel {
         // A repeat callback for the same account (for example after its profile name is set) keeps the
         // existing listener and draft; only a new account resets them.
         guard !sameSession else { return }
+        verificationEmailFailed = false; verificationEmailResent = false
         remoteListener?.remove(); remoteListener = nil
         sites = (try? store.cachedSites()) ?? []
         fieldHandoff = .local
