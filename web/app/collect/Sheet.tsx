@@ -3,7 +3,7 @@
 /** The lab spreadsheet. Arrow keys, typing, copy and paste follow Excel and Google Sheets. */
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ClipboardEvent, type CSSProperties, type KeyboardEvent, type PointerEvent as ReactPointerEvent, type RefObject } from 'react';
 import { collectorAction } from '@/lib/firebase-client';
-import { canSaveEdit, cellKey, cellText, checkRows, compareKeys, locked, parseClipboard, passes, sheetColumns, toClipboard, SHEET_UNITS, type ColumnFilter, type Finding, type SheetColumn, type SheetScience } from '@/lib/sheet.mjs';
+import { canSaveEdit, cellKey, cellText, checkRows, compareKeys, convertTemperature, exportDateTime, locked, parseClipboard, passes, sheetColumns, toClipboard, SHEET_UNITS, type ColumnFilter, type Finding, type SheetColumn, type SheetScience } from '@/lib/sheet.mjs';
 import { toCsv } from '@/lib/csvExport.mjs';
 import { label, problem, type Settings, type Site, type Visit } from './model';
 import { Batch } from './Batch';
@@ -345,18 +345,26 @@ export function Sheet({ uid, visits, nudges, sites, config, offline, dirty, seed
       const site = (r: Row) => sites.find((s) => s.id === r.siteId);
       const value = (r: Row, c: SheetColumn) => {
         if (c.kind === 'site') return site(r)?.name ?? '';
-        if (c.kind === 'date') return String(r.science.fields.collected ?? '');
         if (c.kind === 'lab') return cellText(r.science, c, columns).replace(' ', c.part === 'analyzed' ? 'T' : ' ');
         if (!['reading', 'temperature', 'number'].includes(c.kind)) return cellText(r.science, c, columns);
         const key = cellKey(r.science, c, columns, '');
         if (key === null) return null;
         const raw = c.kind === 'reading' ? r.science.readings[c.key] : null;
         if (raw && raw.unit === EXCEL_UNIT(c)) return Number(raw.value);
-        if (c.key === 'air_temp_entered_value') return r.science.fields.air_temp_entered_unit === 'F' ? Number(r.science.fields[c.key]) : Number(((Number(key) * 9) / 5 + 32).toPrecision(12));
+        // Water temperature exports in °C and air in °F, rounded to the places entered plus one.
+        if (c.kind === 'temperature') {
+          const unit = r.science.fields[c.key.replace('value', 'unit')];
+          return convertTemperature(r.science.fields[c.key] as number, typeof unit === 'string' ? unit : c.key === 'air_temp_entered_value' ? 'F' : 'C', c.key === 'air_temp_entered_value' ? 'F' : 'C');
+        }
         return c.kind === 'reading' ? Number((Number(key) / (c.scale?.[EXCEL_UNIT(c)] ?? 1)).toPrecision(12)) : Number(key);
       };
-      const head = [{ title: 'SiteID', kind: 'text' }, ...columns.map((c) => ({ title: heading(c), kind: c.kind === 'date' || c.part === 'analyzed' ? 'date' : 'text' })), { title: 'Visit status', kind: 'text' }, { title: 'Visit ID', kind: 'text' }];
-      const body = saved.map((r) => [site(r)?.code ?? '', ...columns.map((c) => value(r, c)), label(r.status, String(r.science.fields.collection_stage ?? ''), r.locked), r.id]);
+      // The visit's date and its time of day are separate columns, so a day-only visit never reads as 00:00.
+      const titles = (c: SheetColumn) => c.kind === 'date'
+        ? [{ title: heading(c), kind: 'date' }, { title: 'Time', kind: 'text' }]
+        : [{ title: heading(c), kind: c.part === 'analyzed' ? 'date' : 'text' }];
+      const cells = (r: Row, c: SheetColumn) => (c.kind === 'date' ? exportDateTime(r.science.fields.collected) : [value(r, c)]);
+      const head = [{ title: 'SiteID', kind: 'text' }, ...columns.flatMap(titles), { title: 'Visit status', kind: 'text' }, { title: 'Visit ID', kind: 'text' }];
+      const body = saved.map((r) => [site(r)?.code ?? '', ...columns.flatMap((c) => cells(r, c)), label(r.status, String(r.science.fields.collection_stage ?? ''), r.locked), r.id]);
       if (!body.length) throw Error('There are no saved visits to export.');
       const name = 'watershed-watch-lab-' + new Date().toLocaleDateString('sv-SE');
       if (kind === 'csv') {

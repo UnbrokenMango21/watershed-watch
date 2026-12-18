@@ -35,6 +35,10 @@ async function applyLevel({ db, auth, actor, target, level, reason, serverTimest
   const supervisor = level === 'SUPERVISOR';
   const holdsReview = profile.role === 'QC_REVIEWER' || account.customClaims?.role === 'QC_REVIEWER';
   const pending = (await requestRef.get()).data()?.status === 'PENDING';
+  // Version fence: the final write below applies only if nobody else changed this person's role or
+  // access version since this call read it (or since this call's own reviewer decision). Two
+  // administrators changing one person at once therefore never both report success with a mixed result.
+  let fence = profile.access_version ?? null;
   if (supervisor || holdsReview || pending) {
     const request = await db.runTransaction(async (tx) => {
       const current = (await tx.get(requestRef)).data();
@@ -51,7 +55,9 @@ async function applyLevel({ db, auth, actor, target, level, reason, serverTimest
       db, auth, uid: actor, serverTimestamp,
       data: { uid: target, requestId: request.request_id, status: supervisor ? 'APPROVED' : holdsReview ? 'REVOKED' : 'REJECTED', reason },
     });
+    fence = (await ref.get()).get('access_version') ?? null;
   }
+  const expectedRole = supervisor ? 'QC_REVIEWER' : 'COLLECTOR';
   // Supervisors reach the Collector through their role. Keeping lab_access separate means that ending
   // a review assignment never silently leaves shared access behind.
   const lab = level === 'LAB';
@@ -66,6 +72,8 @@ async function applyLevel({ db, auth, actor, target, level, reason, serverTimest
       fail('permission-denied', 'Active administrator authorization is required.');
     if (!them.exists || them.get('role') === 'ADMIN' || freshTarget.customClaims?.role === 'ADMIN' || (level !== 'VOLUNTEER' && them.get('active') !== true))
       fail('permission-denied', 'This membership cannot be changed here.');
+    if (them.get('role') !== expectedRole || (them.get('access_version') ?? null) !== fence)
+      fail('aborted', 'Someone else changed this person’s access at the same time. Reload the People page and check their role.');
     if ((them.get('lab_access') === true) !== lab) tx.update(ref, { lab_access: lab, updated_at: serverTimestamp() });
     tx.create(db.collection('identityAudit').doc(), {
       event: 'LEVEL_CHANGED', level, actor_uid: actor, target_uid: target, reason, occurred_at: serverTimestamp(),
@@ -76,7 +84,13 @@ async function applyLevel({ db, auth, actor, target, level, reason, serverTimest
 
 /** Claim exactly one pending invitation. Cancellation and replacement cannot race past this claim.
  * Auth and Firestore cannot commit together, so uncertain outcomes require admin reconciliation,
- * not a silent privilege retry. A process crash may leave APPLYING for manual investigation. */
+ * not a silent privilege retry. A process crash may leave APPLYING: after APPLYING_TIMEOUT_MS an
+ * administrator can mark it FAILED (action 'release'), check the account's actual role, then dismiss it. */
+// The redeeming callable times out after 60 s and a reviewer decision lease after 120 s, so an
+// invitation still APPLYING after 10 minutes has no live worker left.
+export const APPLYING_TIMEOUT_MS = 10 * 60 * 1000;
+const stuck = (invite, nowMs) => invite?.status === 'APPLYING'
+  && typeof invite.updated_at?.toMillis === 'function' && nowMs - invite.updated_at.toMillis() >= APPLYING_TIMEOUT_MS;
 export async function redeemInvite({ db, auth, uid, serverTimestamp, expectedInviteId }) {
   const account = await currentAccount(auth, uid);
   if (!account.emailVerified || !account.email) return null;
@@ -111,9 +125,9 @@ export async function redeemInvite({ db, auth, uid, serverTimestamp, expectedInv
 
 const millis = (value) => (value ? Date.parse(value) || null : null);
 
-export async function managePeople({ db, auth, uid, data, serverTimestamp }) {
+export async function managePeople({ db, auth, uid, data, serverTimestamp, now = Date.now }) {
   if (!data || typeof data !== 'object' || Array.isArray(data)) fail('invalid-argument', 'Unsupported request.');
-  const allowed = { list: ['action'], level: ['action', 'uid', 'level', 'reason'], invite: ['action', 'email', 'level'], cancel: ['action', 'email'] };
+  const allowed = { list: ['action'], level: ['action', 'uid', 'level', 'reason'], invite: ['action', 'email', 'level'], cancel: ['action', 'email'], release: ['action', 'email'] };
   const keys = allowed[data.action];
   if (!keys || Object.keys(data).some((key) => !keys.includes(key))) fail('invalid-argument', 'Unsupported request.');
   await requireAdmin(db, auth, uid);
@@ -136,9 +150,24 @@ export async function managePeople({ db, auth, uid, data, serverTimestamp }) {
           request: r?.status === 'PENDING' ? { reason: r.reason } : null,
         };
       }),
-      invites: invites.docs.map((d) => ({ email: d.get('email'), level: d.get('level'), status: d.get('status') })),
+      invites: invites.docs.map((d) => ({ email: d.get('email'), level: d.get('level'), status: d.get('status'), stuck: stuck(d.data(), now()) })),
       more: Boolean(accounts.pageToken),
     };
+  }
+  if (data.action === 'release') {
+    // Marks an invitation left APPLYING by a crashed worker as FAILED. It never changes access: the
+    // administrator checks the account's actual role, then dismisses the failed invitation.
+    const ref = db.collection('accessInvites').doc(inviteId(data.email));
+    await db.runTransaction(async (tx) => {
+      const current = (await tx.get(ref)).data();
+      if (current?.status !== 'APPLYING') fail('not-found', 'That invitation is not applying.');
+      if (!stuck(current, now())) fail('failed-precondition', 'This invitation may still be applying. Try again in 10 minutes.');
+      tx.update(ref, { status: 'FAILED', failure_code: 'timed-out', released_by: uid, operation_id: null, updated_at: serverTimestamp() });
+      tx.create(db.collection('identityAudit').doc(), {
+        event: 'INVITE_MARKED_FAILED', actor_uid: uid, target_uid: current.target_uid ?? null, reason: 'Applying for more than 10 minutes.', occurred_at: serverTimestamp(),
+      });
+    });
+    return { released: true };
   }
   if (data.action === 'cancel') {
     const ref = db.collection('accessInvites').doc(inviteId(data.email));

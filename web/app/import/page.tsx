@@ -13,6 +13,7 @@ import { useMemo, useState, type ChangeEvent } from 'react';
 import AuthGate, { useSession } from '@/components/AuthGate';
 import { Notice } from '@/components/ui';
 import { importAction } from '@/lib/firebase-client';
+import { canOpen } from '@/lib/roles.mjs';
 import '@/components/site-history.css';
 import './import.css';
 
@@ -43,8 +44,8 @@ const FIELD_LABELS: Record<string, string> = {
 };
 
 function ImportWorkspace() {
-  const { role } = useSession();
-  const reviewer = role === 'QC_REVIEWER' || role === 'ADMIN';
+  const { level } = useSession();
+  const reviewer = canOpen(level, 'review');
   const [file, setFile] = useState<File | null>(null);
   const [bdlFile, setBdlFile] = useState<File | null>(null);
   const [sheet, setSheet] = useState('');
@@ -228,5 +229,5 @@ function ImportWorkspace() {
 }
 
 export default function ImportPage() {
-  return <AuthGate><ImportWorkspace /></AuthGate>;
+  return <AuthGate area="review"><ImportWorkspace /></AuthGate>;
 }

@@ -194,6 +194,8 @@ test('orchestrator routes impossible science to NEEDS_CORRECTION', async () => {
   const flagsSnap = await seeded.revisionRef.collection('validationFlags').get();
 
   assert.equal(submissionSnap.data().status, 'NEEDS_CORRECTION');
+  // Stored as one Timestamp pair, so firestore.rules can allow exactly one phone correction draft.
+  assert.ok(submissionSnap.data().returned_at.isEqual(submissionSnap.data().updated_at));
   assert.equal(submissionSnap.data().overall_quality_score, null);
   assert.ok(flagsSnap.docs.some((d) => d.data().severity === 'ERROR'));
 });
