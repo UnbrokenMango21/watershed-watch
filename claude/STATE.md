@@ -9,20 +9,21 @@ All are drafts. Nothing was merged, deployed, or changed in production tonight. 
 | PR | Branch | Base | What it holds | CI |
 | --- | --- | --- | --- | --- |
 | #93 | claude/research-workspace | main | Research workspace: roles, invitations, lab spreadsheet | green |
-| #94 | chatgpt/workspace-release-hardening | #93 | Hardening, onboarding fixes, three rounds of review fixes, copy and accessibility polish | green (recheck head) |
+| #94 | chatgpt/workspace-release-hardening | #93 | Hardening, onboarding fixes, three rounds of review fixes, copy and accessibility polish | green at c125ff5 (all 8 jobs) |
 | #96 | claude/public-science | main | Charts, siteMedians, qualified readings, dataset downloads, laptop overflow fix, home page copy | green |
-| #98 | claude/journey-rehearsal | #94 | Emulator rehearsal, phone writes to dashboard data, 39 of 39 PASS | green on an earlier #94 head |
-| #99 | claude/backup-drill | #94 | Backup, verify and restore drill on emulators, 16 of 16 PASS | green on an earlier #94 head |
-| #100 | claude/ios-offline | #94 | iOS offline parity with Android, store upgrade test, recovery screen, correction draft reuse | green on an earlier #94 head (CI only, no device) |
+| #98 | claude/journey-rehearsal | #94 | Emulator rehearsal, phone writes to dashboard data, 39 of 39 PASS | rehearsal green again after merging #94 c125ff5 |
+| #99 | claude/backup-drill | #94 | Backup, verify and restore drill on emulators, 16 of 16 PASS | drill green again after merging #94 c125ff5 |
+| #100 | claude/ios-offline | #94 | iOS offline parity with Android, store upgrade test, recovery screen, correction draft reuse | updated to #94 c125ff5, see PR for iOS CI (CI only, no device) |
 | #101 | claude/android-sync-followups | main | Android: correction draft reuse, desk-owned markers, paused account, safer empty-visit check | green (CI only, no device) |
+| #102 | claude/release-runbook | #94 | docs/RELEASE_RUNBOOK.md: each production step with change, impact, check, rollback and the question to ask | docs only |
 
 The final reviewer merged #98, #99 and #100 into the latest #94 head locally with no conflicts; the rehearsal passed 39 of 39 and the drill 16 of 16 on that merged tree.
 
-Branches without a PR: `claude/release-runbook` (docs/RELEASE_RUNBOOK.md), `claude/review-security`, `claude/review-data`, `claude/review-round2`, `claude/review-science-ios` (independent reviewers' tests; their passing tests were moved into #94 and #96).
+Branches without a PR: `claude/review-security`, `claude/review-data`, `claude/review-round2`, `claude/review-science-ios` (independent reviewers' tests; their passing tests were moved into #94 and #96).
 
 ## Merge and release order
 
-1. Read docs/RELEASE_RUNBOOK.md (branch `claude/release-runbook`).
+1. Read docs/RELEASE_RUNBOOK.md (#102, branch `claude/release-runbook`).
 2. Confirm the repo variables GCP_WORKLOAD_IDENTITY_PROVIDER and GCP_DEPLOY_SERVICE_ACCOUNT are absent, and that no App Hosting backend rolls out from main by itself. If either is set, merging #93 to main deploys through `.github/workflows/deploy-web.yml`, and it would not deploy the new workspace functions.
 3. Give existing lab members lab access on the current page before the functions deploy.
 4. Merge #98, #99 and #100 into #94 (or leave #98 and #99 as tooling), then #94 into #93, then #93 into main. Then #101 and #96 into main.
