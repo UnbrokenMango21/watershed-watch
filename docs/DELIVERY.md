@@ -132,3 +132,11 @@ Use the checkout prerequisites and browser dependencies above. Keep local public
 - `collect.watershedwatch.app` answers over HTTPS and redirects to the private collector.
 - Roll back by reverting #91 on `main` and advancing `release/website` to the revert, or by returning App Hosting traffic to `build-2026-12-15-002`.
 - Firebase traffic was not read back separately. Safari, physical phones and signed-in pages were outside this check.
+
+## December 18 • account emails
+
+- Web, branch `chatgpt/workspace-release-hardening`: a new account whose first verification email fails now opens the verify step with "Your account was created, but the verification email did not send." and a primary Send the link again button. Only a failure to create the account is reported as a failed sign-up (`web/lib/signup.mjs`).
+- `/auth/action` inspects the code on load with the non-consuming `checkActionCode` and applies it only when the person presses Verify email, Confirm new email or Restore email. A code whose operation does not match the link mode is refused. Password reset still uses `verifyPasswordResetCode` on load and changes the password only on submit.
+- Fixed a web gate bug found by the new browser check: after the email was verified the page stayed on Connecting to your account until reloaded, because the default profile listener never delivers the server's confirmation of a cached missing profile. It now listens with metadata changes. Reproduced with the Firestore emulator before the fix.
+- iPhone: `createAccount` returns whether the first email was sent. Home shows the same message with Send Verification Email beside it, then a sent confirmation. Android already reported this case and was not changed.
+- Evidence: node unit tests (`tests/identity/account_email.test.mjs`), web typecheck and emulator build, `npm run test:contracts`, `npm run test:collector` on the Firestore and Auth emulators, the Chrome job (loading a verify link twice leaves the account unverified and the code unused; the button verifies it; the reused link reads as expired), and the iOS model test on Xcode 26.6 and 27.0 in CI. No device test, no live project, no deployment. The Firebase action URL setting for the live project was not read or changed.
