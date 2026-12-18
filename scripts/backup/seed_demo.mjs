@@ -191,4 +191,38 @@ export async function seedDemo({ db, auth, Timestamp, GeoPoint }) {
       });
     }
   }
+
+  // Returned visits corrected from two phones (firestore.rules allows a collector more than one N+1
+  // draft; profile/collector.mjs opens the newest and marks the others superseded_by on a lab save).
+  //   demo-visit-two-phones: the lab took the newer draft on the desk; the older one is superseded.
+  //   demo-visit-left-draft: phone B resubmitted; phone A's older draft stays on record beside it.
+  for (const [id, site, collectedAt, desk] of [
+    ['demo-visit-two-phones', sites[0], '2026-11-20T14:30:00Z', true],
+    ['demo-visit-left-draft', sites[1], '2026-11-21T14:30:00Z', false],
+  ]) {
+    const ref = db.collection('submissions').doc(id);
+    const r1 = `${id}-r1`, phoneA = `${id}-r2-phone-a`, phoneB = `${id}-r2-phone-b`;
+    await ref.set({
+      submission_id: id, event_id: `evt-${id}`, collector_user_id: 'demo-collector-a', site_id: site.site_id, status: 'PENDING_REVIEW',
+      current_revision_id: r1, current_revision_no: 1, latest_collected_at: T(Timestamp, collectedAt), created_at: T(Timestamp, collectedAt),
+      updated_at: T(Timestamp, collectedAt), submitted_at: T(Timestamp, collectedAt), schema_version: '0.3.0', mobile_app_version: 'demo-1',
+    });
+    const add = async (revisionId, no, status, values, extra = {}) => {
+      const r = ref.collection('revisions').doc(revisionId);
+      await r.set({ ...revision({ Timestamp, GeoPoint, submissionId: id, revisionId, no, status, site, collectedAt, temp: 10.5 }), ...extra });
+      for (const m of measurements(revisionId, values)) await r.collection('measurements').doc(m.measurement_id).set({ ...m, entered_at: T(Timestamp, collectedAt) });
+    };
+    await add(r1, 1, 'SUBMITTED', { PH: 7.1 });
+    await applyReviewDecision({
+      db, Timestamp, submissionId: id, expectedRevisionId: r1, decision: 'NEEDS_CORRECTION', reason: 'Recheck the pH probe.',
+      reviewerUid: 'demo-reviewer-c', reviewerRole: 'QC_REVIEWER', reviewerDisplayName: 'Reviewer C', now: new Date(Date.parse(collectedAt) + 86_400_000),
+    });
+    await add(phoneA, 2, 'DRAFT', { PH: 7.3 }, desk ? { superseded_by: phoneB } : {});
+    await add(phoneB, 2, desk ? 'DRAFT' : 'SUBMITTED', { PH: 7.4 });
+    if (desk) {
+      await ref.update({ desktop_revision_id: phoneB, web_owned: true, science_editors: ['demo-editor-b'] });
+    } else {
+      await ref.update({ status: 'PENDING_REVIEW', current_revision_id: phoneB, current_revision_no: 2 });
+    }
+  }
 }

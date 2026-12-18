@@ -58,7 +58,7 @@ const r = JSON.parse(fs.readFileSync(process.argv[1], "utf8"));
 for (const s of r.steps) console.log(`${s.result}  ${s.phase}  ${s.name}`);
 const failed = r.steps.filter((s) => s.result !== "PASS").length;
 console.log(`${r.steps.length - failed} of ${r.steps.length} steps passed`);
-process.exit(failed || r.steps.length < 10 ? 1 : 0);
+process.exit(failed || r.steps.length < 16 ? 1 : 0);
 ' "$WORK/drill-results.json" || status=1
 
 if [ "$status" -eq 0 ]; then echo "DRILL PASS"; else echo "DRILL FAIL"; fi

@@ -14,6 +14,7 @@
 // scientific data or personal details into a second place.
 
 import { createHash } from 'node:crypto';
+import { assertIndependentReviewer } from '../../publication/transform.mjs';
 
 export const MANIFEST_FORMAT = 'pa-watershed-watch-backup-manifest/1';
 
@@ -147,6 +148,20 @@ export function revisionHash(docs, revisionPath) {
   return digest({ revision, measurements });
 }
 
+// Fields that account deletion (profile/account_deletion.mjs) rewrites on every revision of the
+// person's visits: the attribution goes, the science stays.
+export const REDACTION_FIELDS = ['data_collected_by', 'collector_organization', 'privacy_redacted_at'];
+
+/** Hash of one revision and its measurements without the attribution fields account deletion redacts. */
+export function scienceHash(docs, revisionPath) {
+  const revision = { ...docs.get(revisionPath) };
+  for (const field of REDACTION_FIELDS) delete revision[field];
+  const measurements = childrenOf(docs, revisionPath, 'measurements')
+    .map(([path, data]) => [path.split('/').pop(), data])
+    .sort(([a], [b]) => a.localeCompare(b));
+  return digest({ revision, measurements });
+}
+
 const REVIEW_AUDIT_PREFIX = { APPROVE: 'review', NEEDS_CORRECTION: 'review', REJECT: 'review' };
 const PUBLICATION_STATES = new Set(['PUBLISHING', 'PUBLISH_FAILED', 'PUBLISHED']);
 
@@ -182,11 +197,15 @@ export function checkIntegrity({ docs, missingParents = new Set() }) {
 
     const revisions = childrenOf(docs, subPath, 'revisions').map(([path, data]) => ({ path, data, id: path.split('/').pop() }));
     const byId = new Map(revisions.map((r) => [r.id, r]));
-    const numbers = revisions.map((r) => r.data.revision_no).sort((a, b) => a - b);
 
-    // Chain: revision numbers 1..N with no gaps or duplicates.
-    if (numbers.some((n, i) => n !== i + 1)) {
-      add('REVISION_CHAIN_BROKEN', subPath, `revision numbers are ${numbers.join(',')}, expected 1..${numbers.length}`);
+    // Chain: submitted revisions are numbered 1..N with no gaps or duplicates. Drafts are not part of
+    // the chain: a collector may leave more than one N+1 correction draft (a reinstall, a second
+    // phone), and an older one stays on record beside the revision that was submitted instead.
+    const submittedNumbers = revisions.filter((r) => r.data.revision_status === 'SUBMITTED').map((r) => r.data.revision_no).sort((a, b) => a - b);
+    const submittedSet = new Set(submittedNumbers);
+    const newestSubmitted = submittedNumbers.length ? submittedNumbers[submittedNumbers.length - 1] : 0;
+    if (submittedNumbers.some((n, i) => n !== i + 1)) {
+      add('REVISION_CHAIN_BROKEN', subPath, `submitted revision numbers are ${submittedNumbers.join(',')}, expected 1..${submittedNumbers.length}`);
     }
 
     for (const r of revisions) {
@@ -195,9 +214,23 @@ export function checkIntegrity({ docs, missingParents = new Set() }) {
       if (r.data.site_id !== sub.site_id || r.data.event_id !== sub.event_id) {
         add('REVISION_IDENTITY_MISMATCH', r.path, 'site_id or event_id differs from the visit');
       }
-      // Only the newest revision may still be a draft. Earlier ones were submitted and are immutable.
-      if (r.data.revision_no < numbers.length && r.data.revision_status !== 'SUBMITTED') {
-        add('EARLIER_REVISION_NOT_SUBMITTED', r.path, `revision ${r.data.revision_no} is ${r.data.revision_status}`);
+      const no = r.data.revision_no;
+      if (r.data.revision_status === 'DRAFT') {
+        // A draft is either the open N+1 or a draft left beside the submitted revision of its number.
+        // A draft below the newest submitted revision with no submitted revision of its own number
+        // means a submitted revision lost its status.
+        if (no > newestSubmitted + 1) add('DRAFT_REVISION_OUT_OF_CHAIN', r.path, `draft revision ${no} after submitted revision ${newestSubmitted}`);
+        else if (no <= newestSubmitted && !submittedSet.has(no)) add('EARLIER_REVISION_NOT_SUBMITTED', r.path, `revision ${no} is DRAFT and no revision ${no} was submitted`);
+      } else if (r.data.revision_status !== 'SUBMITTED') {
+        add('REVISION_STATUS_UNKNOWN', r.path, `revision ${no} is ${r.data.revision_status}`);
+      }
+      // The lab marks the other open drafts as replaced by the one it works in (profile/collector.mjs).
+      // A superseded draft is kept on record, so it is not an orphan, but its link must hold.
+      if (r.data.superseded_by != null) {
+        const target = byId.get(r.data.superseded_by);
+        if (r.data.revision_status !== 'DRAFT') add('SUPERSEDED_REVISION_NOT_DRAFT', r.path, `revision ${no} is ${r.data.revision_status} and marked superseded`);
+        if (!target) add('SUPERSEDED_BY_MISSING', r.path, `superseded_by ${r.data.superseded_by} not found`);
+        else if (target.id === r.id || target.data.revision_no !== no) add('SUPERSEDED_BY_MISMATCH', r.path, `superseded_by ${target.id} is revision ${target.data.revision_no}`);
       }
       for (const [mPath, m] of childrenOf(docs, r.path, 'measurements')) {
         if (m.measurement_id !== mPath.split('/').pop()) add('MEASUREMENT_ID_MISMATCH', mPath, `measurement_id is ${m.measurement_id}`);
@@ -205,15 +238,30 @@ export function checkIntegrity({ docs, missingParents = new Set() }) {
       }
     }
 
+    const current = byId.get(sub.current_revision_id);
     if (sub.status !== 'DRAFT' || revisions.length) {
-      const current = byId.get(sub.current_revision_id);
       if (!current) add('CURRENT_REVISION_MISSING', subPath, `current_revision_id ${sub.current_revision_id} not found`);
       else if (current.data.revision_no !== sub.current_revision_no) {
         add('CURRENT_REVISION_NUMBER_MISMATCH', subPath, `current_revision_no ${sub.current_revision_no}, revision says ${current.data.revision_no}`);
       }
     }
+    // Past DRAFT, the visit points at a submitted revision (an older phone build that submits in two
+    // steps can leave this for a moment between its two writes).
+    if (sub.status !== 'DRAFT' && current && current.data.revision_status !== 'SUBMITTED') {
+      add('CURRENT_REVISION_NOT_SUBMITTED', subPath, `status ${sub.status}, current revision ${current.data.revision_no} is ${current.data.revision_status}`);
+    }
     if (sub.desktop_revision_id && !byId.has(sub.desktop_revision_id)) {
       add('DESKTOP_REVISION_MISSING', subPath, `desktop_revision_id ${sub.desktop_revision_id} not found`);
+    }
+    // When the lab saves on the desk, every other open draft of the same number is marked superseded
+    // in the same transaction, so the lab and the sheet always open one draft.
+    const desk = sub.desktop_revision_id ? byId.get(sub.desktop_revision_id) : null;
+    if (desk && desk.data.revision_status === 'DRAFT') {
+      for (const r of revisions) {
+        if (r.id !== desk.id && r.data.revision_status === 'DRAFT' && r.data.revision_no === desk.data.revision_no && r.data.superseded_by == null) {
+          add('DESK_DRAFT_SIBLING_NOT_SUPERSEDED', r.path, `open beside the lab draft ${desk.id}`);
+        }
+      }
     }
 
     // Approval link: a recorded decision points at a real revision and has its audit event.
@@ -223,7 +271,9 @@ export function checkIntegrity({ docs, missingParents = new Set() }) {
       else if (byId.get(reviewed).data.revision_status !== 'SUBMITTED') add('REVIEWED_REVISION_NOT_SUBMITTED', subPath, reviewed);
       const auditPath = `${subPath}/audit/${REVIEW_AUDIT_PREFIX[sub.review_decision] ?? 'review'}-${reviewed}-${sub.review_decision}`;
       if (!docs.has(auditPath)) add('REVIEW_AUDIT_MISSING', subPath, `expected ${auditPath}`);
-      if (sub.reviewer_user_id && (sub.reviewer_user_id === sub.collector_user_id || sub.science_editors?.includes(sub.reviewer_user_id))) {
+      const reviewedCollector = byId.get(reviewed)?.data.collector_user_id;
+      if (sub.reviewer_user_id && (sub.reviewer_user_id === sub.collector_user_id || sub.reviewer_user_id === reviewedCollector
+        || sub.science_editors?.includes(sub.reviewer_user_id))) {
         add('REVIEWER_NOT_INDEPENDENT', subPath, 'reviewer also collected or edited this visit');
       }
     }
@@ -238,6 +288,13 @@ export function checkIntegrity({ docs, missingParents = new Set() }) {
     if (PUBLICATION_STATES.has(sub.status)) {
       if (sub.review_decision !== 'APPROVE' || sub.reviewed_revision_id !== sub.current_revision_id) {
         add('PUBLICATION_WITHOUT_APPROVAL', subPath, `status ${sub.status} without approval of the current revision`);
+      }
+      // The same rule the publisher applies before it writes anything (publication/transform.mjs):
+      // a recorded reviewer who is not the collector and did not edit the visit's science.
+      try {
+        assertIndependentReviewer(sub, current?.data ?? null);
+      } catch (error) {
+        add('PUBLICATION_REVIEWER_NOT_INDEPENDENT', subPath, error.message);
       }
       const jobPath = `${subPath}/publication/${sub.current_revision_id}`;
       const job = docs.get(jobPath);
@@ -265,7 +322,12 @@ export function buildManifest({ projectId, docs, missingParents = new Set(), aut
     counts[pattern] = (counts[pattern] ?? 0) + 1;
     docDigests[path] = digest(data);
     if (pattern === 'submissions/*/revisions' && data.revision_status === 'SUBMITTED') {
-      revisionHashes[path] = { revision_no: data.revision_no, hash: revisionHash(docs, path) };
+      revisionHashes[path] = {
+        revision_no: data.revision_no,
+        hash: revisionHash(docs, path),
+        science_hash: scienceHash(docs, path),
+        privacy_redacted: data.privacy_redacted_at != null,
+      };
     }
   }
   const auth = {};
@@ -330,14 +392,20 @@ export function compareManifests(baseline, current) {
  * findings. What must never change is any revision that was already submitted
  * at backup time, together with its measurements, and the Auth accounts that
  * existed then. Structural integrity of the later copy is checked as well.
+ * A revision whose only change is the attribution redaction of an account deletion is not a finding;
+ * the deleted person's Auth account is still reported as missing, because nothing in the copy proves
+ * that it was deleted on purpose.
  */
 export function compareImmutable(baseline, later) {
   if (baseline.format !== MANIFEST_FORMAT) throw new Error(`Unknown baseline format ${baseline.format}`);
   const findings = [];
-  for (const [path, { revision_no: n, hash }] of Object.entries(baseline.revision_hashes)) {
+  for (const [path, { revision_no: n, hash, science_hash: science }] of Object.entries(baseline.revision_hashes)) {
     const now = later.revision_hashes[path];
+    // Account deletion after the backup redacts attribution on the person's revisions. That is
+    // policy, not damage, as long as everything else in the revision and its measurements is the same.
+    const redactedOnly = now && science && now.privacy_redacted === true && now.science_hash === science;
     if (!now) findings.push({ code: n === 1 ? 'REVISION_1_MISSING' : 'SUBMITTED_REVISION_MISSING', path, detail: `revision ${n} existed at backup time` });
-    else if (now.hash !== hash) findings.push({ code: n === 1 ? 'REVISION_1_HASH_CHANGED' : 'SUBMITTED_REVISION_HASH_CHANGED', path, detail: `revision ${n} or its measurements changed after the backup` });
+    else if (now.hash !== hash && !redactedOnly) findings.push({ code: n === 1 ? 'REVISION_1_HASH_CHANGED' : 'SUBMITTED_REVISION_HASH_CHANGED', path, detail: `revision ${n} or its measurements changed after the backup` });
   }
   for (const uid of Object.keys(baseline.auth_users)) {
     if (!(uid in later.auth_users)) findings.push({ code: 'AUTH_USER_MISSING', path: uid, detail: 'existed at backup time' });

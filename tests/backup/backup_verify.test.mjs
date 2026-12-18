@@ -169,3 +169,113 @@ test('point-in-time comparison accepts growth but not changes to submitted revis
   grown.set('submissions/v1/revisions/r2/measurements/m1', { measurement_id: 'm1', value: 7.5 });
   assert.deepEqual(codes(compareImmutable(base, manifest(grown, new Map()))), ['AUTH_USER_MISSING', 'SUBMITTED_REVISION_HASH_CHANGED']);
 });
+
+// A returned visit with two correction drafts: the lab took the newer one and marked the older one.
+function twoPhones() {
+  const S = 'submissions/v3';
+  const rev = (id, no, status, extra = {}) => ({ revision_id: id, revision_no: no, submission_id: 'v3', site_id: 's1', event_id: 'e3', revision_status: status, collector_user_id: 'u-col', ...extra });
+  return new Map([
+    [S, {
+      submission_id: 'v3', site_id: 's1', event_id: 'e3', collector_user_id: 'u-col', status: 'NEEDS_CORRECTION',
+      current_revision_id: 'r1', current_revision_no: 1, review_decision: 'NEEDS_CORRECTION', reviewed_revision_id: 'r1',
+      reviewer_user_id: 'u-rev', science_editors: ['u-lab'], web_owned: true, desktop_revision_id: 'r2b',
+    }],
+    [`${S}/revisions/r1`, rev('r1', 1, 'SUBMITTED')],
+    [`${S}/revisions/r1/measurements/m1`, { measurement_id: 'm1', value: 7.1 }],
+    [`${S}/revisions/r2a`, rev('r2a', 2, 'DRAFT', { superseded_by: 'r2b' })],
+    [`${S}/revisions/r2a/measurements/m1`, { measurement_id: 'm1', value: 7.3 }],
+    [`${S}/revisions/r2b`, rev('r2b', 2, 'DRAFT')],
+    [`${S}/revisions/r2b/measurements/m1`, { measurement_id: 'm1', value: 7.4 }],
+    [`${S}/audit/review-r1-NEEDS_CORRECTION`, { event_type: 'REVIEW_NEEDS_CORRECTION' }],
+  ]);
+}
+
+test('a superseded correction draft kept beside the lab draft is not an orphan or a broken chain', () => {
+  assert.deepEqual(checkIntegrity({ docs: twoPhones() }), []);
+});
+
+test('a phone draft left beside the revision submitted instead of it is accepted', () => {
+  const docs = twoPhones();
+  const S = 'submissions/v3';
+  docs.set(S, { ...docs.get(S), status: 'PENDING_REVIEW', current_revision_id: 'r2b', current_revision_no: 2, desktop_revision_id: null });
+  docs.set(`${S}/revisions/r2b`, { ...docs.get(`${S}/revisions/r2b`), revision_status: 'SUBMITTED' });
+  docs.set(`${S}/revisions/r2a`, { ...docs.get(`${S}/revisions/r2a`), superseded_by: null });
+  assert.deepEqual(checkIntegrity({ docs }), []);
+  // Two submitted revisions with the same number are still a broken chain.
+  docs.set(`${S}/revisions/r2a`, { ...docs.get(`${S}/revisions/r2a`), revision_status: 'SUBMITTED' });
+  assert.ok(codes(checkIntegrity({ docs })).includes('REVISION_CHAIN_BROKEN'));
+});
+
+test('a broken superseded_by link is reported', () => {
+  const S = 'submissions/v3';
+  let docs = twoPhones();
+  docs.set(`${S}/revisions/r2a`, { ...docs.get(`${S}/revisions/r2a`), superseded_by: 'gone' });
+  assert.deepEqual(codes(checkIntegrity({ docs })), ['SUPERSEDED_BY_MISSING']);
+  docs = twoPhones();
+  docs.set(`${S}/revisions/r2a`, { ...docs.get(`${S}/revisions/r2a`), superseded_by: 'r1' });
+  assert.deepEqual(codes(checkIntegrity({ docs })), ['SUPERSEDED_BY_MISMATCH']);
+  docs = twoPhones();
+  docs.set(`${S}/revisions/r1`, { ...docs.get(`${S}/revisions/r1`), superseded_by: 'r2b' });
+  assert.ok(codes(checkIntegrity({ docs })).includes('SUPERSEDED_REVISION_NOT_DRAFT'));
+});
+
+test('an open draft beside the lab draft that the lab did not mark is reported', () => {
+  const S = 'submissions/v3';
+  const docs = twoPhones();
+  docs.set(`${S}/revisions/r2a`, { ...docs.get(`${S}/revisions/r2a`), superseded_by: null });
+  assert.deepEqual(codes(checkIntegrity({ docs })), ['DESK_DRAFT_SIBLING_NOT_SUPERSEDED']);
+});
+
+test('a draft beyond N+1, an unknown revision status and a submitted visit pointing at a draft are reported', () => {
+  const S = 'submissions/v3';
+  let docs = twoPhones();
+  docs.set(`${S}/revisions/r2b`, { ...docs.get(`${S}/revisions/r2b`), revision_no: 3 });
+  assert.ok(codes(checkIntegrity({ docs })).includes('DRAFT_REVISION_OUT_OF_CHAIN'));
+  docs = twoPhones();
+  docs.set(`${S}/revisions/r1`, { ...docs.get(`${S}/revisions/r1`), revision_status: 'ARCHIVED' });
+  assert.ok(codes(checkIntegrity({ docs })).includes('REVISION_STATUS_UNKNOWN'));
+  docs = healthy();
+  docs.set('submissions/v1/revisions/r2', { ...docs.get('submissions/v1/revisions/r2'), revision_status: 'DRAFT' });
+  assert.ok(codes(checkIntegrity({ docs })).includes('CURRENT_REVISION_NOT_SUBMITTED'));
+});
+
+test('publication state needs the independent reviewer the publisher requires', () => {
+  let docs = healthy();
+  docs.set('submissions/v1', { ...docs.get('submissions/v1'), reviewer_user_id: null });
+  assert.ok(codes(checkIntegrity({ docs })).includes('PUBLICATION_REVIEWER_NOT_INDEPENDENT'));
+  // The reviewer collected the approved revision (an import or a second account on the visit).
+  docs = healthy();
+  docs.set('submissions/v1/revisions/r2', { ...docs.get('submissions/v1/revisions/r2'), collector_user_id: 'u-rev' });
+  const found = codes(checkIntegrity({ docs }));
+  assert.ok(found.includes('PUBLICATION_REVIEWER_NOT_INDEPENDENT'));
+  assert.ok(found.includes('REVIEWER_NOT_INDEPENDENT'));
+  docs = healthy();
+  docs.set('submissions/v1', { ...docs.get('submissions/v1'), science_editors: ['u-ed', 'u-rev'] });
+  assert.ok(codes(checkIntegrity({ docs })).includes('PUBLICATION_REVIEWER_NOT_INDEPENDENT'));
+});
+
+test('point-in-time comparison accepts an account deletion redaction but not a science change hidden behind one', () => {
+  const base = manifest(healthy());
+  const redacted = healthy();
+  for (const r of ['r1', 'r2']) {
+    const path = `submissions/v1/revisions/${r}`;
+    redacted.set(path, { ...redacted.get(path), data_collected_by: 'Former volunteer', collector_organization: null, privacy_redacted_at: ts(300) });
+  }
+  assert.deepEqual(compareImmutable(base, manifest(redacted)), []);
+  // compareManifests is exact and still names every changed document.
+  assert.deepEqual(codes(compareManifests(base, manifest(redacted))).filter((c) => c === 'DOCUMENT_CHANGED').length, 2);
+  redacted.set('submissions/v1/revisions/r1/measurements/m1', { measurement_id: 'm1', value: 6.5 });
+  assert.deepEqual(codes(compareImmutable(base, manifest(redacted))), ['REVISION_1_HASH_CHANGED']);
+  // Redaction fields changed without the redaction marker are a change.
+  const tampered = healthy();
+  tampered.set('submissions/v1/revisions/r2', { ...tampered.get('submissions/v1/revisions/r2'), data_collected_by: 'Someone else' });
+  assert.deepEqual(codes(compareImmutable(base, manifest(tampered))), ['SUBMITTED_REVISION_HASH_CHANGED']);
+});
+
+test('a manifest from before science hashes existed is compared strictly', () => {
+  const base = manifest(healthy());
+  for (const entry of Object.values(base.revision_hashes)) delete entry.science_hash;
+  const redacted = healthy();
+  redacted.set('submissions/v1/revisions/r1', { ...redacted.get('submissions/v1/revisions/r1'), data_collected_by: 'Former volunteer', privacy_redacted_at: ts(300) });
+  assert.deepEqual(codes(compareImmutable(base, manifest(redacted))), ['REVISION_1_HASH_CHANGED']);
+});

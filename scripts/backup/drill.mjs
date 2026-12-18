@@ -2,10 +2,11 @@
 // Backup and restore drill, run by scripts/backup/drill.sh inside two emulator sessions.
 //
 //   phase1 (fresh emulators): seed invented data, back up (manifest + emulators:export),
-//          make a bad edit after the backup and prove verify catches it, wipe everything
-//          and prove verify sees the loss.
+//          make a bad edit after the backup and prove verify catches it, delete an account
+//          and prove its redaction is not reported as damage, wipe everything and prove
+//          verify sees the loss.
 //   phase2 (emulators started with --import of the phase1 export): verify the restored
-//          copy matches the backup exactly, then damage the throwaway copy in four ways
+//          copy matches the backup exactly, then damage the throwaway copy in six ways
 //          and prove each one is caught.
 //
 // Results are appended to <dir>/drill-results.json. Exit code 0 only when every step
@@ -13,7 +14,7 @@
 
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { GeoPoint, Timestamp } from 'firebase-admin/firestore';
+import { FieldValue, GeoPoint, Timestamp } from 'firebase-admin/firestore';
 import { adminFor, backupEmulator, captureManifest } from './backup.mjs';
 import { compareImmutable, compareManifests, formatFindings } from './lib.mjs';
 import { seedDemo } from './seed_demo.mjs';
@@ -78,6 +79,22 @@ if (phase === 'phase1') {
   ok &= record('point-in-time check names only the damaged revision and the lost audit link',
     pointInTime.length === 2 && codesAt(pointInTime, 'REVISION_1_HASH_CHANGED', PUB_R1) && codesAt(pointInTime, 'PUBLICATION_AUDIT_MISSING', PUB), formatFindings(pointInTime));
 
+  // Account deletion after the backup (profile/account_deletion.mjs, as the deleteMyAccount callable
+  // runs it): the personal draft goes, attribution on every other revision is redacted. The
+  // point-in-time check must accept the redaction, still name the earlier damage, and report the
+  // deleted Auth account, which a backup cannot tell apart from a lost one.
+  const { deleteOwnAccount } = await import('../../profile/account_deletion.mjs');
+  const deletion = await deleteOwnAccount({
+    db, auth, uid: 'demo-collector-a', role: 'COLLECTOR', data: { confirm: 'DELETE' }, serverTimestamp: () => FieldValue.serverTimestamp(),
+  });
+  const redactedBy = (await db.doc('submissions/demo-visit-corrected/revisions/demo-visit-corrected-r1').get()).get('data_collected_by');
+  const afterDeletion = compareImmutable(baseline, await captureManifest(projectId));
+  ok &= record('account deletion after the backup: redaction accepted, damage and the deleted account still named',
+    deletion.draftsDeleted === 1 && deletion.submissionsRedacted >= 7 && redactedBy === 'Former volunteer' && afterDeletion.length === 3
+      && codesAt(afterDeletion, 'REVISION_1_HASH_CHANGED', PUB_R1) && codesAt(afterDeletion, 'PUBLICATION_AUDIT_MISSING', PUB)
+      && codesAt(afterDeletion, 'AUTH_USER_MISSING', 'demo-collector-a'),
+    `${deletion.draftsDeleted} personal draft deleted, ${deletion.submissionsRedacted} visits redacted\n${formatFindings(afterDeletion)}`);
+
   await wipe();
   const afterWipe = await captureManifest(projectId);
   const lost = compareManifests(baseline, afterWipe);
@@ -112,6 +129,22 @@ if (phase === 'phase2') {
   await db.doc(`${COR}/audit/review-demo-visit-corrected-r2-APPROVE`).delete();
   f = compareManifests(baseline, await captureManifest(projectId));
   ok &= record('approval that lost its audit record is detected', codesAt(f, 'REVIEW_AUDIT_MISSING', COR), formatFindings(f.filter((x) => x.path.startsWith(COR) && x.code.startsWith('REVIEW'))));
+
+  // A superseded correction draft is kept on record and is not an orphan; its link must hold.
+  const TWO = 'submissions/demo-visit-two-phones/revisions/demo-visit-two-phones-r2-phone-a';
+  await db.doc(TWO).update({ superseded_by: 'ghost-revision' });
+  f = compareManifests(baseline, await captureManifest(projectId));
+  ok &= record('superseded correction draft that lost its link is detected', codesAt(f, 'SUPERSEDED_BY_MISSING', TWO)
+    && !f.some((x) => x.path.includes('two-phones') && x.code.startsWith('ORPHAN')),
+    formatFindings(f.filter((x) => x.path.includes('two-phones'))));
+  await db.doc(TWO).update({ superseded_by: 'demo-visit-two-phones-r2-phone-b' });
+
+  // The publisher refuses an approval without an independent reviewer; so does verify.
+  await db.doc(PUB).update({ science_editors: ['demo-reviewer-c'] });
+  f = compareManifests(baseline, await captureManifest(projectId));
+  ok &= record('published visit whose reviewer edited it is detected', codesAt(f, 'PUBLICATION_REVIEWER_NOT_INDEPENDENT', PUB) && codesAt(f, 'REVIEWER_NOT_INDEPENDENT', PUB),
+    formatFindings(f.filter((x) => x.code.includes('INDEPENDENT'))));
+  await db.doc(PUB).update({ science_editors: [] });
 
   await db.doc(`${PUB}/publication/demo-visit-published-r1`).delete();
   f = compareManifests(baseline, await captureManifest(projectId));
