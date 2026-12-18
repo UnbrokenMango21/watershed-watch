@@ -23,6 +23,21 @@ export function saveDataset(dataset: Dataset) {
   saveFile(zip(datasetFiles(dataset, now), now), "application/zip", `watershed-watch-data-${now.toISOString().slice(0, 10)}.zip`);
 }
 
+/**
+ * Which edge of the button the panel lines up with. A chart sits in a scrolling box that clips anything outside it,
+ * so the room is measured inside the nearest clipping box, not the window.
+ */
+function panelSide(element: HTMLElement): "start" | "end" {
+  const box = element.getBoundingClientRect();
+  let clip = { left: 0, right: window.innerWidth };
+  for (let node = element.parentElement; node && node !== document.body; node = node.parentElement) {
+    const style = getComputedStyle(node);
+    if (style.overflowX !== "visible" || style.overflowY !== "visible") { const rect = node.getBoundingClientRect(); clip = { left: rect.left, right: rect.right }; break; }
+  }
+  const width = Math.min(290, window.innerWidth - 32);
+  return box.right - clip.left >= width + 4 || box.right - clip.left >= clip.right - box.left ? "end" : "start";
+}
+
 const demo = process.env.NEXT_PUBLIC_DASHBOARD_DATA_MODE === "demo";
 /** Demo charts say so in the picture, the file name and the source line, so they can never pass for observations. */
 const sourceLine = () => (demo ? "Demonstration data for testing. Not real observations."
@@ -73,8 +88,7 @@ export function DownloadMenu({ chart, loadDataset, buttonClass }: { chart: Chart
   return (
     <div className="download-menu" ref={root}>
       <button ref={button} type="button" className={buttonClass} aria-expanded={open} aria-controls={id} onClick={() => {
-        const box = button.current?.getBoundingClientRect();
-        if (box) setAlign(box.right < Math.min(290, window.innerWidth - 32) + 8 ? "start" : "end");
+        if (button.current) setAlign(panelSide(button.current));
         setProblem(""); setOpen((value) => !value);
       }}>Download</button>
       <div id={id} className="download-panel" data-align={align} hidden={!open}>

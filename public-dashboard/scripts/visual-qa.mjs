@@ -241,11 +241,14 @@ async function assertNetworkCharts(page, viewport, compact) {
     await page.locator(".network-toolbar .network-action", { hasText: "Download" }).click();
     const panel = page.locator(".network-toolbar .download-panel");
     await panel.waitFor({ state: "visible", timeout: 10000 });
-    const box = await panel.boundingBox();
-    if (!box || box.x < 0 || box.x + box.width > viewport.width + 1) failures.push(`${name}/charts: download panel runs off screen (${box ? `${Math.round(box.x)}..${Math.round(box.x + box.width)}` : "hidden"})`);
+    // The chart area scrolls and clips, so the panel must fit inside it as well as inside the window.
+    const box = await panel.boundingBox(), area = await page.locator(".network-charts").boundingBox();
+    if (!box || !area || box.x < Math.max(0, area.x) - 1 || box.x + box.width > Math.min(viewport.width, area.x + area.width) + 1) {
+      failures.push(`${name}/charts: download panel runs outside the chart area (${box ? `${Math.round(box.x)}..${Math.round(box.x + box.width)}` : "hidden"} in ${area ? `${Math.round(area.x)}..${Math.round(area.x + area.width)}` : "none"})`);
+    }
     assertNoDocumentOverflow(name, await collectLayoutMetrics(page), "charts-download");
     await page.screenshot({ path: `${outDir}/${name}-charts-download.png`, fullPage: false });
-    const [download] = await Promise.all([page.waitForEvent("download", { timeout: 15000 }), panel.locator("button", { hasText: "Readings in this chart" }).click()]);
+    const [download] = await Promise.all([page.waitForEvent("download", { timeout: 15000 }), panel.locator("button", { hasText: "Readings in this chart" }).click({ timeout: 10000 })]);
     const csv = await fs.readFile(await download.path(), "utf8");
     const [header, ...rows] = csv.trimEnd().split("\r\n");
     if (header !== LONG_HEADERS) failures.push(`${name}/charts: CSV columns changed: ${header}`);

@@ -101,8 +101,8 @@ export function segments(points: TimePoint[]): TimePoint[][] {
   return out;
 }
 
-/** "Qualifier <" for the tooltip, the table and the screen reader. */
-export const qualifiedText = (qualifier: string) => `Qualifier ${qualifier.trim()}, not drawn at a value`;
+/** "Qualifier <, no value drawn" for the tooltip, the table and the screen reader. Short enough for the tooltip. */
+export const qualifiedText = (qualifier: string) => `Qualifier ${qualifier.trim()}, no value drawn`;
 
 /** Readings over time, one series per site. */
 export function timeFigure({ series, option, scale: kind }: { series: TimeSeries[]; option: ChartOption; scale: ScaleKind }, size: Size): Figure {
