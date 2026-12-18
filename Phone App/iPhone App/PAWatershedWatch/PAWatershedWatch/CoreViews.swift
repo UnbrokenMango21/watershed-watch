@@ -76,7 +76,7 @@ struct VerificationEmailPanel: View {
                 )
                 .accessibilityIdentifier("home.verificationEmailNotSent")
                 Button {
-                    model.resendEmailVerification()
+                    _ = model.resendEmailVerification()
                 } label: {
                     Label("Send Verification Email", systemImage: "arrow.clockwise")
                 }
