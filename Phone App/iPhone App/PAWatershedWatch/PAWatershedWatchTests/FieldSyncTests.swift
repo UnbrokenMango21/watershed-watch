@@ -664,6 +664,8 @@ final class FieldSyncTests: XCTestCase {
         original[valueFor: .nitrate] = "1.2"
         original.analysisDetails = [.nitrate: AnalysisProvenance(stage: "LAB", method: "Ion chromatography", instrument: "IC-2", analyzedAt: original.date.addingTimeInterval(86_400))]
         try store.persist(try original.canonicalSnapshot(), workflow: .submitted, sync: .synced, note: "Submitted")
+        // The server confirmed revision 1, then asked for a correction.
+        for item in try store.queue(ownerUID: original.ownerUID) { try store.markQueue(item, state: "CONFIRMED", error: nil) }
         try store.updateRemoteState(ownerUID: original.ownerUID, submissionID: original.id, workflow: .needsCorrection, sync: .synced, correctionReason: "Check the pH reading", validation: nil, flags: [])
         return original
     }
