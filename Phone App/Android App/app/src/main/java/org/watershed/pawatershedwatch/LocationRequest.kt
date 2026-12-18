@@ -19,7 +19,8 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.currentStateAsState
 
-internal data class LocationRequest(val result: LocationResult, val retry: () -> Unit, val settings: () -> Unit)
+/** [stop] ends a running search, for example because the position was entered by hand meanwhile. */
+internal data class LocationRequest(val result: LocationResult, val retry: () -> Unit, val settings: () -> Unit, val stop: () -> Unit)
 
 /** A screen owns one foreground request. Leaving the screen or backgrounding cancels its listeners. */
 @Composable
@@ -45,7 +46,11 @@ internal fun rememberLocationRequest(autoStart: Boolean, refreshOnResume: Boolea
             if (!prompted) ask()
         } else {
             result = LocationResult(LocationStatus.Searching)
-            val captured = captureCurrentLocation(context)
+            val approximate = !context.locationGranted(Manifest.permission.ACCESS_FINE_LOCATION)
+            // Deliver each better fix as it arrives, so leaving the screen early keeps the best one so far.
+            val captured = captureCurrentLocation(context) { better ->
+                if (!refreshOnResume) deliver(LocationResult(LocationStatus.Searching, better, approximate))
+            }
             result = captured
             if (captured.location != null) {
                 requested = refreshOnResume
@@ -61,5 +66,8 @@ internal fun rememberLocationRequest(autoStart: Boolean, refreshOnResume: Boolea
         requested = true
         if (result.status == LocationStatus.Disabled) context.startActivity(Intent(Settings.ACTION_LOCATION_SOURCE_SETTINGS))
         else openAppSettings(context)
+    }, stop = {
+        requested = false
+        result = LocationResult(LocationStatus.Idle)
     })
 }

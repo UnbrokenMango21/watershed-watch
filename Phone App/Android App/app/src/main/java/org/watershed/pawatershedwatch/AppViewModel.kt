@@ -25,13 +25,23 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     private val drafts: DraftRepository = graph.local
     private val observations: ObservationRepository = graph.local
     private val saveMutex = Mutex()
-    private val fieldMutex = Mutex()
-    var webWorkflow by mutableStateOf(WorkflowState.Draft)
+    /** Every unsubmitted visit on this phone, newest first, including the one being worked on. */
+    var visits by mutableStateOf<List<SavedVisit>>(emptyList())
         private set
-    var fieldHandoff by mutableStateOf(FieldHandoff.Local)
-        private set
+    private var deliveries by mutableStateOf<Map<String, DraftDelivery>>(emptyMap())
+    private var draftSend: kotlinx.coroutines.Job? = null
+    private var visitUpdates: kotlinx.coroutines.Job? = null
     private var account: AuthAccount? = null
     private var recordUpdates: kotlinx.coroutines.Job? = null
+
+    /** Where the open visit stands with the server. */
+    val delivery: Delivery get() = draft?.let { shownDelivery(it.fieldCollectedAt != null, it.lastSavedAt, deliveries[it.id]) } ?: Delivery.OnPhone
+    fun delivery(visit: SavedVisit): Delivery = shownDelivery(visit.fieldCollected, visit.lastSavedAt, deliveries[visit.submissionId.value])
+    /** Why a visit has not been sent, or what to do next. */
+    fun deliveryMessage(id: String): String? = deliveries[id]?.takeIf { it.state != Delivery.OnWeb }?.message
+    /** Review state of a visit the lab took over, as the web last reported it. */
+    fun webWorkflow(id: String): WorkflowState =
+        deliveries[id]?.takeIf { it.state == Delivery.OnWeb }?.message?.enumOr(WorkflowState.Draft) ?: WorkflowState.Draft
     private var remoteListener: AutoCloseable? = null
     private var preparingCorrection = false
     private var discussionListener: AutoCloseable? = null
@@ -71,6 +81,11 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     var sitesLoading by mutableStateOf(false)
         private set
     var siteLoadError by mutableStateOf<String?>(null)
+        private set
+    /** Why the site of the open visit could not change. */
+    var siteChangeProblem by mutableStateOf<String?>(null)
+        private set
+    var reopenError by mutableStateOf<String?>(null)
         private set
     var lastSubmittedId by mutableStateOf<String?>(null)
         private set
@@ -484,84 +499,136 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             return false
         }
         val previous = draft
-        fieldHandoff = FieldHandoff.Local
         val next = ObservationDraft(ownerUid = owner.uid, collector = name, gpsState = GpsState.Acquiring)
+        siteChangeProblem = null
         draft = next
         viewModelScope.launch {
             saveMutex.withLock {
-                previous?.let { drafts.deleteDraft(it.ownerUid, it.submissionId) }
-                runCatching { drafts.saveDraft(next) }.onFailure { localStoreError = it.message }
+                // The earlier visit stays in the list. Only one that was opened and left empty is dropped.
+                runCatching {
+                    if (previous?.isUntouched == true) drafts.deleteDraft(previous.ownerUid, previous.submissionId)
+                    drafts.saveDraft(next)
+                }.onFailure { localStoreError = LOCAL_SAVE_FAILED }
             }
         }
         return true
     }
 
-    fun discardDraft() {
-        val current = draft ?: return
-        draft = null
-        viewModelScope.launch { drafts.deleteDraft(current.ownerUid, current.submissionId) }
+    /** Switches to another unsubmitted visit. The current one is already saved and keeps its place in the list. */
+    fun openVisit(id: SubmissionId, onReady: () -> Unit) {
+        val owner = account ?: return
+        siteChangeProblem = null
+        if (draft?.submissionId == id) return onReady()
+        viewModelScope.launch {
+            val opened = saveMutex.withLock {
+                draft?.let { runCatching { drafts.saveDraft(it) } }
+                runCatching { drafts.loadDraft(owner.uid, id) }.getOrNull()
+            } ?: return@launch
+            if (account?.uid != owner.uid) return@launch
+            draft = opened
+            onReady()
+        }
+    }
+
+    /** Removes one unsubmitted visit from this phone, after the screen has asked. */
+    fun deleteVisit(id: SubmissionId) {
+        val owner = account ?: return
+        if (draft?.submissionId == id) draft = null
+        viewModelScope.launch {
+            saveMutex.withLock { runCatching { drafts.deleteDraft(owner.uid, id) }.onFailure { localStoreError = LOCAL_SAVE_FAILED } }
+            if (draft == null) draft = drafts.loadDraft(owner.uid)
+        }
     }
 
     fun updateDraft(change: (ObservationDraft) -> ObservationDraft) {
         val current = draft ?: return
-        if (fieldHandoff == FieldHandoff.OnWeb) return
-        if (fieldHandoff == FieldHandoff.Ready || fieldHandoff == FieldHandoff.Failed) fieldHandoff = FieldHandoff.Local
-        val next = change(current).copy(lastSavedAt = System.currentTimeMillis())
+        if (delivery == Delivery.OnWeb) return
+        // Strictly increasing, so a version that was sent is never mistaken for a later edit.
+        val next = change(current).copy(lastSavedAt = maxOf(System.currentTimeMillis(), current.lastSavedAt + 1))
         require(next.submissionId == current.submissionId && next.eventId == current.eventId && next.ownerUid == current.ownerUid)
         draft = next
         persistDraft(next)
+        if (next.fieldCollectedAt != null) sendDraftSoon(next)
+    }
+
+    /** Sends a saved field visit again once typing pauses, so the web copy follows without a button. */
+    private fun sendDraftSoon(value: ObservationDraft) {
+        draftSend?.cancel()
+        draftSend = viewModelScope.launch {
+            kotlinx.coroutines.delay(DRAFT_SEND_PAUSE_MS)
+            graph.sync.enqueueDraft(value.ownerUid, value.submissionId)
+        }
     }
 
     fun saveFieldCollection() {
-        if (fieldHandoff == FieldHandoff.OnWeb || fieldHandoff == FieldHandoff.Sending) return
+        if (delivery == Delivery.OnWeb) return
         updateDraft { it.copy(fieldCollectedAt = System.currentTimeMillis(), collectionStage = if (it.labResultsPending) CollectionStage.LAB_PENDING else CollectionStage.FIELD_COLLECTED) }
         synchronizeFieldDraft()
     }
 
+    /** Sends the open visit now instead of waiting its turn. */
     fun synchronizeFieldDraft() {
         val current = draft ?: return
-        val owner = account ?: return
-        if (current.fieldCollectedAt == null || connection != ConnectionState.Online ||
-            current.ownerUid != owner.uid || fieldHandoff == FieldHandoff.OnWeb || fieldHandoff == FieldHandoff.Sending) return
-        fieldHandoff = FieldHandoff.Sending
+        if (current.fieldCollectedAt == null || current.ownerUid != account?.uid || delivery == Delivery.OnWeb) return
+        draftSend?.cancel()
         viewModelScope.launch {
-            fieldMutex.withLock {
-                if (account?.uid != owner.uid || draft?.revisionId != current.revisionId || fieldHandoff == FieldHandoff.OnWeb) return@withLock
-                val result = runCatching {
-                    saveMutex.withLock { if (draft == current) drafts.saveDraft(current) }
-                    if (draft == current) {
-                        graph.sync.saveFieldDraft(current.toCanonicalSnapshot(owner.uid, BuildConfig.VERSION_NAME, forDraft = true))
-                    }
-                }
-                if (account?.uid != owner.uid || draft?.revisionId != current.revisionId || fieldHandoff == FieldHandoff.OnWeb) return@withLock
-                fieldHandoff = when {
-                    current != draft -> FieldHandoff.Local
-                    result.isSuccess -> FieldHandoff.Ready
-                    else -> FieldHandoff.Failed
-                }
-            }
+            saveMutex.withLock { draft?.takeIf { it.submissionId == current.submissionId }?.let { runCatching { drafts.saveDraft(it) } } }
+            graph.sync.enqueueDraft(current.ownerUid, current.submissionId, now = true)
         }
     }
 
+    /** Restarts everything waiting. Called when the app comes to the front and after reconnecting. */
+    fun resumeSending() {
+        val owner = account ?: return
+        viewModelScope.launch { runCatching { graph.sync.resume(owner.uid) } }
+        if (remoteListener == null) listenForUpdates(owner)
+    }
+
     fun setStep(step: Int) = updateDraft { it.copy(currentStep = step.coerceIn(1, 6)) }
-    fun selectSite(site: Site) = updateDraft { it.copy(siteId = site.id) }
+    fun selectSite(site: Site) {
+        val online = draft?.let { deliveries[it.id]?.remoteSiteId }
+        if (online != null && online != site.id) {
+            val name = sites.firstOrNull { it.id == online }?.name ?: "another site"
+            siteChangeProblem = "This visit is already online at $name, and its site can't change there. Start a new visit for ${site.name}."
+            return
+        }
+        siteChangeProblem = null
+        updateDraft { it.copy(siteId = site.id) }
+    }
+    fun siteName(visit: SavedVisit): String = sites.firstOrNull { it.id == visit.siteId }?.name ?: visit.siteName ?: if (visit.siteId == null) "Site not chosen" else "Site not in the catalog"
     fun selectedSite(): Site? = sites.firstOrNull { it.id == draft?.siteId }
 
     fun selectTestType(type: TestType) = updateDraft {
         it.copy(testType = type, method = "", instrument = "", testTypeOther = "")
     }
 
-    fun setLocation(latitude: Double, longitude: Double, accuracy: Float, approximateOnly: Boolean) = updateDraft {
-        it.copy(
-            latitude = latitude,
-            longitude = longitude,
-            accuracyMeters = accuracy.toDouble(),
-            gpsState = when {
-                approximateOnly -> GpsState.Approximate
-                accuracy <= 20 -> GpsState.Good
-                else -> GpsState.Poor
-            },
-        )
+    fun setLocation(latitude: Double, longitude: Double, accuracy: Float, approximateOnly: Boolean) {
+        val current = draft ?: return
+        if (keepsEarlierFix(current, accuracy.toDouble(), System.currentTimeMillis())) return
+        updateDraft {
+            it.copy(
+                latitude = latitude,
+                longitude = longitude,
+                accuracyMeters = accuracy.toDouble(),
+                locationSource = LocationSource.Device,
+                locationAt = System.currentTimeMillis(),
+                gpsState = when {
+                    approximateOnly -> GpsState.Approximate
+                    accuracy <= TARGET_ACCURACY_M -> GpsState.Good
+                    else -> GpsState.Poor
+                },
+            )
+        }
+    }
+
+    /** The collector asked for a new reading, so the next fix replaces the saved position whatever its accuracy. */
+    fun expectNewPosition() = updateDraft { it.copy(locationAt = null) }
+
+    /** A position entered by hand, with the collector's own estimate of how close it is. */
+    fun setManualLocation(latitude: Double, longitude: Double, uncertaintyM: Double, source: LocationSource) = updateDraft {
+        require(source.isManual)
+        it.copy(latitude = latitude, longitude = longitude, accuracyMeters = uncertaintyM, locationSource = source,
+            locationAt = System.currentTimeMillis(), gpsState = GpsState.Manual)
     }
 
     fun setMeasurement(kind: MeasurementKind, value: String) {
@@ -595,12 +662,11 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         val current = draft ?: return listOf(ReviewIssue("Start an observation", WorkflowStep.Site))
         return buildList {
             fun issue(message: String, step: WorkflowStep, kind: MeasurementKind? = null) = add(ReviewIssue(message, step, kind))
-            if (fieldHandoff == FieldHandoff.OnWeb) issue("Continue this visit on the web", WorkflowStep.Measurements)
-            if (fieldHandoff == FieldHandoff.Sending) issue("Wait for fieldwork to sync", WorkflowStep.Measurements)
+            if (delivery == Delivery.OnWeb) issue("Continue this visit on the web", WorkflowStep.Measurements)
             if (current.siteId == null || (!current.isCorrection && selectedSite() == null)) issue("Choose an active sampling site", WorkflowStep.Site)
             if (current.collector.isBlank()) issue("Enter a collector display name", WorkflowStep.VisitDetails)
-            if (current.latitude == null || current.longitude == null || current.accuracyMeters == null) issue("Capture a GPS location", WorkflowStep.VisitDetails)
-            if (current.latitude == 0.0 && current.longitude == 0.0) issue("Capture a valid GPS location", WorkflowStep.VisitDetails)
+            if (current.latitude == null || current.longitude == null || current.accuracyMeters == null) issue("Add a position", WorkflowStep.VisitDetails)
+            if (current.latitude == 0.0 && current.longitude == 0.0) issue("Add a valid position", WorkflowStep.VisitDetails)
             if (current.testType == null) issue("Choose a test type", WorkflowStep.TestMethod)
             if (current.testType == TestType.Other && current.testTypeOther.isBlank()) issue("Describe the other test type", WorkflowStep.TestMethod)
             if (!current.visualObservationsComplete) issue(VISUAL_OBSERVATIONS_REQUIRED, WorkflowStep.Measurements)
@@ -631,17 +697,18 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             runCatching {
                 val workflow = if (current.isCorrection) WorkflowState.Resubmitted else WorkflowState.Submitted
-                val sync = if (connection == ConnectionState.ServerUnavailable) SyncState.Failed else SyncState.Waiting
-                observations.persistSubmission(current, workflow, sync, current.revisionNote.trim())
+                draftSend?.cancel()
+                // Waits for any autosave in progress, which could otherwise write the draft back afterwards.
+                saveMutex.withLock { observations.persistSubmission(current, workflow, SyncState.Waiting, current.revisionNote.trim()) }
             }.onSuccess { record ->
                 records = listOf(record) + records.filterNot { it.id == record.id }
                 lastSubmittedId = record.id
                 draft = null
                 submitting = false
                 onComplete(record.id)
-                if (connection != ConnectionState.ServerUnavailable) graph.sync.enqueue(record.ownerUid, SubmissionId(record.id), record.currentRevisionId)
+                graph.sync.enqueue(record.ownerUid, SubmissionId(record.id), record.currentRevisionId)
             }.onFailure { error ->
-                localStoreError = error.message
+                localStoreError = error.message ?: LOCAL_SAVE_FAILED
                 submitting = false
                 onComplete(null)
             }
@@ -652,42 +719,43 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         val record = record(recordId) ?: return onReady(false)
         val owner = account ?: return onReady(false)
         if (preparingCorrection || record.ownerUid != owner.uid || record.workflow != WorkflowState.NeedsCorrection || record.sync != SyncState.Synced) return onReady(false)
+        if (record.newerOnWeb) return onReady(false)
         preparingCorrection = true
-        val nextRevision = RevisionId.new()
-        val base = ObservationDraft(
-            submissionId = SubmissionId(record.id), eventId = record.eventId, revisionId = nextRevision,
-            revisionNo = record.revision + 1, ownerUid = owner.uid, siteId = record.site.id, collectedAt = record.collectedAt,
-            // Only a choice whose label is in the current vocabulary carries over; older choices are
-            // never translated and must be chosen again (visualObservationsComplete).
-            weatherCondition = record.weatherCondition.takeIf { it in FieldObservationVocabulary.weather }.orEmpty(),
-            flowCondition = record.flowCondition.takeIf { it in FieldObservationVocabulary.flow }.orEmpty(),
-            waterClarity = record.waterClarity, precipitation = record.precipitation, riparianBuffer = record.riparianBuffer,
-            airTemperature = record.airTemperature, airTemperatureUnitId = record.airTemperatureUnitId, organization = record.organization,
-            collector = record.collector, latitude = record.latitude, longitude = record.longitude, accuracyMeters = record.accuracyMeters,
-            gpsState = when { record.accuracyMeters == null -> GpsState.Unavailable; record.accuracyMeters <= 20 -> GpsState.Good; else -> GpsState.Poor },
-            testType = record.testType, method = record.method, instrument = record.instrument,
-            values = record.measurements.associate { it.kind to it.value }, unitIds = record.measurements.associate { it.kind to it.unitId },
-            analysisDetails = record.measurements.mapNotNull { value -> value.analysis?.let { value.kind to it } }.toMap(),
-            notes = record.notes,
-            currentStep = 4, isCorrection = true, sourceRecordId = record.id, baseRevision = record.revision,
-            correctionReason = record.correctionReason,
-        )
-        fieldHandoff = FieldHandoff.Local
-        draft = base
-        persistDraft(base)
-        preparingCorrection = false
-        onReady(true)
+        viewModelScope.launch {
+            try {
+                val started = saveMutex.withLock {
+                    draft?.let { drafts.saveDraft(it) }
+                    // Reopen a correction already begun instead of starting over and losing it.
+                    drafts.loadDraft(owner.uid, SubmissionId(record.id))?.takeIf { it.isCorrection && it.revisionNo == record.revision + 1 }
+                        ?: record.toDraft(RevisionId.new(), record.revision + 1, correction = true).copy(baseRevision = record.revision).also { drafts.saveDraft(it) }
+                }
+                draft = started
+                onReady(true)
+            } catch (_: Exception) {
+                localStoreError = LOCAL_SAVE_FAILED
+                onReady(false)
+            } finally { preparingCorrection = false }
+        }
     }
 
     fun resubmitCorrection(onComplete: (String?) -> Unit) = submit(onComplete)
     fun record(id: String?): ObservationRecord? = records.firstOrNull { it.id == id }
 
+    /** Tries one visit again now, including one the server refused earlier. */
     fun retrySync(recordId: String) {
         val record = record(recordId) ?: return
+        viewModelScope.launch { graph.sync.enqueue(record.ownerUid, SubmissionId(record.id), record.currentRevisionId, now = true) }
+    }
+
+    /** Puts a refused visit back into editing, after checking that the server really does not have it. */
+    fun editRefused(recordId: String, onReady: () -> Unit) {
+        val record = record(recordId) ?: return
+        reopenError = null
+        if (connection != ConnectionState.Online) { reopenError = "Reconnect first, so the app can check that the lab doesn't have this visit."; return }
         viewModelScope.launch {
-            observations.updateRemoteState(record.ownerUid, SubmissionId(record.id), record.workflow, SyncState.Waiting, record.correctionReason)
-            records = observations.loadRecords(record.ownerUid)
-            graph.sync.enqueue(record.ownerUid, SubmissionId(record.id), record.currentRevisionId)
+            runCatching { saveMutex.withLock { draft?.let { drafts.saveDraft(it) }; graph.sync.reopen(record.ownerUid, SubmissionId(record.id)) } }
+                .onSuccess { if (account?.uid == it.ownerUid) { draft = it; onReady() } }
+                .onFailure { reopenError = it.message ?: "This visit could not be opened for editing. Try again." }
         }
     }
 
@@ -696,7 +764,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             saveMutex.withLock {
                 val latest = draft
                 if (latest?.submissionId == value.submissionId && latest.lastSavedAt > value.lastSavedAt) return@withLock
-                runCatching { drafts.saveDraft(value) }.onFailure { localStoreError = it.message }
+                runCatching { drafts.saveDraft(value) }.onSuccess { localStoreError = null }.onFailure { localStoreError = LOCAL_SAVE_FAILED }
             }
         }
     }
@@ -707,32 +775,48 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         sitesLoading = true
         siteLoadError = null
         runCatching {
-            fieldHandoff = FieldHandoff.Local
             draft = drafts.loadDraft(value.uid)
             records = observations.loadRecords(value.uid)
             sites = graph.sites.cached(value.uid)
-        }.onFailure { localStoreError = it.message }
-        loadSites(value.uid)
-        synchronizeFieldDraft()
-        ensureProfile(value)
+        }.onFailure { localStoreError = "Saved visits could not be read on this phone. Nothing was deleted." }
+        visitUpdates?.cancel()
+        visitUpdates = viewModelScope.launch {
+            launch { drafts.observeVisits(value.uid).collectLatest { if (account?.uid == value.uid) visits = it } }
+            launch { drafts.observeDeliveries(value.uid).collectLatest { if (account?.uid == value.uid) deliveries = it } }
+        }
         recordUpdates = viewModelScope.launch {
             graph.database.dao().observeRecords(value.uid).collectLatest {
                 val loaded = observations.loadRecords(value.uid)
                 if (account?.uid == value.uid) records = loaded
             }
         }
+        listenForUpdates(value)
+        // Nothing above waits for the network, so saved work and its status are on screen first.
+        viewModelScope.launch { runCatching { graph.sync.resume(value.uid) } }
+        loadSites(value.uid)
+        ensureProfile(value)
+    }
+
+    private fun listenForUpdates(value: AuthAccount) {
+        remoteListener?.close()
         remoteListener = graph.sync.observe(value.uid, onWeb = { id, number, state ->
-            val active = draft
-            if (account?.uid == value.uid && active?.submissionId == id && active.revisionNo <= number) {
-                webWorkflow = state
-                fieldHandoff = FieldHandoff.OnWeb
-            }
-        }) { remote ->
             viewModelScope.launch {
+                val local = drafts.loadDraft(value.uid, id) ?: return@launch
+                if (local.revisionNo > number) return@launch
+                val known = drafts.delivery(value.uid, id) ?: DraftDelivery(id.value, Delivery.OnPhone)
+                if (known.state != Delivery.OnWeb || known.message != state.name) drafts.putDelivery(value.uid, known.copy(state = Delivery.OnWeb, message = state.name))
+            }
+        }, onLost = { remoteListener = null }) { remote ->
+            viewModelScope.launch {
+                val before = record(remote.submissionId.value)?.workflow
                 observations.updateRemoteState(
                     value.uid, remote.submissionId, remote.workflow, SyncState.Synced,
                     remote.correctionReason, remote.validation, remote.flags, remote.revisionId,
                 )
+                if (before != null && before != WorkflowState.NeedsCorrection && remote.workflow == WorkflowState.NeedsCorrection &&
+                    observations.loadRecords(value.uid).any { it.id == remote.submissionId.value && it.workflow == WorkflowState.NeedsCorrection }) {
+                    Reminders.returned(getApplication(), remote.submissionId)
+                }
             }
         }
     }
@@ -763,7 +847,12 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         initializedProfileUid = null
         profileStatus = ProfileStatus.Unknown
         profileMessage = null
-        fieldHandoff = FieldHandoff.Local
+        visitUpdates?.cancel()
+        draftSend?.cancel()
+        visits = emptyList()
+        deliveries = emptyMap()
+        siteChangeProblem = null
+        reopenError = null
         draft = null
         records = emptyList()
         sites = emptyList()
@@ -780,7 +869,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             val previous = connection
             connection = next
             if (next == ConnectionState.Online && previous != next) {
-                synchronizeFieldDraft()
+                resumeSending()
                 refreshSites()
                 account?.let { if (profileStatus == ProfileStatus.Failed) ensureProfile(it, force = true) }
             }
@@ -798,6 +887,8 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
 
     private companion object {
         const val ONBOARDING_KEY = "onboarding_complete"
+        const val DRAFT_SEND_PAUSE_MS = 5_000L
+        const val LOCAL_SAVE_FAILED = "The last change could not be saved on this phone. Check free storage, then edit the visit again."
     }
 
     private fun Throwable.authMessage(): String = when ((this as? FirebaseAuthException)?.errorCode) {

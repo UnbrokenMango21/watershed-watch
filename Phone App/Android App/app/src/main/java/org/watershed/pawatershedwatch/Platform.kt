@@ -27,9 +27,9 @@ private const val MAX_LOCATION_AGE_NANOS = 15_000_000_000L
 internal enum class LocationStatus(val title: String, val detail: String) {
     Idle("Use current location", "Stand at the sampling site before capturing its position."),
     Searching("Finding your location", "Looking for a recent position…"),
-    Denied("Location permission needed", "Allow location while using Watershed Watch in app settings."),
-    Disabled("Location is turned off", "Turn on Location in device settings, then try again."),
-    Unavailable("No current position", "Move to open sky and try again. Precise location may improve the result."),
+    Denied("Location permission needed", "Allow location in app settings, or enter the position yourself."),
+    Disabled("Location is turned off", "Turn on Location in device settings, or enter the position yourself."),
+    Unavailable("No current position", "Move to open sky and try again, enter the position yourself, or add it later."),
     Captured("Position captured", ""),
 }
 
@@ -41,7 +41,7 @@ internal fun Context.locationGranted(permission: String) =
 /** Use the platform fused, satellite and network providers available on this device. Prefer a
  * field-quality fix, retaining the best recent lower-accuracy result until the deadline. */
 @SuppressLint("MissingPermission")
-internal suspend fun captureCurrentLocation(context: Context): LocationResult {
+internal suspend fun captureCurrentLocation(context: Context, onBetter: (Location) -> Unit = {}): LocationResult {
     val precise = context.locationGranted(Manifest.permission.ACCESS_FINE_LOCATION)
     if (!precise && !context.locationGranted(Manifest.permission.ACCESS_COARSE_LOCATION)) return LocationResult(LocationStatus.Denied)
     val manager = context.getSystemService(LocationManager::class.java) ?: return LocationResult(LocationStatus.Unavailable)
@@ -83,7 +83,10 @@ internal suspend fun captureCurrentLocation(context: Context): LocationResult {
             }.firstOrNull { fix ->
                 if (!isUsableFieldFix(fix)) return@firstOrNull false
                 val previous = best?.takeIf(::isUsableFieldFix)
-                if (previous == null || fix.accuracy <= previous.accuracy) best = fix
+                if (previous == null || fix.accuracy <= previous.accuracy) {
+                    best = fix
+                    onBetter(fix)
+                }
                 !precise || fix.accuracy <= TARGET_ACCURACY_M
             }
         }
@@ -92,7 +95,8 @@ internal suspend fun captureCurrentLocation(context: Context): LocationResult {
     }
     if (!context.locationGranted(Manifest.permission.ACCESS_COARSE_LOCATION)) return LocationResult(LocationStatus.Denied)
     if (!LocationManagerCompat.isLocationEnabled(manager)) return LocationResult(LocationStatus.Disabled)
-    val fix = best?.takeIf(::isUsableFieldFix) ?: return LocationResult(LocationStatus.Unavailable)
+    // Every fix was fresh when it arrived. Do not throw away the best one because the signal then dropped.
+    val fix = best ?: return LocationResult(LocationStatus.Unavailable)
     return LocationResult(LocationStatus.Captured, fix, !precise)
 }
 

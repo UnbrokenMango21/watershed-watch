@@ -24,8 +24,6 @@ internal fun collectorLink(id: SubmissionId): String? {
     return "$COLLECTOR_WEB#$uuid"
 }
 
-enum class FieldHandoff { Local, Sending, Ready, OnWeb, Failed }
-
 @JvmInline value class MeasurementId(val value: String)
 @JvmInline value class AttachmentId(val value: String) { companion object { fun new() = AttachmentId(UUID.randomUUID().toString()) } }
 @JvmInline value class SiteId(val value: String)
@@ -186,10 +184,10 @@ fun ObservationDraft.toCanonicalSnapshot(ownerUid: String, appVersion: String, s
     require(this.ownerUid == ownerUid) { "Draft owner does not match authenticated user" }
     require(ownerUid.isNotBlank()) { "Authenticated owner is required" }
     require(revisionNo >= 1) { "Revision number must be positive" }
-    val siteId = requireNotNull(siteId) { "Sampling site is required" }
-    val latitude = requireNotNull(latitude) { "GPS latitude is required" }
-    val longitude = requireNotNull(longitude) { "GPS longitude is required" }
-    val accuracy = requireNotNull(accuracyMeters) { "GPS accuracy is required" }
+    val siteId = requireNotNull(siteId) { "Choose a sampling site." }
+    val latitude = requireNotNull(latitude) { "Add a position." }
+    val longitude = requireNotNull(longitude) { "Add a position." }
+    val accuracy = requireNotNull(accuracyMeters) { "Say how close the position is." }
     require(latitude in -90.0..90.0 && longitude in -180.0..180.0 && !(latitude == 0.0 && longitude == 0.0)) { "Valid field GPS is required" }
     require(accuracy.isFinite() && accuracy >= 0) { "GPS accuracy must be finite and non-negative" }
     val test = requireNotNull(testType) { "Test type is required" }
@@ -253,7 +251,7 @@ fun ObservationDraft.toCanonicalSnapshot(ownerUid: String, appVersion: String, s
     return CanonicalObservationSnapshot(
         submissionId, eventId, revisionId, revisionNo, ownerUid, SiteId(siteId), createdAt, collectedAt,
         submittedAt, latitude, longitude, accuracy, collector.trim(), test.label, testTypeOther.trim().ifBlank { null },
-        methodName, instrumentName, notes.trim().ifBlank { null }, temperatureRaw,
+        methodName, instrumentName, PositionNote.append(notes, locationSource, accuracy).ifBlank { null }, temperatureRaw,
         if (temperatureRaw == null) null else if (temperatureUnit == Units.Celsius) "C" else "F", tempC, tempF, canonicalMeasurements,
         attachments, appVersion, isCorrection, weatherCondition, waterColor, flowCondition,
         if (forDraft) collectionStage.name else if (collectionStage == CollectionStage.LAB_COMPLETED) "LAB_COMPLETED" else "READY_FOR_REVIEW",

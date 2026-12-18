@@ -33,8 +33,30 @@ interface SiteRepository {
     suspend fun refresh(ownerUid: String): Result<List<Site>>
 }
 
+/** One unsubmitted visit, as listed on Home. */
+data class SavedVisit(
+    val submissionId: SubmissionId,
+    val siteId: String?,
+    val siteName: String?,
+    val collectedAt: Long,
+    val currentStep: Int,
+    val isCorrection: Boolean,
+    val hasPosition: Boolean,
+    val fieldCollected: Boolean,
+    val lastSavedAt: Long,
+)
+
 interface DraftRepository {
+    /** The visit worked on most recently. */
     suspend fun loadDraft(ownerUid: String): ObservationDraft?
+    suspend fun loadDraft(ownerUid: String, submissionId: SubmissionId): ObservationDraft?
+    suspend fun loadDrafts(ownerUid: String): List<ObservationDraft>
+    /** Every unsubmitted visit on this phone, newest first. */
+    fun observeVisits(ownerUid: String): Flow<List<SavedVisit>>
+    fun observeDeliveries(ownerUid: String): Flow<Map<String, DraftDelivery>>
+    suspend fun delivery(ownerUid: String, submissionId: SubmissionId): DraftDelivery?
+    suspend fun putDelivery(ownerUid: String, value: DraftDelivery)
+    suspend fun reopenUnsent(ownerUid: String, submissionId: SubmissionId): ObservationDraft
     suspend fun saveDraft(draft: ObservationDraft)
     suspend fun deleteDraft(ownerUid: String, submissionId: SubmissionId)
 }
@@ -56,12 +78,21 @@ interface ObservationRepository {
 
 interface SyncRepository {
     suspend fun saveFieldDraft(snapshot: CanonicalObservationSnapshot)
-    suspend fun enqueue(ownerUid: String, submissionId: SubmissionId, revisionId: RevisionId)
+    /** Sends a submitted visit when there is a connection. [now] also restarts one that is waiting its turn or was stopped. */
+    suspend fun enqueue(ownerUid: String, submissionId: SubmissionId, revisionId: RevisionId, now: Boolean = false)
+    /** Sends a saved field visit to the web as a draft when there is a connection. [now] retries a refused version. */
+    suspend fun enqueueDraft(ownerUid: String, submissionId: SubmissionId, now: Boolean = false)
+    /** Restarts everything unsent: after sign-in, on reconnecting, and when the app comes to the front. */
+    suspend fun resume(ownerUid: String)
+    /** Sends one saved field visit now. Safe to repeat. */
+    suspend fun sendDraft(ownerUid: String, submissionId: SubmissionId): SyncAttempt
+    /** Checks the server, then returns a refused submission to the editable visits. */
+    suspend fun reopen(ownerUid: String, submissionId: SubmissionId): ObservationDraft
     suspend fun sync(ownerUid: String, submissionId: SubmissionId): SyncAttempt
-    fun observe(ownerUid: String, onWeb: (SubmissionId, Int, WorkflowState) -> Unit, onChange: (RemoteSubmissionState) -> Unit): AutoCloseable
+    fun observe(ownerUid: String, onWeb: (SubmissionId, Int, WorkflowState) -> Unit, onLost: () -> Unit, onChange: (RemoteSubmissionState) -> Unit): AutoCloseable
 }
 
-data class SyncAttempt(val confirmed: Boolean, val retryable: Boolean, val message: String? = null)
+data class SyncAttempt(val confirmed: Boolean, val retryable: Boolean, val message: String? = null, val problem: SyncProblem? = null)
 data class RemoteSubmissionState(
     val submissionId: SubmissionId,
     val revisionId: RevisionId,

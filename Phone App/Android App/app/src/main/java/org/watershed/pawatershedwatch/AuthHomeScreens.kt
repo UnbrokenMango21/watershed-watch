@@ -286,7 +286,7 @@ fun SignInScreen(model: AppViewModel) {
 fun HomeScreen(
     model: AppViewModel,
     onStart: () -> Unit,
-    onResume: () -> Unit,
+    onResume: (SubmissionId) -> Unit,
     onRecord: (String) -> Unit,
     onOpenAccount: () -> Unit = {},
 ) {
@@ -331,20 +331,8 @@ fun HomeScreen(
             }
         }
 
-        model.draft?.let { draft ->
-            FieldSurface {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text(model.selectedSite()?.name ?: "Site not chosen", style = MaterialTheme.typography.titleLarge)
-                    if (model.fieldHandoff != FieldHandoff.OnWeb) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text("Draft · Step ${draft.currentStep} of 6", color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f))
-                            TextButton(onClick = onResume) { Text("Resume") }
-                        }
-                    }
-                    if (draft.fieldCollectedAt != null || model.fieldHandoff == FieldHandoff.OnWeb) FieldHandoffActions(model, draft)
-                }
-            }
-        }
+        model.localStoreError?.let { StatusPanel("Check this phone", it, MaterialTheme.colorScheme.error, Icons.Rounded.CloudOff) }
+        SavedVisits(model, onResume)
 
         if (attention.isNotEmpty()) {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -353,7 +341,7 @@ fun HomeScreen(
             }
         }
 
-        if (model.records.isNotEmpty() || model.fieldHandoff != FieldHandoff.OnWeb) {
+        if (model.records.isNotEmpty() || model.visits.isEmpty()) {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 SectionHeading("Recent submissions")
                 if (model.records.isEmpty()) {
@@ -401,9 +389,8 @@ fun SelectSiteScreen(model: AppViewModel, onBack: () -> Unit, onProposals: () ->
     Scaffold(
         topBar = { FieldTopBar("Select Site", onBack) },
         bottomBar = {
-            model.selectedSite()?.let {
-                WorkflowFooter(1, "Visit Details", onNext = { model.setStep(2); onNext() })
-            }
+            val chosen = model.selectedSite() != null
+            WorkflowFooter(1, if (chosen) "Visit Details" else "Choose Site Later", onNext = { model.setStep(2); onNext() })
         },
     ) { padding ->
         Column(
@@ -411,6 +398,8 @@ fun SelectSiteScreen(model: AppViewModel, onBack: () -> Unit, onProposals: () ->
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
             FieldLabel("Choose one sampling site", required = true, style = MaterialTheme.typography.titleMedium)
+            if (model.selectedSite() == null) Text("Not sure yet? Start the visit now and choose the site before you send it.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+            model.siteChangeProblem?.let { StatusPanel("Site not changed", it, MaterialTheme.colorScheme.error, Icons.Rounded.LocationOn) }
             TextButton(onClick = onProposals, modifier = Modifier.heightIn(min = 48.dp)) {
                 Icon(Icons.Rounded.EditLocationAlt, contentDescription = null)
                 Spacer(Modifier.width(8.dp))
@@ -533,7 +522,11 @@ fun AccountScreen(model: AppViewModel, onProposals: () -> Unit = {}) {
         FieldSurface {
             Column {
                 KeyValueRow("Signed in as", model.signedInEmail)
-                KeyValueRow("Local field work", "${model.records.count { it.sync != SyncState.Synced }} waiting on this phone")
+                KeyValueRow("Local field work", "${model.records.count { it.sync != SyncState.Synced } + model.visits.size} on this phone")
+                if (model.visits.isNotEmpty() || model.records.any { it.sync != SyncState.Synced }) Text(
+                    "If you sign out, they stay here and send after you sign in again.",
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
                 TextButton(onClick = model::sendPasswordReset, enabled = !model.authWorking, modifier = Modifier.heightIn(min = 48.dp)) { Text("Send Password Reset Email") }
                 model.authNotice?.let { Text(it, color = MaterialTheme.colorScheme.onSurfaceVariant) }
                 model.authError?.let { Text(it, color = MaterialTheme.colorScheme.error) }

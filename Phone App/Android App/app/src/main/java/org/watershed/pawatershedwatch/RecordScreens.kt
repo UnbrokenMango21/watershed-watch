@@ -73,13 +73,14 @@ private enum class RecentFilter(val label: String) { All("All"), Attention("Need
 fun RecentScreen(model: AppViewModel, onRecord: (String) -> Unit) {
     var search by remember { mutableStateOf("") }
     var filter by remember { mutableStateOf(RecentFilter.All) }
-    val webVisit = model.draft?.takeIf { model.fieldHandoff == FieldHandoff.OnWeb }
-    val site = model.selectedSite()
-    val showWebVisit = webVisit != null &&
-        (filter == RecentFilter.All || (filter == RecentFilter.Attention && model.webWorkflow == WorkflowState.NeedsCorrection)) &&
-        (search.isBlank() || site?.name?.contains(search, true) == true || site?.county?.contains(search, true) == true)
+    val webVisits = model.visits.filter { visit ->
+        model.delivery(visit) == Delivery.OnWeb &&
+            (filter == RecentFilter.All || (filter == RecentFilter.Attention && model.webWorkflow(visit.submissionId.value) == WorkflowState.NeedsCorrection)) &&
+            (search.isBlank() || model.siteName(visit).contains(search, true))
+    }
+    val onWeb = model.visits.filter { model.delivery(it) == Delivery.OnWeb }.map { it.submissionId.value }.toSet()
     val visible = model.records.filter { record ->
-        if (record.id == webVisit?.id) return@filter false
+        if (record.id in onWeb) return@filter false
         val filterMatch = when (filter) {
             RecentFilter.All -> true
             RecentFilter.Attention -> record.workflow == WorkflowState.NeedsCorrection || record.sync == SyncState.Failed
@@ -109,19 +110,19 @@ fun RecentScreen(model: AppViewModel, onRecord: (String) -> Unit) {
                 FilterChip(selected = filter == option, onClick = { filter = option }, label = { Text(option.label) })
             }
         }
-        if (visible.isEmpty() && !showWebVisit) {
-            if (model.records.isEmpty() && webVisit == null) {
+        if (visible.isEmpty() && webVisits.isEmpty()) {
+            if (model.records.isEmpty() && onWeb.isEmpty()) {
                 StatusPanel("No submissions on this phone", "Open Collector to see visits completed on the web.", Water, Icons.Rounded.Search)
             } else {
                 StatusPanel("No matching observations", "Check the search and filter.", Water, Icons.Rounded.Search)
             }
         } else {
             Column(modifier = Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                if (showWebVisit && webVisit != null) {
+                webVisits.forEach { visit ->
                     FieldSurface {
                         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                            Text(site?.name ?: "Web visit", style = MaterialTheme.typography.titleLarge)
-                            FieldHandoffActions(model, webVisit)
+                            Text(model.siteName(visit), style = MaterialTheme.typography.titleLarge)
+                            DeliveryStatus(model, visit.submissionId, Delivery.OnWeb)
                         }
                     }
                 }
@@ -152,12 +153,12 @@ private fun RecordRow(record: ObservationRecord, onClick: () -> Unit) {
 }
 
 @Composable
-fun ObservationDetailScreen(model: AppViewModel, recordId: String, onBack: () -> Unit, onCorrection: () -> Unit) {
+fun ObservationDetailScreen(model: AppViewModel, recordId: String, onBack: () -> Unit, onEdit: () -> Unit, onCorrection: () -> Unit) {
     val record = model.record(recordId) ?: return
     Scaffold(
         topBar = { FieldTopBar("Observation Detail", onBack) },
         bottomBar = {
-            if (record.workflow == WorkflowState.NeedsCorrection) {
+            if (record.workflow == WorkflowState.NeedsCorrection && record.sync == SyncState.Synced && !record.newerOnWeb) {
                 Surface(shadowElevation = 10.dp) {
                     Column(modifier = Modifier.fillMaxWidth().padding(16.dp)) {
                         PrimaryAction("Create Correction Revision", onClick = {
@@ -203,14 +204,14 @@ fun ObservationDetailScreen(model: AppViewModel, recordId: String, onBack: () ->
                     }
                 }
             }
-            if (record.sync == SyncState.Failed || record.sync == SyncState.Waiting) {
-                StatusPanel(
-                    if (record.sync == SyncState.Failed) "Sync failed" else "Waiting to sync",
-                    "This record remains safely on this phone. Retry when the archive is available.",
-                    if (record.sync == SyncState.Failed) MaterialTheme.colorScheme.error else Goldenrod,
-                    Icons.Rounded.CloudOff,
-                )
-                PrimaryAction("Retry Sync", onClick = { model.retrySync(record.id) }, icon = Icons.Rounded.Refresh)
+            if (record.newerOnWeb) {
+                StatusPanel("A later revision is on the web", "The lab changed this visit after you sent it. The values below are the ones from this phone.", Water, Icons.Rounded.CloudDone)
+                WebVisitButton(record)
+            }
+            UnsentPanel(model, record)
+            if (record.sync == SyncState.Failed && !record.labEdited) {
+                TextButton(onClick = { model.editRefused(record.id, onEdit) }, modifier = Modifier.heightIn(min = 48.dp)) { Text("Edit visit") }
+                model.reopenError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
             }
             DiscussionSection(model, record)
             DetailSection("Measurements") {
@@ -244,7 +245,7 @@ fun ObservationDetailScreen(model: AppViewModel, recordId: String, onBack: () ->
             }
             DetailSection("Visit") {
                 val position = if (record.latitude != null && record.longitude != null) {
-                    String.format(Locale.US, "%.5f, %.5f%s", record.latitude, record.longitude, record.accuracyMeters?.let { " · ±${it.toInt()} m" }.orEmpty())
+                    String.format(Locale.US, "%.5f, %.5f%s", record.latitude, record.longitude, record.accuracyMeters?.let { " · " + accuracyText(PositionNote.source(record.notes), it) }.orEmpty())
                 } else "Not captured"
                 KeyValueRow("Position", position)
                 KeyValueRow("Collected", formatDateTime(record.collectedAt))
@@ -458,14 +459,36 @@ fun CorrectionRevisionScreen(model: AppViewModel, recordId: String, onBack: () -
     }
 }
 
+/** Why a submitted visit has not been received, and what to do about it. */
+@Composable
+private fun UnsentPanel(model: AppViewModel, record: ObservationRecord) {
+    if (record.sync != SyncState.Failed && record.sync != SyncState.Waiting) return
+    val stopped = record.sync == SyncState.Failed
+    StatusPanel(
+        record.sync.label,
+        record.syncMessage ?: if (stopped) SyncText.REFUSED else "It is safe on this phone and sends by itself when there is a connection.",
+        if (stopped) MaterialTheme.colorScheme.error else Goldenrod,
+        if (stopped) Icons.Rounded.ErrorOutline else Icons.Rounded.Schedule,
+    )
+    if (record.labEdited) WebVisitButton(record)
+    else PrimaryAction(if (stopped) "Try Again" else "Send Now", onClick = { model.retrySync(record.id) }, icon = Icons.Rounded.Refresh, enabled = model.connection == ConnectionState.Online)
+    if (!stopped) ReminderOffer(onEnabled = model::resumeSending)
+}
+
+@Composable
+private fun WebVisitButton(record: ObservationRecord) {
+    val context = LocalContext.current
+    TextButton(onClick = { openCollector(context, collectorLink(SubmissionId(record.id)) ?: COLLECTOR_WEB) }, modifier = Modifier.heightIn(min = 48.dp)) { Text("Open on the web") }
+}
+
 @Composable
 fun SubmissionStatusScreen(model: AppViewModel, recordId: String, onHome: () -> Unit, onDetail: () -> Unit) {
     val record = model.record(recordId) ?: return
     val (title, body) = when (record.sync) {
-        SyncState.Synced -> "In the Archive" to "The archive confirmed this revision."
-        SyncState.Syncing -> "Sending to the Archive" to "The record is locked on this phone while confirmation is pending."
-        SyncState.Waiting, SyncState.SavedLocally -> "Saved on This Phone" to "Waiting for a connection. The archive has not confirmed receipt."
-        SyncState.Failed -> "Sync Didn't Finish" to "The record remains safe on this phone. The archive has not confirmed receipt."
+        SyncState.Synced -> "Received" to "The server has this revision. Automated checks run next."
+        SyncState.Syncing -> "Sending" to "The server has not confirmed it yet. You can leave this screen."
+        SyncState.Waiting, SyncState.SavedLocally -> "Saved on This Phone" to "It sends by itself when there is a connection. You can close the app."
+        SyncState.Failed -> "Needs Attention" to "Your copy is safe on this phone."
     }
     val icon = when (record.sync) {
         SyncState.Synced -> Icons.Rounded.CloudDone
@@ -489,16 +512,14 @@ fun SubmissionStatusScreen(model: AppViewModel, recordId: String, onHome: () -> 
                 KeyValueRow("Record state", record.workflow.label)
                 KeyValueRow("Revision", record.revision.toString())
                 KeyValueRow("Saved on device", "Confirmed")
-                KeyValueRow("Archive", if (record.sync == SyncState.Synced) "Confirmed" else "Not confirmed")
+                KeyValueRow("Server", if (record.sync == SyncState.Synced) "Confirmed" else "Not confirmed")
             }
         }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             WorkflowPill(record.workflow)
             SyncPill(record.sync)
         }
-        if (record.sync == SyncState.Failed || record.sync == SyncState.Waiting) {
-            PrimaryAction("Retry Sync", onClick = { model.retrySync(record.id) }, icon = Icons.Rounded.Refresh)
-        }
+        UnsentPanel(model, record)
         PrimaryAction("View Observation", onClick = onDetail)
         TextButton(onClick = onHome) { Text("Return Home") }
     }

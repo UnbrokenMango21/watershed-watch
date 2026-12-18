@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
@@ -49,6 +50,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -66,10 +68,11 @@ import java.util.Locale
 fun VisitDetailsScreen(model: AppViewModel, onBack: () -> Unit, onNext: () -> Unit) {
     val draft = model.draft ?: return
     val focus = LocalFocusManager.current
+    var entering by rememberSaveable { mutableStateOf(false) }
     val request = rememberLocationRequest(autoStart = draft.latitude == null || draft.accuracyMeters == null) { result ->
         result.location?.let { model.setLocation(it.latitude, it.longitude, it.accuracy, result.approximate) }
     }
-    val canContinue = draft.collector.isNotBlank() && draft.latitude != null && draft.longitude != null && draft.accuracyMeters != null
+    val canContinue = draft.collector.isNotBlank()
 
     Scaffold(
         topBar = { FieldTopBar("Visit Details", onBack) },
@@ -79,8 +82,8 @@ fun VisitDetailsScreen(model: AppViewModel, onBack: () -> Unit, onNext: () -> Un
             modifier = Modifier.fillMaxSize().padding(padding).verticalScroll(rememberScrollState()).imePadding().padding(horizontal = 16.dp),
             verticalArrangement = Arrangement.spacedBy(18.dp),
         ) {
-            ScreenIntro("Step 2", "When and where?", "Location is captured automatically. Check its quality before moving on.")
-            GpsPanel(draft, request)
+            ScreenIntro("Step 2", "When and where?", "Use this phone's position if you are at the stream. If not, enter the position or add it later.")
+            PositionPanel(model, draft, request, onEnter = { entering = true })
             SectionHeading("Collection time")
             DateTimeControls(draft.collectedAt) { epoch -> model.updateDraft { it.copy(collectedAt = epoch) } }
             OutlinedTextField(
@@ -96,35 +99,108 @@ fun VisitDetailsScreen(model: AppViewModel, onBack: () -> Unit, onNext: () -> Un
             Spacer(Modifier.height(120.dp))
         }
     }
+    if (entering) ManualPositionDialog(draft, model.selectedSite(), onDismiss = { entering = false }) { latitude, longitude, uncertainty ->
+        request.stop()
+        model.setManualLocation(latitude, longitude, uncertainty, LocationSource.Typed)
+        entering = false
+    }
 }
 
 @Composable
-private fun GpsPanel(draft: ObservationDraft, request: LocationRequest) {
+private fun PositionPanel(model: AppViewModel, draft: ObservationDraft, request: LocationRequest, onEnter: () -> Unit) {
     val status = request.result.status
-    val saved = draft.latitude != null && draft.longitude != null && draft.accuracyMeters != null
-    val showAttempt = status != LocationStatus.Idle && status != LocationStatus.Captured
+    val searching = status == LocationStatus.Searching
+    val latitude = draft.latitude
+    val longitude = draft.longitude
+    val saved = latitude != null && longitude != null && draft.accuracyMeters != null
     FieldSurface {
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            if (showAttempt || !saved) {
-                Text(status.title, style = MaterialTheme.typography.titleMedium)
-                Text(status.detail, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
+            FieldLabel("Position", required = true, style = MaterialTheme.typography.titleMedium)
             if (saved) {
-                val quality = if (draft.gpsState == GpsState.Approximate) "Approximate position" else "Saved sampling position"
-                Text("$quality · ±${kotlin.math.ceil(draft.accuracyMeters ?: 0.0).toInt()} m", style = MaterialTheme.typography.titleMedium)
-                Text(String.format(Locale.US, "%.5f, %.5f", draft.latitude, draft.longitude))
-                if ((draft.accuracyMeters ?: 0.0) > 20) Text("For better accuracy, move to open sky and recapture the position.")
+                Text("${String.format(Locale.US, "%.5f, %.5f", latitude, longitude)} · ${accuracyText(draft.locationSource, draft.accuracyMeters)}", style = MaterialTheme.typography.titleMedium)
+                val origin = when {
+                    draft.locationSource.isManual -> "Entered by hand"
+                    draft.gpsState == GpsState.Approximate -> "Approximate phone position"
+                    else -> "Phone GPS"
+                }
+                Text(listOfNotNull(origin, draft.locationAt?.let(::formatDateTime)).joinToString(" · "), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                if (!draft.locationSource.isManual && (draft.accuracyMeters ?: 0.0) > TARGET_ACCURACY_M) Text("This is wider than ±20 m. Move to open sky and read it again if you can.")
+                model.selectedSite()?.let { site ->
+                    val meters = distanceMeters(latitude, longitude, site.latitude, site.longitude)
+                    Text(distanceText(meters).replace(" away", " from the site's mapped point"))
+                    if (meters > FAR_FROM_SITE_M && !draft.locationSource.isManual) Text(
+                        "This looks like where the phone is now, not the stream. Enter the sampling position instead.", color = MaterialTheme.colorScheme.error,
+                    )
+                }
             }
-            OutlinedButton(onClick = request.retry, enabled = status != LocationStatus.Searching) {
+            if (status != LocationStatus.Idle && status != LocationStatus.Captured) {
+                Text(if (searching && saved) "Improving accuracy…" else status.title, style = if (saved) MaterialTheme.typography.bodyMedium else MaterialTheme.typography.titleMedium)
+                if (!searching || !saved) Text(status.detail, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            } else if (!saved) Text("No position yet. The visit stays on this phone until it has one.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+            OutlinedButton(onClick = { if (saved) model.expectNewPosition(); request.retry() }, enabled = !searching, modifier = Modifier.heightIn(min = 48.dp)) {
                 Icon(Icons.Rounded.MyLocation, contentDescription = null)
                 Spacer(Modifier.width(8.dp))
-                Text(if (saved) "Recapture position" else "Get current position")
+                Text(if (saved && !draft.locationSource.isManual) "Read position again" else "Use this phone's position")
             }
+            TextButton(onClick = onEnter, modifier = Modifier.heightIn(min = 48.dp)) { Text("Enter position") }
             if (status in listOf(LocationStatus.Denied, LocationStatus.Disabled) || draft.gpsState == GpsState.Approximate) {
-                TextButton(onClick = request.settings) { Text("Location settings") }
+                TextButton(onClick = request.settings, modifier = Modifier.heightIn(min = 48.dp)) { Text("Location settings") }
             }
         }
     }
+}
+
+/** Farther than this, a phone position is almost certainly not the sampling point. */
+private const val FAR_FROM_SITE_M = 1_000.0
+
+/** Decimal degrees typed by the collector, with their own estimate of how close the point is. */
+@Composable
+private fun ManualPositionDialog(draft: ObservationDraft, site: Site?, onDismiss: () -> Unit, onSave: (Double, Double, Double) -> Unit) {
+    val keep = draft.locationSource.isManual
+    fun text(value: Double?) = value?.takeIf { keep }?.let { String.format(Locale.US, "%.5f", it) }.orEmpty()
+    var latitude by rememberSaveable { mutableStateOf(text(draft.latitude)) }
+    var longitude by rememberSaveable { mutableStateOf(text(draft.longitude)) }
+    var uncertainty by rememberSaveable { mutableStateOf(draft.accuracyMeters?.takeIf { keep }) }
+    var problem by rememberSaveable { mutableStateOf<String?>(null) }
+    fun edit(value: String, set: (String) -> Unit) {
+        problem = null
+        splitPastedCoordinates(value)?.let { (first, second) -> latitude = first; longitude = second } ?: set(value)
+    }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Enter position") },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text("Where the sample was taken, in decimal degrees.")
+                OutlinedTextField(latitude, { edit(it) { value -> latitude = value } }, label = { Text("Latitude") }, placeholder = { Text("40.79340") }, singleLine = true)
+                OutlinedTextField(longitude, { edit(it) { value -> longitude = value } }, label = { Text("Longitude") }, placeholder = { Text("-77.86000") }, singleLine = true,
+                    supportingText = { Text("West is negative, so Pennsylvania longitudes start with a minus.") })
+                if (site != null) TextButton(onClick = {
+                    problem = null
+                    latitude = String.format(Locale.US, "%.5f", site.latitude); longitude = String.format(Locale.US, "%.5f", site.longitude)
+                }, modifier = Modifier.heightIn(min = 48.dp)) { Text("Start from the site's mapped point") }
+                Text("How close is this to the real spot?")
+                MANUAL_UNCERTAINTY_M.forEach { meters ->
+                    Row(Modifier.fillMaxWidth().clickable { uncertainty = meters; problem = null }, verticalAlignment = Alignment.CenterVertically) {
+                        RadioButton(selected = uncertainty == meters, onClick = { uncertainty = meters; problem = null })
+                        Text("Within about ${meters.toInt()} m")
+                    }
+                }
+                Text("The lab will see that this was entered by hand.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                problem?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = {
+                val meters = uncertainty
+                when (val entry = parseCoordinates(latitude, longitude)) {
+                    is CoordinateEntry.Invalid -> problem = entry.message
+                    is CoordinateEntry.Valid -> if (meters == null) problem = "Choose how close the position is." else onSave(entry.latitude, entry.longitude, meters)
+                }
+            }) { Text("Save Position") }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+    )
 }
 
 @Composable
@@ -257,7 +333,7 @@ fun MeasurementsScreen(model: AppViewModel, onBack: () -> Unit, onNext: () -> Un
     Scaffold(
         topBar = { FieldTopBar("Measurements", onBack) },
         bottomBar = { WorkflowFooter(4, "Notes", canContinue,
-            savedText = if (model.fieldHandoff == FieldHandoff.Ready) "Synced" else "Saved locally") { model.setStep(5); onNext() } },
+            savedText = if (model.delivery == Delivery.Received) "Received" else "Saved on this phone") { model.setStep(5); onNext() } },
     ) { padding ->
         LazyColumn(
             state = listState,
@@ -297,8 +373,8 @@ fun MeasurementsScreen(model: AppViewModel, onBack: () -> Unit, onNext: () -> Un
                             Switch(checked = draft.labResultsPending, onCheckedChange = { pending -> model.updateDraft { it.copy(labResultsPending = pending, collectionStage = if (pending) CollectionStage.LAB_PENDING else CollectionStage.LAB_COMPLETED, labCompletedAt = if (pending) null else System.currentTimeMillis()) } })
                         }
                         Text("Save your fieldwork to finish the same visit on a computer. Pending laboratory work stays out of review.", style = MaterialTheme.typography.bodySmall)
-                        OutlinedButton(onClick = { model.saveFieldCollection() }, enabled = draft.visualObservationsComplete && model.fieldHandoff != FieldHandoff.Sending && model.fieldHandoff != FieldHandoff.OnWeb) { Text("Save field collection for later") }
-                        if (draft.fieldCollectedAt != null) FieldHandoffActions(model, draft)
+                        OutlinedButton(onClick = { model.saveFieldCollection() }, enabled = draft.visualObservationsComplete && model.delivery != Delivery.OnWeb) { Text("Save field collection for later") }
+                        if (draft.fieldCollectedAt != null) DeliveryStatus(model, draft.submissionId, model.delivery)
                     }
                 }
             }
@@ -447,7 +523,7 @@ fun ReviewScreen(model: AppViewModel, onBack: () -> Unit, onFix: (ReviewIssue) -
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Icon(Icons.Rounded.Check, contentDescription = null, tint = Fern)
                         Spacer(Modifier.width(8.dp))
-                        Text("Saved locally · Step 6 of 6", color = Fern, modifier = Modifier.weight(1f))
+                        Text("Saved on this phone · Step 6 of 6", color = Fern, modifier = Modifier.weight(1f))
                     }
                     PrimaryAction("Submit Observation", onClick = { confirm = true }, enabled = issues.isEmpty())
                 }
@@ -463,7 +539,8 @@ fun ReviewScreen(model: AppViewModel, onBack: () -> Unit, onFix: (ReviewIssue) -
             ReviewSection("Site and visit") {
                 KeyValueRow("Sampling site", site?.name ?: "Not selected")
                 KeyValueRow("Collected", formatDateTime(draft.collectedAt))
-                KeyValueRow("Position", if (draft.latitude == null) "Not captured" else String.format(Locale.US, "%.5f, %.5f · ±%d m", draft.latitude, draft.longitude, draft.accuracyMeters?.toInt()))
+                KeyValueRow("Position", if (draft.latitude == null) "Not captured" else String.format(Locale.US, "%.5f, %.5f · %s", draft.latitude, draft.longitude, accuracyText(draft.locationSource, draft.accuracyMeters)))
+                if (draft.locationSource.isManual) KeyValueRow("Position source", "Entered by hand")
                 KeyValueRow("Collector", draft.collector)
             }
             // Required schema 0.3.0 visual inspection, shown before submission like the iOS review.
