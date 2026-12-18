@@ -99,7 +99,7 @@ export function SiteHeader({ overlay = false }: { overlay?: boolean }) {
       </div>
       <div id="ww-menu" ref={menuRef} className="ww-menu" hidden={!open}>
         <nav aria-label="Main" className="ww-wrap">
-          <DashboardLink className="ww-menu-primary">Open the dashboard</DashboardLink>
+          <DashboardLink className="ww-menu-primary">Explore approved data</DashboardLink>
           <Link href="/" aria-current={current("/")}>Home</Link>
           {links.map((link) => <Link key={link.href} href={link.href} aria-current={current(link.href)}>{link.label}</Link>)}
         </nav>

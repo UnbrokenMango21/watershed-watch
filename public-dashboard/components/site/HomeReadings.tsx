@@ -164,12 +164,12 @@ function FlowExplorer({ visits }: { visits: FlowVisit[] | null }) {
     <div className="ww-home-js" aria-busy={!visits}>
       <p className="ww-home-lead" data-reserve="true">
         {visits
-          ? `${jumps.length > 1 ? "Both readings come" : "This reading comes"} from Sampling Site 1. The team measured its flow ${flowSpan(visits)}. Drag through the visits.`
+          ? `${jumps.length > 1 ? "Both readings come" : "This reading comes"} from Sampling Site 1. The team measured its flow ${flowSpan(visits)}. Each is a periodic sample from one visit, not a continuous record. Drag through the visits.`
           : "Loading the approved readings."}
       </p>
       <div className="ww-home-meter">
         <div className="ww-home-read">
-          <p className="ww-home-day">{visit ? longDate(visit.at) : " "}</p>
+          <p className="ww-home-day">{visit ? `Sampled ${longDate(visit.at)}` : " "}</p>
           <p className="ww-home-big">{visit ? Math.round(gallons(visit.flow)).toLocaleString("en-US") : " "}</p>
           <p className="ww-home-unit">gallons each second</p>
           <dl>
@@ -245,7 +245,7 @@ function WarmerSection({ state, retry }: SectionProps) {
     <section className="ww-home-warm" aria-labelledby="warm-title">
       <div className="ww-wrap">
         <h2 id="warm-title" ref={heading} tabIndex={-1}>Which site was warmer?</h2>
-        <p className="ww-home-lead">Sites 3 and 4 are neighbors in the Marsh Creek watershed. On some days one is warmer. On other days, the other.</p>
+        <p className="ww-home-lead">Sites 3 and 4 are neighbors in the Marsh Creek watershed. On some days one is warmer. On other days, the other. Each pair is a periodic sample taken at both sites on the date shown.</p>
         {state.kind === "loading" && <WarmerLoading />}
         {ready && state.kind === "ready" && <WarmerGame pairs={pairs} slots={state.readings.slots} />}
         <div className="ww-home-warm-message">
