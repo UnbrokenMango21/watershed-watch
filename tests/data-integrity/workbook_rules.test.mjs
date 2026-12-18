@@ -3,12 +3,12 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import ExcelJS from 'exceljs';
 import JSZip from 'jszip';
-import { buildImportPlan, parseCell, calendarDateNoon } from '../../../workbook/engine.mjs';
-import { rowsFromBuffer, rowsFromCsvText, companionBelowDetection } from '../../../workbook/io.mjs';
-import { editCell, sheetColumns } from '../../../web/lib/sheet.mjs';
-import { formConfig } from '../../../profile/collector_science.mjs';
-import { toCsv } from '../../../web/lib/csvExport.mjs';
-import { sheetWorkbook } from '../../../profile/sheet_workbook.mjs';
+import { buildImportPlan, parseCell, calendarDateNoon } from '../../workbook/engine.mjs';
+import { rowsFromBuffer, rowsFromCsvText, companionBelowDetection } from '../../workbook/io.mjs';
+import { editCell, sheetColumns } from '../../web/lib/sheet.mjs';
+import { formConfig } from '../../profile/collector_science.mjs';
+import { toCsv } from '../../web/lib/csvExport.mjs';
+import { sheetWorkbook } from '../../profile/sheet_workbook.mjs';
 
 const sites = [{ site_id: 'site-fx', site_code: 'FX', workbook_site_id: '9', workbook_name: 'Fixture Run', latitude: 40.8, longitude: -77.8 }];
 const base = { fileName: 'fx.xlsx', fileSha256: 'a'.repeat(64), sites, importerUid: 'import:fixture', basis: { nitrate: 'mg-n-l', phosphate: 'mg-p-l' }, now: new Date('2026-12-01T12:00:00Z') };

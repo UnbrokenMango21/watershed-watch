@@ -1,15 +1,15 @@
 // Independent review on local emulators (demo-* project only). Invented sites, people and values.
-// Run: firebase emulators:exec --project demo-watershed-collector --only firestore,auth "node --test tests/review/data/emulator_data.test.mjs"
+// Run: firebase emulators:exec --project demo-watershed-collector --only firestore,auth "node --test tests/data-integrity/emulator_data.test.mjs"
 import test, { after, before } from 'node:test';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import ExcelJS from 'exceljs';
 import { initializeApp, deleteApp } from 'firebase-admin/app';
 import { getFirestore, GeoPoint, Timestamp } from 'firebase-admin/firestore';
-import { collectorWorkspace } from '../../../profile/collector.mjs';
-import { runWorkbookImport } from '../../../profile/workbook_import.mjs';
-import { runValidationForSubmission } from '../../../validation/orchestrator.mjs';
-import { applyReviewDecision } from '../../../web/lib/reviewSubmission.mjs';
+import { collectorWorkspace } from '../../profile/collector.mjs';
+import { runWorkbookImport } from '../../profile/workbook_import.mjs';
+import { runValidationForSubmission } from '../../validation/orchestrator.mjs';
+import { applyReviewDecision } from '../../web/lib/reviewSubmission.mjs';
 
 if (!/^(127\.0\.0\.1|localhost):\d+$/.test(process.env.FIRESTORE_EMULATOR_HOST ?? '')) throw Error('Local emulator required');
 if (!/^demo-/.test(process.env.GCLOUD_PROJECT ?? '')) throw Error('Use a demo-* project');

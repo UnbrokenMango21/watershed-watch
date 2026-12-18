@@ -1,6 +1,6 @@
 // Resolves the web app's path aliases for node --test. Test-only.
 const here = new URL('./', import.meta.url);
-const web = new URL('../../../../web/', import.meta.url);
+const web = new URL('../../../web/', import.meta.url);
 export async function resolve(specifier, context, next) {
   if (specifier === 'react') return { url: new URL('fake-react.mjs', here).href, shortCircuit: true };
   if (specifier === '@/lib/firebase-client') return { url: new URL('fake-firebase-client.mjs', here).href, shortCircuit: true };

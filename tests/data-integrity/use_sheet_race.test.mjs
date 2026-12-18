@@ -1,13 +1,13 @@
 // Independent review: drives the real useSheet hook (web/app/collect/useSheet.ts) through a tiny
-// hook runtime and a fake server. Run: node --import ./tests/review/data/harness/register.mjs --test tests/review/data/use_sheet_race.test.mjs
+// hook runtime and a fake server. Run: node --import ./tests/data-integrity/harness/register.mjs --test tests/data-integrity/use_sheet_race.test.mjs
 // Invented fixture data only.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { mount } from './harness/fake-react.mjs';
-import { formConfig } from '../../../profile/collector_science.mjs';
-import { sheetColumns } from '../../../web/lib/sheet.mjs';
+import { formConfig } from '../../profile/collector_science.mjs';
+import { sheetColumns } from '../../web/lib/sheet.mjs';
 
-const { useSheet } = await import('../../../web/app/collect/useSheet.ts');
+const { useSheet } = await import('../../web/app/collect/useSheet.ts');
 const columns = sheetColumns(formConfig);
 const col = (key) => columns.find((c) => c.key === key);
 const sites = [{ id: 'site-fx', name: 'Fixture Run', code: 'FX', lat: 40.8, lon: -77.8, tolerance: 30 }];

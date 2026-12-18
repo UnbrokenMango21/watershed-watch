@@ -1,8 +1,8 @@
 // Independent review of web/lib/sheet.mjs against adversarial cell text. Invented values only.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { formConfig } from '../../../profile/collector_science.mjs';
-import { cellText, changedKeys, convertTemperature, editCell, exportDateTime, mergeIncoming, othersChanges, rebase, resolveSheetConflicts, sameReading, sheetColumns, canSaveEdit } from '../../../web/lib/sheet.mjs';
+import { formConfig } from '../../profile/collector_science.mjs';
+import { cellText, changedKeys, convertTemperature, editCell, exportDateTime, mergeIncoming, othersChanges, rebase, resolveSheetConflicts, sameReading, sheetColumns, canSaveEdit } from '../../web/lib/sheet.mjs';
 
 const columns = sheetColumns(formConfig);
 const col = (key, cols = columns) => cols.find((c) => c.key === key);
