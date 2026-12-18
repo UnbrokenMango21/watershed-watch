@@ -33,12 +33,12 @@ enum FieldHandoff: String, Codable, Equatable, CaseIterable {
 }
 
 /// Why a send did not finish. Only `connection` is retried without the person doing something.
-enum SyncProblem: String, Equatable {
+nonisolated enum SyncProblem: String, Equatable {
     case connection, signIn, labEdited, refused
 }
 
 /// A send that did not finish, with words for the person holding the phone.
-struct SyncFailure: LocalizedError, Equatable {
+nonisolated struct SyncFailure: LocalizedError, Equatable {
     let problem: SyncProblem
     let message: String
     var errorDescription: String? { message }
@@ -49,7 +49,7 @@ struct SyncFailure: LocalizedError, Equatable {
     static let refused = SyncFailure(problem: .refused, message: SyncText.refused)
 }
 
-enum SyncText {
+nonisolated enum SyncText {
     static let connection = "The connection dropped. The app will try again by itself."
     static let signIn = "Sign in to send this visit."
     static let labEdited = "The lab is continuing this visit on the web, so this copy was not sent. It stays here for reference."
