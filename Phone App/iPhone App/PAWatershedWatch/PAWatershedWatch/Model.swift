@@ -848,6 +848,10 @@ final class AppModel {
     private(set) var siteChangeProblem: String?
     let reminders: VisitReminders
     private(set) var remindersEnabled = false
+    /// Set when the server refuses a write because the lab paused this account. Automatic sending stops
+    /// until the collector sends by hand, signs in again or the app restarts, so the phone does not keep
+    /// knocking on a closed door.
+    private(set) var accountPaused = false
     /// Pause after the last edit before a saved field visit is sent again.
     var draftSendPause: Duration = .seconds(5)
     @ObservationIgnored private var draftSendTasks: [UUID: Task<Void, Never>] = [:]
@@ -1173,9 +1177,23 @@ final class AppModel {
         resumeObservation()
     }
 
-    /// Removes one unsubmitted visit from this phone, after the screen has asked.
-    func deleteVisit(_ id: UUID) {
-        guard let ownerUID else { return }
+    /// What removing a visit does to its copies, for the question the screen asks first.
+    func removal(for id: UUID) -> VisitRemoval {
+        guard let delivery = deliveries[id] else { return .onlyCopy }
+        if delivery.state == .sending { return .sending }
+        if delivery.state == .onWeb || delivery.receivedSavedAt != nil { return .serverHasCopy }
+        // A write that left the phone can still land: Firestore keeps it until it is delivered, and the
+        // 60 second limit only stops waiting for it. If it lands it stays in Collector as a draft.
+        if delivery.triedSavedAt != nil { return .mayHaveArrived }
+        return .onlyCopy
+    }
+
+    /// Removes one unsubmitted visit from this phone, after the screen has asked. A visit being sent right
+    /// now is kept: removing it mid-send could leave a server copy the phone no longer knows about.
+    @discardableResult
+    func deleteVisit(_ id: UUID) -> Bool {
+        guard let ownerUID else { return false }
+        guard removal(for: id) != .sending else { workflowError = SyncText.sendingNow; return false }
         draftSendTasks[id]?.cancel(); draftSendTasks[id] = nil
         if draft?.id == id { draft = nil; homePath = [] }
         do { try store.deleteDraft(ownerUID: ownerUID, submissionID: id) }
@@ -1187,6 +1205,7 @@ final class AppModel {
         }
         reloadVisits()
         refreshUnsent()
+        return true
     }
 
     /// Chooses the open visit's site. Once its web copy exists the rules fix the site, so it can't change.
@@ -1217,6 +1236,7 @@ final class AppModel {
     /// server refused before.
     func synchronizeFieldDraft() {
         guard let draft, draft.fieldCollectedAt != nil else { return }
+        accountPaused = false
         sendFieldDraft(draft.id, now: true)
     }
 
@@ -1242,6 +1262,7 @@ final class AppModel {
 
     private func sendFieldDraftNow(_ id: UUID, now: Bool) async {
         guard let ownerUID, remote != nil else { return }
+        if accountPaused && !now { return }
         let value: ObservationDraft
         if let current = draft, current.id == id { value = current }
         else if let stored = try? store.loadDraft(ownerUID: ownerUID, submissionID: id, sites: sites) { value = stored }
@@ -1287,6 +1308,7 @@ final class AppModel {
             case .connection, .signIn: next.state = .waiting; next.message = failure.message
             case .labEdited: next.state = .onWeb; next.message = nil
             case .refused: next.state = .failed; next.message = failure.message
+            case .paused: next.state = .failed; next.message = failure.message; accountPaused = true
             }
             recordDelivery(next, ownerUID: ownerUID)
             if failure.problem == .connection { scheduleRetry() }
@@ -1317,7 +1339,7 @@ final class AppModel {
     /// Restarts everything waiting. Called after sign-in, on reconnecting, when the app comes to the
     /// front, and on the retry timer.
     func resumeSending() {
-        guard ownerUID != nil, remote != nil else { return }
+        guard ownerUID != nil, remote != nil, !accountPaused else { return }
         retrySync()
         for visit in visits where visit.fieldCollected { sendFieldDraft(visit.id, now: false) }
     }
@@ -1356,6 +1378,13 @@ final class AppModel {
     /// Turns on the reminder for unsent visits, asking for notification permission first.
     func enableReminders() async {
         remindersEnabled = await reminders.enable()
+        refreshUnsent()
+    }
+
+    /// Rechecks notification permission when the app comes to the front. Turning notifications off in
+    /// Settings turns the reminder off here too, so Home offers it again instead of claiming it is on.
+    func refreshReminderPermission() async {
+        remindersEnabled = await reminders.refreshAuthorization()
         refreshUnsent()
     }
 
@@ -1450,6 +1479,7 @@ final class AppModel {
     /// tries again one the server refused; the automatic sender leaves those until something changes.
     func retrySync(recordID: UUID? = nil, now: Bool = false) {
         guard connection == .online else { syncState = .waiting; return }
+        if now { accountPaused = false }
         syncQueue.enqueue { [weak self] in await self?.syncPending(only: recordID, now: now) }
     }
 
@@ -1551,7 +1581,7 @@ final class AppModel {
             sitesVerified = false
             signInProviders = []; identityConfirmed = false; showAccount = false
             draft = nil; records = []; homePath = []; recentPath = []; selectedTab = .home
-            visits = []; deliveries = [:]; unsentCount = 0
+            visits = []; deliveries = [:]; unsentCount = 0; accountPaused = false
             draftSendTasks.values.forEach { $0.cancel() }; draftSendTasks = [:]
             retryTask?.cancel(); retryTask = nil; retryFailures = 0
             return
@@ -1568,7 +1598,7 @@ final class AppModel {
         // A repeat callback for the same account (for example after its profile name is set) keeps the
         // existing listener and draft; only a new account resets them.
         guard !sameSession else { return }
-        verificationEmailFailed = false; verificationEmailResent = false
+        verificationEmailFailed = false; verificationEmailResent = false; accountPaused = false
         remoteListener?.remove(); remoteListener = nil
         sites = (try? store.cachedSites()) ?? []
         workflowState = .draft
@@ -1635,12 +1665,12 @@ final class AppModel {
     }
 
     private func syncPending(only recordID: UUID?, now: Bool) async {
-        guard let ownerUID, remote != nil, connection == .online else { return }
+        guard let ownerUID, remote != nil, connection == .online, now || !accountPaused else { return }
         do {
             let items = try store.queue(ownerUID: ownerUID).filter { item in
                 (recordID == nil || item.submissionID == recordID?.uuidString.lowercased()) && (now || !QueueState.stopped.contains(item.state))
             }
-            for item in items {
+            pending: for item in items {
                 guard self.ownerUID == ownerUID else { return }
                 guard let id = UUID(uuidString: item.submissionID), let snapshot = try store.snapshot(ownerUID: ownerUID, submissionID: id) else { continue }
                 let currentWorkflow = records.first(where: { $0.id == id })?.workflow ?? (snapshot.correction ? .resubmitted : .submitted)
@@ -1666,6 +1696,12 @@ final class AppModel {
                     syncState = stopped ? .failed : .waiting
                     if stopped { workflowError = failure.message }
                     if failure.problem == .connection { scheduleRetry() }
+                    if failure.problem == .paused {
+                        // Every other write would be refused the same way. They wait for the collector.
+                        accountPaused = true
+                        reloadRecords()
+                        break pending
+                    }
                 }
                 reloadRecords()
             }

@@ -11,6 +11,10 @@ struct HomeView: View {
                 if model.connection != .online {
                     ConnectionBanner(connection: model.connection)
                 }
+                if model.accountPaused {
+                    NoticeBanner(title: "Account Paused", verbatimMessage: SyncText.paused, systemImage: "pause.circle", tone: .error)
+                        .accessibilityIdentifier("home.accountPaused")
+                }
                 if model.showsVerificationEmailPanel {
                     VerificationEmailPanel(model: model)
                 }
@@ -60,19 +64,20 @@ struct SavedVisitsPanel: View {
                 .fieldCard(padding: 0)
             }
             .alert("Remove this visit?", isPresented: Binding(get: { removing != nil }, set: { if !$0 { removing = nil } }), presenting: removing) { visit in
-                Button(isOnline(visit) ? "Remove from Phone" : "Delete Visit", role: .destructive) { model.deleteVisit(visit.id) }
-                Button("Keep", role: .cancel) { }
+                switch model.removal(for: visit.id) {
+                case .sending:
+                    Button("OK", role: .cancel) { }
+                case .onlyCopy:
+                    Button("Delete Visit", role: .destructive) { model.deleteVisit(visit.id) }
+                    Button("Keep", role: .cancel) { }
+                case .mayHaveArrived, .serverHasCopy:
+                    Button("Remove from Phone", role: .destructive) { model.deleteVisit(visit.id) }
+                    Button("Keep", role: .cancel) { }
+                }
             } message: { visit in
-                Text(isOnline(visit)
-                    ? "This removes the copy on your phone. The visit stays in Collector."
-                    : "This visit has not been sent. Removing it deletes the only copy, and that can't be undone.")
+                Text(verbatim: model.removal(for: visit.id).message)
             }
         }
-    }
-
-    private func isOnline(_ visit: SavedVisit) -> Bool {
-        let state = model.handoff(for: visit)
-        return state == .ready || state == .onWeb
     }
 
     private func row(_ visit: SavedVisit) -> some View {

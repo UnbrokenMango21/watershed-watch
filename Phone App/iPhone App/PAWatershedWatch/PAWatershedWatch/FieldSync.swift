@@ -34,7 +34,8 @@ enum FieldHandoff: String, Codable, Equatable, CaseIterable {
 
 /// Why a send did not finish. Only `connection` is retried without the person doing something.
 nonisolated enum SyncProblem: String, Equatable {
-    case connection, signIn, labEdited, refused
+    /// `paused`: the lab paused this account. The rules refuse every write until it is restored.
+    case connection, signIn, labEdited, refused, paused
 }
 
 /// A send that did not finish, with words for the person holding the phone.
@@ -47,6 +48,7 @@ nonisolated struct SyncFailure: LocalizedError, Equatable {
     static let signIn = SyncFailure(problem: .signIn, message: SyncText.signIn)
     static let labEdited = SyncFailure(problem: .labEdited, message: SyncText.labEdited)
     static let refused = SyncFailure(problem: .refused, message: SyncText.refused)
+    static let paused = SyncFailure(problem: .paused, message: SyncText.paused)
 }
 
 nonisolated enum SyncText {
@@ -55,6 +57,8 @@ nonisolated enum SyncText {
     static let labEdited = "The lab is continuing this visit on the web, so this copy was not sent. It stays here for reference."
     static let laterRevision = "The lab already has a later revision of this visit. This copy stays here for reference."
     static let refused = "The server did not accept this visit. Your copy is safe on this phone. Try again, or show this to the lab."
+    static let paused = "Your account is paused, so nothing was sent. Your visits stay on this phone. Ask the lab to restore your access, then send again."
+    static let sendingNow = "This visit is being sent. Wait until it finishes, then remove it."
     static let siteInactive = "This site is no longer in the catalog. Edit the visit and choose another site."
     static let waiting = "It sends by itself when there is a connection."
     static let local = "On this phone. It sends a few seconds after your last change."
@@ -101,9 +105,29 @@ enum QueueState {
     static func after(_ problem: SyncProblem) -> String {
         switch problem {
         case .connection, .signIn: waiting
-        case .refused: refused
+        case .refused, .paused: refused
         case .labEdited: labEdited
         }
+    }
+}
+
+/// Reads the server fields the Firestore rules use to refuse a phone write, so the phone can say why.
+nonisolated enum ServerOwnership {
+    /// Mirrors deskOwned() in firebase/firestore.rules. Once the lab has saved, imported or edited a
+    /// visit on the web, the phone never writes it again, even after the temporary desktop lock clears.
+    static func deskOwned(_ data: [String: Any]) -> Bool {
+        present(data["desktop_revision_id"]) || data["web_owned"] as? Bool == true || present(data["science_editors"])
+    }
+
+    /// Mirrors notPaused() in firebase/firestore.rules: users/{uid}.active == false. A missing profile
+    /// or field is not paused.
+    static func paused(_ profile: [String: Any]?) -> Bool {
+        profile?["active"] as? Bool == false
+    }
+
+    private static func present(_ value: Any?) -> Bool {
+        guard let value else { return false }
+        return !(value is NSNull)
     }
 }
 
@@ -160,12 +184,41 @@ extension ObservationDraft {
         return nil
     }
 
-    /// True for a visit started and left without entering anything, which is not worth keeping.
+    /// True for a visit started and left without entering anything, which is not worth keeping. Anything
+    /// the collector added (a photo, a recording, a lab analysis detail, a method for "Other") keeps it,
+    /// because removing an untouched visit also deletes its files without asking.
     var isUntouched: Bool {
-        !isCorrection && fieldCollectedAt == nil && site == nil && latitude == nil && testType == nil
-            && values.values.allSatisfy { $0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
-            && notes.isEmpty && airTemperature.isEmpty && organization.isEmpty
-            && [weatherCondition, waterClarity, flowCondition, precipitation, riparianBuffer].allSatisfy(\.isEmpty)
+        func blank(_ text: String) -> Bool { text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+        return !isCorrection && fieldCollectedAt == nil && labCompletedAt == nil
+            && site == nil && latitude == nil && longitude == nil && accuracyMeters == nil
+            && testType == nil && blank(testTypeOther) && blank(method) && blank(instrument)
+            && values.values.allSatisfy(blank)
+            && attachments.isEmpty
+            && analysisDetails.values.allSatisfy { $0 == AnalysisProvenance() }
+            && !labResultsPending
+            && blank(notes) && blank(airTemperature) && blank(organization) && blank(revisionNote)
+            && [weatherCondition, waterColor, waterClarity, flowCondition, precipitation, riparianBuffer].allSatisfy(blank)
+    }
+}
+
+/// What removing an unsubmitted visit from the phone does, so the question names the right copies.
+enum VisitRemoval: Equatable {
+    /// Never sent. Removing it deletes the only copy.
+    case onlyCopy
+    /// A send was tried but not confirmed. A copy may still reach the server and stay there as a draft.
+    case mayHaveArrived
+    /// The server confirmed a copy, or the lab continued it on the web.
+    case serverHasCopy
+    /// Being sent right now. Not removed until the send finishes.
+    case sending
+
+    var message: String {
+        switch self {
+        case .onlyCopy: "This visit has not been sent. Removing it deletes the only copy, and that can't be undone."
+        case .mayHaveArrived: "A send of this visit did not finish. If it reached the server, that copy stays in Collector as a draft. Removing it here deletes the copy on your phone."
+        case .serverHasCopy: "This removes the copy on your phone. The visit stays in Collector."
+        case .sending: SyncText.sendingNow
+        }
     }
 }
 
@@ -340,8 +393,21 @@ enum SyncRetrySchedule {
         return allowed
     }
 
+    /// Notification permission can be turned off in Settings while the app is closed. Called when the
+    /// app comes to the front, so the app never says reminders are on when they cannot show.
+    func refreshAuthorization() async -> Bool {
+        guard enabled else { return false }
+        if await center.authorized() { return true }
+        enabled = false
+        defaults.set(false, forKey: Self.enabledKey)
+        center.cancel(identifier: Self.identifier)
+        defaults.removeObject(forKey: Self.dueKey)
+        return false
+    }
+
     /// Keeps one reminder planned for the oldest unsent work, with the current count. Nothing unsent
-    /// cancels it. The due time stays put while the count changes, so editing never delays it.
+    /// cancels it. The due time stays put while the count changes, so editing never delays it. Once the
+    /// due time has passed that reminder has shown, so the next one is four hours later, never sooner.
     func update(unsentCount count: Int, now: Date = .now) {
         guard enabled, count > 0 else {
             center.cancel(identifier: Self.identifier)
@@ -349,8 +415,9 @@ enum SyncRetrySchedule {
             return
         }
         let stored = defaults.object(forKey: Self.dueKey) as? Date
-        let due = stored ?? now.addingTimeInterval(Self.unsentAfter)
-        if stored == nil { defaults.set(due, forKey: Self.dueKey) }
+        var due = stored ?? now.addingTimeInterval(Self.unsentAfter)
+        if due <= now { due = now.addingTimeInterval(Self.unsentAfter) }
+        if due != stored { defaults.set(due, forKey: Self.dueKey) }
         let text = Self.text(count: count)
         center.schedule(identifier: Self.identifier, title: text.title, body: text.body, after: due.timeIntervalSince(now))
     }

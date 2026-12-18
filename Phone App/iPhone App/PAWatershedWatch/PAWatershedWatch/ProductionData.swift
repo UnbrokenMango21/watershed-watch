@@ -676,10 +676,30 @@ enum SiteCatalogDecoder {
 }
 
 enum MobileModelContainer {
-    static func make(inMemory: Bool = false) throws -> ModelContainer {
-        let schema = Schema([LocalDraftEntity.self, LocalObservationEntity.self, LocalRevisionEntity.self, LocalSyncQueueEntity.self, LocalSiteEntity.self, LocalValidationFlagEntity.self, LocalAttachmentEntity.self, LocalDraftDeliveryEntity.self])
-        return try ModelContainer(for: schema, configurations: ModelConfiguration("PAWatershedWatch", schema: schema, isStoredInMemoryOnly: inMemory, allowsSave: true))
+    static let name = "PAWatershedWatch"
+
+    /// Every stored type. Adding a type or an optional or defaulted attribute is a lightweight change that
+    /// SwiftData migrates by itself when it opens an older store; FieldSyncTests proves it for the store
+    /// written by the previous release. Renaming or retyping a stored attribute needs a VersionedSchema
+    /// and a SchemaMigrationPlan instead.
+    static let schema = Schema([
+        LocalDraftEntity.self, LocalObservationEntity.self, LocalRevisionEntity.self, LocalSyncQueueEntity.self,
+        LocalSiteEntity.self, LocalValidationFlagEntity.self, LocalAttachmentEntity.self, LocalDraftDeliveryEntity.self,
+    ])
+
+    /// The production store keeps the location every earlier build used (Application Support). Tests pass
+    /// their own file.
+    static func configuration(inMemory: Bool = false, url: URL? = nil) -> ModelConfiguration {
+        if let url { return ModelConfiguration(name, schema: schema, url: url, allowsSave: true) }
+        return ModelConfiguration(name, schema: schema, isStoredInMemoryOnly: inMemory, allowsSave: true)
     }
+
+    static func make(inMemory: Bool = false, url: URL? = nil) throws -> ModelContainer {
+        try ModelContainer(for: schema, configurations: configuration(inMemory: inMemory, url: url))
+    }
+
+    /// Where the production store lives, for the recovery screen.
+    static var storeURL: URL { configuration().url }
 }
 
 private struct DraftPayload: Codable {
@@ -1316,8 +1336,9 @@ struct CreatedAccount {
             guard existing.get("collector_user_id") as? String == snapshot.ownerUID,
                   existing.get("event_id") as? String == snapshot.eventID.uuidString.lowercased()
             else { throw SyncFailure(problem: .refused, message: "This visit belongs to another account or event.") }
-            // The desktop lock: once the lab saves the visit on the web, the phone never writes it again.
-            if existing.get("desktop_revision_id") as? String != nil { throw SyncFailure.labEdited }
+            // The desktop lock: once the lab saves, imports or edits the visit on the web, the phone never
+            // writes it again. The rules refuse it too (deskOwned in firestore.rules).
+            if ServerOwnership.deskOwned(existing.data() ?? [:]) { throw SyncFailure.labEdited }
             if existing.get("status") as? String != (snapshot.correction ? "NEEDS_CORRECTION" : "DRAFT") { throw SyncFailure.labEdited }
             if existing.get("site_id") as? String != snapshot.siteID {
                 throw SyncFailure(problem: .refused, message: SyncText.siteFixed(nil))
@@ -1374,11 +1395,16 @@ struct CreatedAccount {
         }
     }
 
-    /// The rules give no reason for a refusal, so it is explained by reading what the server has now.
+    /// The rules give no reason for a refusal, so it is explained by reading what the server has now:
+    /// a visit the lab owns on the web is final, a paused account stops sending until it is restored.
     private func explain(_ error: Error, for snapshot: CanonicalSnapshot) async -> Error {
         guard (error as NSError).domain == FirestoreErrorDomain, SyncClassifier.failure(for: error).problem == .refused else { return error }
         let parent = try? await firestore.collection("submissions").document(snapshot.submissionID.uuidString.lowercased()).getDocument(source: .server)
-        if parent?.get("desktop_revision_id") as? String != nil { return SyncFailure.labEdited }
+        if let parent, parent.exists, ServerOwnership.deskOwned(parent.data() ?? [:]) { return SyncFailure.labEdited }
+        if let profile = try? await firestore.collection("users").document(snapshot.ownerUID).getDocument(source: .server),
+           ServerOwnership.paused(profile.data()) {
+            return SyncFailure.paused
+        }
         if parent?.exists == false, !snapshot.correction,
            let site = try? await firestore.collection("siteCatalog").document(snapshot.siteID).getDocument(source: .server),
            site.exists, site.get("active") as? Bool != true {
@@ -1443,12 +1469,14 @@ struct CreatedAccount {
             for document in snapshot.documents {
                 guard !document.metadata.hasPendingWrites, let id = UUID(uuidString: document.documentID),
                       let status = document.get("status") as? String else { continue }
-                let locked = document.get("desktop_revision_id") as? String != nil
+                // Desk-owned visits (desktop lock, web edit or import) are read-only on the phone.
+                let locked = ServerOwnership.deskOwned(document.data())
+                let deskDraft = document.get("desktop_revision_id") as? String != nil
                 let webSubmission = (document.get("mobile_app_version") as? String)?.hasPrefix("collector-web-") == true
                 if locked || webSubmission {
                     let revision = document.get("current_revision_no") as? Int ?? 0
                     let lastWebRevision = revision + (locked && status != "DRAFT" ? 1 : 0)
-                    let state: WorkflowState = locked ? .draft : WorkflowState.backend(status) ?? .draft
+                    let state: WorkflowState = deskDraft ? .draft : WorkflowState.backend(status) ?? .draft
                     Task { @MainActor in onWeb(id, lastWebRevision, state) }
                 }
                 guard Self.acknowledged.contains(status), let workflow = WorkflowState.backend(status) else { continue }
