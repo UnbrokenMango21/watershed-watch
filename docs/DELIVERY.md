@@ -147,11 +147,21 @@ Use the checkout prerequisites and browser dependencies above. Keep local public
 - Account deletion deletes only a purely personal phone draft: never saved on the web, not imported, no other editor. Any other draft of the person is kept with attribution redacted and an audit entry, like submitted science. **Owner decision:** keep and redact (current default) or reassign such drafts to a lab owner.
 - The desk sets a server-owned `web_owned` marker on every visit it creates or saves. The rules treat `web_owned`, `science_editors` or a desktop lock as desk-owned, so after the desk submits and a reviewer returns the visit, the phone can no longer start or resubmit N+1. Storage applies the same check. Phone-only visits are unchanged; both native apps already hand web-submitted visits to the web.
 - A paused profile (`active: false`) can no longer create, change or submit a visit or its files. **Owner decision:** whether an account without a profile or with an unverified email may keep recording from the phone. It still can.
-- Only one N+1 draft: a reviewer return and blocking validation now write `returned_at` equal to `updated_at`. The first phone correction batch must arrive while the parent is exactly as returned and move `updated_at`. Both apps already send that parent write. Visits returned before this change keep the old behaviour until resubmitted. Revision 1 must be the parent's current revision.
+- Correction drafts: see the round-2 entry below. The one-N+1 fence described here was replaced. Revision 1 must still be the parent's current revision.
 - Concurrent level changes are fenced on role and access version in the final transaction. The losing call fails instead of reporting success.
 - The publisher refuses an approval with no reviewer, or whose reviewer collected or edited the visit, before any ArcGIS write (`PUBLISH_FAILED`, `PUBLICATION_NOT_ELIGIBLE`).
 - Lab members now read attachment records and files, matching revisions and measurements, read only. `/import` uses the shared review area gate. The protected administrator address moved out of `profile/access.mjs` into the optional `PROTECTED_ADMIN_EMAILS` functions setting.
 - An invitation left APPLYING for 10 minutes can be marked failed on the People page. That changes no access. The administrator then checks the role and dismisses it.
+
+## December 18 • round-2 review fixes
+
+- Branch `chatgpt/workspace-release-hardening`. The round-2 review tests from `claude/review-round2` now live in `tests/phone-writes/` and `tests/account-deletion/`. CI runs them as `npm run test:phone-writes` and `npm run test:account-deletion` in the backend job.
+- The one-N+1 fence locked a volunteer out of a returned visit once a correction draft was on the server: both apps mint a new revision id after a reinstall, on a second phone, or after iOS New observation drops the local draft. The rules now let the collector start a new N+1 draft beside their own (the visit is not desk-owned, so every N+1 draft on it is theirs). The phone apps were not changed.
+- Two drafts no longer stop the lab. The collector callables (sheet rows, open, save) pick the newest open N+1 draft by creation time, then by id. A lab save marks the other open drafts `superseded_by` the draft it works in. They are kept unchanged, never deleted. Revision N and submitted revisions are not touched.
+- A revision is submitted only in the batch that points the parent at it, or while the parent still waits for exactly that revision number (older two-step builds). An older draft can no longer become a second submitted revision N+1.
+- Account deletion now also redacts the person's name in draft before-images of submitted visits, in messages they sent on other people's visits (collection-group query on `sender_uid`, also `internalNotes`) and in their site coordinate proposals, and deletes Storage files of a deleted personal draft. The collection-group query needs the `sender_uid` field overrides in `firebase/firestore.indexes.json`; they are not deployed.
+- Real people's email addresses were removed from the current tree. The identity scripts read the designated accounts from `PROTECTED_ADMIN_EMAILS` and `PROTECTED_REVIEWER_EMAILS`. Git history still holds the addresses.
+- The stuck-invitation test now checks the audit entry and that claims, profile and level are unchanged.
 
 ## December 18 • data-integrity review fixes
 
