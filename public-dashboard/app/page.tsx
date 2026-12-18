@@ -16,10 +16,10 @@ export default function HomePage() {
           <Photo id="wading-measurement" sizes="(max-width: 600px) 80vw, 100vw" className="ww-home-hero-photo" priority />
           <div className="ww-home-hero-copy">
             <h1 id="hero-title">How much water flows by in a second?</h1>
-            <p className="ww-home-lead">Depth and speed change from bank to bank. Penn State researchers measure both across a stream to work out its flow.</p>
+            <p className="ww-home-lead">Depth and speed change from bank to bank. Penn State researchers measure both across a stream to work out its flow. Each reading is a periodic sample from one site visit, published after independent review.</p>
             <div className="ww-actions">
-              <a href="#flow" className="ww-button ww-button-large ww-button-light">See what they measured</a>
-              <DashboardLink className="ww-text-link ww-text-link-light">Open the dashboard</DashboardLink>
+              <DashboardLink className="ww-button ww-button-large ww-button-light">Explore approved data</DashboardLink>
+              <a href="#flow" className="ww-text-link ww-text-link-light">See the flow samples</a>
             </div>
           </div>
           <p className="ww-home-hero-caption">Measuring across a stream in Central Pennsylvania</p>

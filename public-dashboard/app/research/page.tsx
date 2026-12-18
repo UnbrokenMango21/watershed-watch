@@ -61,11 +61,11 @@ export default function ResearchPage() {
       <section className="ww-wrap ww-section" id="data" aria-labelledby="data-title">
         <h2 id="data-title">Using the readings</h2>
         <div className="ww-columns">
-          <p>Each reading is one visit to one place. It is not a live sensor, and it can’t tell you whether water is safe to drink or swim in. For official assessments, see the EPA’s <a href="https://mywaterway.epa.gov/">How’s My Waterway</a>.</p>
+          <p>Each reading is a periodic sample from one visit to one place, shown with its sample date. It is not continuous monitoring, and it can’t tell you whether water is safe to drink or swim in. For official assessments, see the EPA’s <a href="https://mywaterway.epa.gov/">How’s My Waterway</a>.</p>
           <p>The download has every published reading as CSV files, with a data dictionary for the units. Names, notes and drafts are never published. <Link href="/privacy#published">Privacy</Link> lists what is.</p>
         </div>
         <div className="ww-actions">
-          <DashboardLink className="ww-button ww-button-large">Open the dashboard</DashboardLink>
+          <DashboardLink className="ww-button ww-button-large">Explore approved data</DashboardLink>
           <DatasetButton className="ww-text-button" />
         </div>
       </section>
