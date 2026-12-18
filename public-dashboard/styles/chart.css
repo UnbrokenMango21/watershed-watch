@@ -36,6 +36,8 @@
 .figure-line { fill: none; }
 .figure-box { fill-opacity: .16; stroke-width: 1; }
 .figure-mark { stroke: var(--surface); stroke-width: 1; }
+/* A qualified reading: placed by date under the axis, never at a value. */
+.figure-mark-hollow { fill: var(--surface); stroke-width: 1.6; }
 .figure-active { stroke: var(--ink); stroke-width: 2; }
 .figure-text { font-family: var(--font-ui); font-size: 12px; font-variant-numeric: tabular-nums; fill: var(--muted); }
 .figure [data-faded="true"] { opacity: .16; }
@@ -58,6 +60,7 @@
 .download-menu { position: relative; display: inline-flex; }
 .download-panel { position: absolute; z-index: 40; top: calc(100% + 6px); right: 0; width: min(290px, calc(100vw - 32px)); padding: 10px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface); box-shadow: var(--float-shadow); }
 @media (min-width: 961px) { .trend-panel .download-panel { top: auto; bottom: calc(100% + 6px); } }
+.download-panel[data-align="start"] { right: auto; left: 0; }
 .download-panel p { margin: 4px 8px; color: var(--muted); font-size: 12.5px; line-height: 1.4; }
 .download-panel ul { margin: 0 0 8px; padding: 0; list-style: none; }
 .download-panel li button { width: 100%; min-height: 40px; padding: 4px 8px; display: grid; grid-template-columns: 44px 1fr; align-items: center; gap: 8px; border: 0; border-radius: var(--radius-sm); background: transparent; color: var(--ink); font-size: 13px; line-height: 1.35; text-align: left; cursor: pointer; }

@@ -42,6 +42,8 @@ export function DownloadMenu({ chart, loadDataset, buttonClass }: { chart: Chart
   const [open, setOpen] = useState(false);
   const [problem, setProblem] = useState("");
   const [busy, setBusy] = useState(false);
+  // The panel opens toward the side with room, so it never runs off a narrow screen.
+  const [align, setAlign] = useState<"start" | "end">("end");
   const root = useRef<HTMLDivElement>(null), button = useRef<HTMLButtonElement>(null);
   const id = useId();
 
@@ -70,8 +72,12 @@ export function DownloadMenu({ chart, loadDataset, buttonClass }: { chart: Chart
   );
   return (
     <div className="download-menu" ref={root}>
-      <button ref={button} type="button" className={buttonClass} aria-expanded={open} aria-controls={id} onClick={() => { setProblem(""); setOpen((value) => !value); }}>Download</button>
-      <div id={id} className="download-panel" hidden={!open}>
+      <button ref={button} type="button" className={buttonClass} aria-expanded={open} aria-controls={id} onClick={() => {
+        const box = button.current?.getBoundingClientRect();
+        if (box) setAlign(box.right < Math.min(290, window.innerWidth - 32) + 8 ? "start" : "end");
+        setProblem(""); setOpen((value) => !value);
+      }}>Download</button>
+      <div id={id} className="download-panel" data-align={align} hidden={!open}>
         <p>This chart</p>
         <ul role="list">
           {item("PNG", "Picture for slides and documents", async () => { const { svg, width, height } = picture(); saveFile(await svgToPng(svg, width, height), "image/png", `${stem}.png`); })}

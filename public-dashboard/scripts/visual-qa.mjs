@@ -13,7 +13,12 @@ const viewports = [
   { name: "laptop-1440", width: 1440, height: 900 },
   { name: "tablet", width: 820, height: 1180 },
   { name: "iphone", width: 390, height: 844 },
+  { name: "iphone-375", width: 375, height: 812 },
 ];
+// Network charts and the chart download are exercised at these widths, each with the scrollWidth check.
+const chartViewports = new Set(["iphone-375", "laptop-1024", "laptop-1440"]);
+// Columns a chart's CSV must have, in this order. Matches LONG_HEADERS in lib/downloads/dataset.ts.
+const LONG_HEADERS = "visit_id,site_code,site_name,sample_date,parameter,value,unit,reporting_basis,qualifier,public_observation_id";
 const emptyPublicViews = {
   Central_PA_Watershed_Public_Sites: ["site_id", "site_code", "site_name", "latitude", "longitude"],
   Central_PA_Watershed_Public_Observations: ["observation_id", "site_id", "collected_at", "approved_at"],
@@ -198,6 +203,63 @@ async function assertWatershedLayerTool(page, viewportName, label) {
   }
 }
 
+/** Demo mode: the phosphate chart over time and by site, its keyboard and table alternatives, and its CSV download. */
+async function assertNetworkCharts(page, viewport, compact) {
+  const name = viewport.name;
+  try {
+    if (compact) await page.locator(".data-subview-tabs button", { hasText: "Charts" }).click();
+    else await page.locator(".center-view-tabs button", { hasText: "Charts" }).click();
+    const stage = page.locator(".network-chart-stage");
+    await page.locator(".network-select select").waitFor({ state: "visible", timeout: 30000 });
+    await page.locator(".network-select select").selectOption("phosphate");
+    await stage.locator(".figure-mark").first().waitFor({ state: "visible", timeout: 30000 });
+
+    // Over time: the qualified demo reading is a hollow mark, explained in the notes, and the figure takes the keyboard.
+    if ((await stage.locator(".figure-mark-hollow").count()) < 1) failures.push(`${name}/charts: the qualified reading is not marked`);
+    if (!/qualifier/.test(await page.locator(".figure-notes").innerText())) failures.push(`${name}/charts: no note explains qualified readings`);
+    if (!/\(mg\/L as P\)/.test(await stage.locator("svg").innerHTML())) failures.push(`${name}/charts: the value axis has no unit`);
+    await stage.locator(".figure").focus();
+    await page.keyboard.press("ArrowRight");
+    const announced = (await stage.locator(".figure p[aria-live]").innerText()).trim();
+    if (!announced) failures.push(`${name}/charts: arrow keys do not announce a reading`);
+    assertNoDocumentOverflow(name, await collectLayoutMetrics(page), "charts-time");
+    await page.screenshot({ path: `${outDir}/${name}-charts-time.png`, fullPage: false });
+
+    // Compare sites: rows from siteMedians with n and the count left out of the median, and a table alternative.
+    await page.locator(".network-seg button", { hasText: "Compare sites" }).click();
+    await stage.locator("svg text", { hasText: "not in median" }).first().waitFor({ state: "attached", timeout: 15000 })
+      .catch(() => failures.push(`${name}/charts: site comparison does not show the excluded count`));
+    if ((await stage.locator("svg text", { hasText: /^n = \d+/ }).count()) < 2) failures.push(`${name}/charts: site comparison does not show n per site`);
+    assertNoDocumentOverflow(name, await collectLayoutMetrics(page), "charts-sites");
+    await page.screenshot({ path: `${outDir}/${name}-charts-sites.png`, fullPage: false });
+    await page.locator(".network-seg button", { hasText: "Table" }).click();
+    if ((await page.locator(".network-table thead th", { hasText: "Not in median" }).count()) !== 1) failures.push(`${name}/charts: site table has no "Not in median" column`);
+    assertNoDocumentOverflow(name, await collectLayoutMetrics(page), "charts-table");
+    await page.locator(".network-seg button", { hasText: "Chart" }).first().click();
+
+    // Download: the panel stays on screen and the CSV has the stable public columns, the qualifier and nothing private.
+    await page.locator(".network-toolbar .network-action", { hasText: "Download" }).click();
+    const panel = page.locator(".network-toolbar .download-panel");
+    await panel.waitFor({ state: "visible", timeout: 10000 });
+    const box = await panel.boundingBox();
+    if (!box || box.x < 0 || box.x + box.width > viewport.width + 1) failures.push(`${name}/charts: download panel runs off screen (${box ? `${Math.round(box.x)}..${Math.round(box.x + box.width)}` : "hidden"})`);
+    assertNoDocumentOverflow(name, await collectLayoutMetrics(page), "charts-download");
+    await page.screenshot({ path: `${outDir}/${name}-charts-download.png`, fullPage: false });
+    const [download] = await Promise.all([page.waitForEvent("download", { timeout: 15000 }), panel.locator("button", { hasText: "Readings in this chart" }).click()]);
+    const csv = await fs.readFile(await download.path(), "utf8");
+    const [header, ...rows] = csv.trimEnd().split("\r\n");
+    if (header !== LONG_HEADERS) failures.push(`${name}/charts: CSV columns changed: ${header}`);
+    if (!download.suggestedFilename().startsWith("demo-data-")) failures.push(`${name}/charts: demo CSV is not named as demo data (${download.suggestedFilename()})`);
+    if (!rows.length || !rows.every((row) => row.split(",")[4] === "phosphate")) failures.push(`${name}/charts: CSV has rows other than this chart's readings`);
+    if (!rows.some((row) => row.split(",")[8] === "<")) failures.push(`${name}/charts: CSV lost the qualifier`);
+    if (/collector|reviewer|@|uid|note/i.test(csv)) failures.push(`${name}/charts: CSV contains a non-public field`);
+    if (!rows.every((row) => /^\d{4}-\d{2}-\d{2}$/.test(row.split(",")[3]))) failures.push(`${name}/charts: CSV dates are not ISO 8601`);
+  } catch (error) {
+    failures.push(`${name}/charts: ${error instanceof Error ? error.message.split("\n")[0] : error}`);
+  }
+  if (!compact) await page.locator(".center-view-tabs button", { hasText: "Map" }).click().catch(() => undefined);
+}
+
 for (const viewport of viewports) {
   const page = await browser.newPage({ viewport: { width: viewport.width, height: viewport.height } });
   const queriedPublicViews = mode === "empty" ? await serveEmptyPublicViews(page) : null;
@@ -290,6 +352,8 @@ for (const viewport of viewports) {
     assertNoDocumentOverflow(viewport.name, dataMetrics, "data");
     if (compact) await assertCompactSurfaceFillsWorkspace(page, viewport.name, ".trend-panel", "time-series");
     await page.screenshot({ path: `${outDir}/${viewport.name}-data.png`, fullPage: false });
+
+    if (chartViewports.has(viewport.name)) await assertNetworkCharts(page, viewport, compact);
 
     if (compact) await page.getByRole("button", { name: "Map", exact: true }).click();
     await waitForMapStable(page, viewport.name);
