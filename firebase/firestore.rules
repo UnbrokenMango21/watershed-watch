@@ -83,13 +83,34 @@ service cloud.firestore {
         && get(profile).data.get('lab_access', false) == true;
     }
 
+    // A paused account (users/{uid}.active == false) keeps reading its own records but cannot
+    // create, change or submit a visit. An account with no profile yet is not refused here: the
+    // phone apps let unverified volunteers record before finishing a profile (see docs/DELIVERY.md,
+    // a policy decision left to the project owner).
+    function notPaused() {
+      let profile = /databases/$(database)/documents/users/$(uid());
+      return !exists(profile) || get(profile).data.get('active', true) != false;
+    }
+
+    // Once the lab has touched a visit on the web, the phone never writes it again, even after the
+    // desk submits and the temporary desktop lock is cleared. `web_owned` and `science_editors` are
+    // written only by the server (collector create and update keys exclude them), so a collector
+    // cannot set or clear either. `science_editors` also covers visits desk-edited before
+    // `web_owned` existed and spreadsheet imports.
+    function deskOwned(data) {
+      return data.get('desktop_revision_id', null) != null
+        || data.get('web_owned', false) == true
+        || data.get('science_editors', null) != null;
+    }
+
     // After a desktop save an old, offline phone must never replace the lab's work.
     function phoneCanWrite(submissionId) {
       // Check the committed parent of a single write or a batched native draft.
       // Parent writes cannot change an owner or clear a server-owned desktop lock.
       let parent = getAfter(submissionPath(submissionId)).data;
       return signedIn() && parent.collector_user_id == uid()
-        && parent.get('desktop_revision_id', null) == null;
+        && !deskOwned(parent)
+        && notPaused();
     }
 
     function canReadSubmission(submissionId) {
@@ -354,10 +375,26 @@ service cloud.firestore {
         && validSchemaProgression(parent.schema_version, request.resource.data.schema_version)
         && nonEmptyString(request.resource.data.mobile_app_version)
         && (
-          (parent.status == "DRAFT" && request.resource.data.revision_no == 1)
+          (parent.status == "DRAFT" && request.resource.data.revision_no == 1
+            && revisionId == parent.current_revision_id)
           || (parent.status == "NEEDS_CORRECTION"
-            && request.resource.data.revision_no == parent.current_revision_no + 1)
+            && request.resource.data.revision_no == parent.current_revision_no + 1
+            && firstCorrectionDraft(submissionId))
         );
+    }
+
+    // At most one open N+1 draft. The phone apps create the correction draft in the same batch as a
+    // parent `updated_at` write. The first such batch is allowed only while the parent is exactly as
+    // the reviewer returned it (updated_at == reviewed_at); that batch moves updated_at forward, so
+    // a second N+1 create fails. Later saves of the same draft are revision updates, not creates.
+    // Concurrent batches both write the parent, so Firestore serializes them and only one passes.
+    function firstCorrectionDraft(submissionId) {
+      let before = get(submissionPath(submissionId)).data;
+      let after = getAfter(submissionPath(submissionId)).data;
+      return before.get('reviewed_at', null) is timestamp
+        && before.get('updated_at', null) is timestamp
+        && before.updated_at <= before.reviewed_at
+        && after.updated_at == request.time;
     }
 
     function validSchemaProgression(previous, next) {
@@ -583,6 +620,7 @@ service cloud.firestore {
 
     match /submissions/{submissionId} {
       allow create: if signedIn()
+        && notPaused()
         && request.resource.data.collector_user_id == uid()
         && request.resource.data.submission_id == submissionId
         && request.resource.data.status == "DRAFT"
@@ -622,7 +660,8 @@ service cloud.firestore {
           || isReviewer());
 
       allow update: if signedIn()
-        && resource.data.get('desktop_revision_id', null) == null
+        && !deskOwned(resource.data)
+        && notPaused()
         && resource.data.collector_user_id == uid()
         && request.resource.data.collector_user_id == resource.data.collector_user_id
         && request.resource.data.submission_id == resource.data.submission_id
@@ -668,8 +707,9 @@ service cloud.firestore {
             && revisionIsDraft(submissionId, revisionId);
         }
 
+        // Lab members read attachment records with the revision and measurements they belong to.
         match /attachments/{attachmentId} {
-          allow read: if canReadSubmission(submissionId);
+          allow read: if canReadSubmission(submissionId) || labMember();
 
           allow create, update: if phoneCanWrite(submissionId)
             && revisionIsDraft(submissionId, revisionId)

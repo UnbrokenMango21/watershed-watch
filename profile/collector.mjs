@@ -118,6 +118,7 @@ function createDraft(tx, db, uid, rev, readings, now, source) {
     mobile_app_version: rev.mobile_app_version,
     schema_version: rev.schema_version,
     science_editors: [uid],
+    web_owned: true,
     collector_stage: rev.collection_stage,
     ...(source ? { import_source: source } : {}),
   });
@@ -252,6 +253,9 @@ async function saveVisit({ tx, db, account, data, now }) {
     updated_at: now,
     collector_stage: revision.collection_stage,
     desktop_revision_id: submitting ? null : r.id,
+    // Server-owned and never cleared: the phone rules refuse any later write to this visit, also
+    // after submit clears the temporary desktop lock and a reviewer returns it for correction.
+    web_owned: true,
     science_editors: [...new Set([...(parent.science_editors ?? []), uid])],
     ...(submitting || parent.status === 'DRAFT' ? { latest_collected_at: revision.collected_at } : {}),
   };

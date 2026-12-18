@@ -75,6 +75,19 @@ function draftSubmission(overrides = {}) {
   };
 }
 
+// A visit as a reviewer returned it: the review decision writes reviewed_at and updated_at together.
+function returnedSubmission(overrides = {}) {
+  return draftSubmission({ status: 'NEEDS_CORRECTION', reviewed_at: nowString(), updated_at: nowString(), ...overrides });
+}
+
+// Both phone apps create a correction draft in one batch with a parent updated_at write.
+function createCorrection(db, ref, data) {
+  const batch = writeBatch(db);
+  batch.update(doc(db, `submissions/${submissionId}`), { updated_at: serverTimestamp() });
+  batch.set(ref, data);
+  return batch.commit();
+}
+
 function draftRevision(overrides = {}) {
   return {
     revision_id: revisionId,
@@ -654,12 +667,14 @@ test('ADMIN browser also uses the server review path and cannot write workflow d
 });
 
 test('collector can create a correction revision only when parent is NEEDS_CORRECTION', async () => {
-  await seed(`submissions/${submissionId}`, draftSubmission({ status: 'NEEDS_CORRECTION' }));
+  await seed(`submissions/${submissionId}`, returnedSubmission());
   const db = env.authenticatedContext('collector-a').firestore();
-  await assertSucceeds(setDoc(
-    doc(db, `submissions/${submissionId}/revisions/${correctionRevisionId}`),
-    draftRevision({ revision_id: correctionRevisionId, revision_no: 2 })
-  ));
+  const correction = doc(db, `submissions/${submissionId}/revisions/${correctionRevisionId}`);
+  // A correction draft created without the parent write the apps always send is refused.
+  await assertFails(setDoc(correction, draftRevision({ revision_id: correctionRevisionId, revision_no: 2 })));
+  await assertSucceeds(createCorrection(db, correction, draftRevision({ revision_id: correctionRevisionId, revision_no: 2 })));
+  // Later saves of the same draft are updates.
+  await assertSucceeds(createCorrection(db, correction, draftRevision({ revision_id: correctionRevisionId, revision_no: 2, field_notes_original: 'Second save' })));
 });
 
 test('default-deny blocks unknown top-level collection writes', async () => {
@@ -772,14 +787,14 @@ test('a correction follows its observation contract: no downgrade to 0.1.0, lega
   const db = env.authenticatedContext('collector-a').firestore();
   const correction = doc(db, `submissions/${submissionId}/revisions/${correctionRevisionId}`);
   const { water_color, flow_condition, collection_stage, ...legacyShape } = draftRevision({ revision_id: correctionRevisionId, revision_no: 2, schema_version: '0.1.0' });
-  await seed(`submissions/${submissionId}`, draftSubmission({ status: 'NEEDS_CORRECTION' }));
-  await assertFails(setDoc(correction, legacyShape));
-  await seed(`submissions/${submissionId}`, draftSubmission({ status: 'NEEDS_CORRECTION', schema_version: '0.1.0' }));
-  await assertSucceeds(setDoc(correction, legacyShape));
+  await seed(`submissions/${submissionId}`, returnedSubmission());
+  await assertFails(createCorrection(db, correction, legacyShape));
+  await seed(`submissions/${submissionId}`, returnedSubmission({ schema_version: '0.1.0' }));
+  await assertSucceeds(createCorrection(db, correction, legacyShape));
   await env.clearFirestore();
   await seed(`siteCatalog/${siteId}`, { site_id: siteId, active: true });
-  await seed(`submissions/${submissionId}`, draftSubmission({ status: 'NEEDS_CORRECTION', schema_version: '0.1.0' }));
-  await assertSucceeds(setDoc(correction, draftRevision({ revision_id: correctionRevisionId, revision_no: 2 })));
+  await seed(`submissions/${submissionId}`, returnedSubmission({ schema_version: '0.1.0' }));
+  await assertSucceeds(createCorrection(db, correction, draftRevision({ revision_id: correctionRevisionId, revision_no: 2 })));
 });
 
 test('legacy 0.1.0 measurements still require an instrument; 0.2.0 measurements do not', async () => {
@@ -859,13 +874,13 @@ test('a mutable 0.2.0 draft may move forward to 0.3.0; submitted revisions and d
   // Corrections move older observations forward to 0.3.0, never a 0.3.0 observation back.
   const correction = doc(db, `submissions/${submissionId}/revisions/${correctionRevisionId}`);
   for (const previous of ['0.1.0', '0.2.0']) {
-    await seed(`submissions/${submissionId}`, draftSubmission({ status: 'NEEDS_CORRECTION', schema_version: previous }));
-    await assertSucceeds(setDoc(correction, v3Revision({ revision_id: correctionRevisionId, revision_no: 2 })));
+    await seed(`submissions/${submissionId}`, returnedSubmission({ schema_version: previous }));
+    await assertSucceeds(createCorrection(db, correction, v3Revision({ revision_id: correctionRevisionId, revision_no: 2 })));
     await env.withSecurityRulesDisabled(async (ctx) => deleteDoc(doc(ctx.firestore(), `submissions/${submissionId}/revisions/${correctionRevisionId}`)));
   }
-  await seed(`submissions/${submissionId}`, draftSubmission({ status: 'NEEDS_CORRECTION', schema_version: '0.3.0' }));
-  await assertFails(setDoc(correction, draftRevision({ revision_id: correctionRevisionId, revision_no: 2 })));
-  await assertSucceeds(setDoc(correction, v3Revision({ revision_id: correctionRevisionId, revision_no: 2 })));
+  await seed(`submissions/${submissionId}`, returnedSubmission({ schema_version: '0.3.0' }));
+  await assertFails(createCorrection(db, correction, draftRevision({ revision_id: correctionRevisionId, revision_no: 2 })));
+  await assertSucceeds(createCorrection(db, correction, v3Revision({ revision_id: correctionRevisionId, revision_no: 2 })));
 });
 
 test('ORP is retired for new 0.3.0 observations but kept for readings carried forward from earlier contracts', async () => {
