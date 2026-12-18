@@ -88,7 +88,7 @@ console.log(`File: ${basename(file)}  sheet: ${sheet}  sha256: ${fileSha256.slic
 console.log(`Rows: ${plan.summary?.rows ?? '?'}  ready: ${plan.summary?.ready ?? 0}  measurements: ${plan.summary?.measurements ?? 0}`);
 if (plan.summary) for (const [s, n] of Object.entries(plan.summary.perSite)) console.log(`  ${s}: ${n}`);
 console.log(`Below-detection entries recovered: ${[...belowDetection.values()].reduce((n, s) => n + s.size, 0)}`);
-for (const w of plan.warnings) console.log(`WARN  ${w}`);
+for (const w of [...(belowDetection.warnings ?? []), ...plan.warnings]) console.log(`WARN  ${w}`);
 for (const e of plan.errors) console.log(`ERROR ${e}`);
 if (plan.errors.length) { console.log('Nothing written. Fix the errors above and run again.'); process.exit(1); }
 if (flag('--show')) console.log(JSON.stringify(plan.records.slice(0, Number(opt('--show')) || 1), null, 2));

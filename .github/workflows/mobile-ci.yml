@@ -61,7 +61,11 @@ jobs:
       - name: Membership, reviewer access, coordinate proposal and discussion integration
         run: npx firebase emulators:exec --project central-pa-watershed-dev --only firestore,auth "npm run test:profile"
       - name: Lab workspace access, spreadsheet rules and both workbook import paths
-        run: npx firebase emulators:exec --project demo-watershed-collector --only firestore,auth "npm run test:collector"
+        run: npx firebase emulators:exec --project demo-watershed-collector --only firestore,auth "npm run test:collector && npm run test:data-integrity"
+      - name: Independent security review, rules and Storage
+        run: npx firebase emulators:exec --project demo-watershed-collector --only firestore,storage "REVIEW_STORAGE=1 node --test tests/review/security_rules.test.mjs"
+      - name: Independent security review, membership, collector, deletion and publisher paths
+        run: npx firebase emulators:exec --project demo-watershed-collector --only firestore,auth "node --test tests/review/security_callables.test.mjs"
 
   web:
     name: QC reviewer web app

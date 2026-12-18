@@ -18,8 +18,10 @@ test('typing keeps the entered unit and never changes the original row', () => {
   assert.deepEqual(start.readings, {});
   assert.equal(a.readings.NITRATE_MG_L.unit, 'mg-no3-l');
   assert.equal(a.readings.NITRATE_MG_L.stage, 'LAB');
-  const b = put(a, 'NITRATE_MG_L', '7');
-  assert.equal(b.readings.NITRATE_MG_L.unit, 'mg-no3-l', 'a new number keeps the recorded basis');
+  assert.match(editCell(a, column('NITRATE_MG_L'), '7', { columns }).error, /recorded Nitrate in mg\/L as NO₃.*Type the unit/,
+    'a bare number under a heading in another basis is refused, never silently moved to either basis');
+  const b = put(a, 'NITRATE_MG_L', '7 mg/L as NO3');
+  assert.equal(b.readings.NITRATE_MG_L.unit, 'mg-no3-l', 'a number with its unit keeps the recorded basis');
   assert.equal(cellText(b, column('NITRATE_MG_L')), '7 mg/L as NO₃');
   assert.ok(Math.abs(cellKey(b, column('NITRATE_MG_L')) - (7 * 14) / 62) < 1e-12);
   assert.equal(put(b, 'NITRATE_MG_L', '').readings.NITRATE_MG_L, undefined);

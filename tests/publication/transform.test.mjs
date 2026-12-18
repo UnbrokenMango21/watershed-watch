@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { assertPublicationEligibility, buildPublicationBundle, PublicationEligibilityError } from '../../publication/transform.mjs';
 
-const submission = { submission_id: 'submission-1', event_id: 'event-1', collector_user_id: 'collector-private', site_id: 'site-1', status: 'APPROVED', current_revision_id: 'revision-2', current_revision_no: 2, review_decision: 'APPROVE', reviewed_revision_id: 'revision-2', reviewed_at: new Date('2026-08-16T16:00:00Z'), overall_quality_score: 92.3333, warning_flag_count: 4, validation_rules_version: '0.1.0', quality_algorithm_version: '0.1.0', schema_version: '0.1.0', mobile_app_version: '0.1.0' };
+const submission = { submission_id: 'submission-1', event_id: 'event-1', collector_user_id: 'collector-private', site_id: 'site-1', status: 'APPROVED', current_revision_id: 'revision-2', current_revision_no: 2, review_decision: 'APPROVE', reviewed_revision_id: 'revision-2', reviewer_user_id: 'reviewer-private', reviewed_at: new Date('2026-08-16T16:00:00Z'), overall_quality_score: 92.3333, warning_flag_count: 4, validation_rules_version: '0.1.0', quality_algorithm_version: '0.1.0', schema_version: '0.1.0', mobile_app_version: '0.1.0' };
 const revision = { revision_id: 'revision-2', revision_no: 2, submission_id: 'submission-1', event_id: 'event-1', collector_user_id: 'collector-private', site_id: 'site-1', revision_status: 'SUBMITTED', collected_at: new Date('2026-08-16T14:30:00Z'), latitude: 40.7934, longitude: -77.86, gps_accuracy_m: 4.2, site_distance_m: 3.1, data_collected_by: 'Student/researcher', test_type: 'In-situ / Field Instrument', method_name: 'Field meter', instrument_name: 'Multiparameter sonde', weather_condition: 'CLEAR', temp_entered_value: 20, temp_entered_unit: 'C', temp_c: 20, temp_f: 68, schema_version: '0.1.0', mobile_app_version: '0.1.0' };
 const site = { publication_approved: true, site_id: 'site-1', site_code: 'WB-001', site_name_display: 'Spring Creek at Example Reach', county: 'Centre', watershed_name: 'Spring Creek', latitude: 40.793, longitude: -77.861, active: true, updated_at: new Date('2026-08-16T12:00:00Z') };
 const measurements = [
@@ -99,4 +99,13 @@ test('ORP retired from 0.3.0 still publishes for an approved historical record',
   const bundle = buildPublicationBundle({ submission, revision, site, measurements: [...measurements, orp] });
   assert.equal(bundle.observationFeature.attributes.orp_mv, -122.4);
   assert.equal(bundle.measurements.find((row) => row.attributes.parameter_code === 'ORP_MV').attributes.display_name, 'ORP');
+});
+
+test('the publisher fails closed unless an independent reviewer approved the revision', () => {
+  assert.throws(() => buildPublicationBundle({ submission: { ...submission, reviewer_user_id: undefined }, revision, site, measurements }), /does not record a reviewer/);
+  assert.throws(() => buildPublicationBundle({ submission: { ...submission, reviewer_user_id: '' }, revision, site, measurements }), /does not record a reviewer/);
+  assert.throws(() => buildPublicationBundle({ submission: { ...submission, reviewer_user_id: 'collector-private' }, revision, site, measurements }), /collected this observation/);
+  assert.throws(() => buildPublicationBundle({ submission: { ...submission, reviewer_user_id: 'revision-author' }, revision: { ...revision, collector_user_id: 'revision-author' }, site, measurements }), /collected this observation/);
+  assert.throws(() => buildPublicationBundle({ submission: { ...submission, science_editors: ['lab-editor', 'reviewer-private'] }, revision, site, measurements }), PublicationEligibilityError);
+  assert.doesNotThrow(() => buildPublicationBundle({ submission: { ...submission, science_editors: ['lab-editor'] }, revision, site, measurements }));
 });

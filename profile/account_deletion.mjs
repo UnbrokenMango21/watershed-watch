@@ -1,7 +1,13 @@
 // Self-service account deletion (App Store Review Guideline 5.1.1(v)).
 //
 // Policy decided by the project owner on 2026-11-28: submitted science stays, the person does not.
-// - Never-submitted drafts are personal work in progress and are deleted with their subcollections.
+// - Only purely personal phone drafts are deleted with their subcollections: status DRAFT, never
+//   saved on the web (no desktop lock, no web_owned marker, no web app version), not staged from a
+//   spreadsheet (no import source or batch) and edited by nobody else (science_editors empty or only
+//   the owner). Shared lab work is never deleted: a draft the lab saved, imported or added results
+//   to is kept, with the same attribution redaction and an audit entry as a submitted record.
+//   Keeping and redacting is the safe default; reassigning such drafts to a lab owner instead is a
+//   decision left to the project owner (see docs/DELIVERY.md, 2026-12-18).
 // - Submitted records keep every measurement, timestamp, location and validation/review result.
 //   Only personal attribution is redacted: `data_collected_by` becomes "Former volunteer" and
 //   `collector_organization` is cleared on each revision; the collector's own discussion messages
@@ -33,29 +39,59 @@ export function parseDeletionRequest(data) {
   if (data.confirm !== CONFIRMATION) fail('failed-precondition', 'Confirm account deletion to continue.');
 }
 
-async function redactSubmission({ db, submission, uid, serverTimestamp }) {
+/** A draft only the deleted person ever wrote, from a phone. Anything else is shared lab work. */
+export function personalPhoneDraft(submission, uid) {
+  const editors = Array.isArray(submission.science_editors) ? submission.science_editors : [];
+  return submission.status === 'DRAFT'
+    && submission.collector_user_id === uid
+    && !submission.desktop_revision_id
+    && submission.web_owned !== true
+    && !String(submission.mobile_app_version ?? '').startsWith('collector-web-')
+    && !submission.import_source
+    && !submission.import_batch_id
+    && editors.every((editor) => editor === uid);
+}
+
+async function commitInChunks(db, writes) {
+  for (let i = 0; i < writes.length; i += 400) {
+    const batch = db.batch();
+    for (const write of writes.slice(i, i + 400)) write(batch);
+    await batch.commit();
+  }
+}
+
+async function redactSubmission({ db, submission, uid, serverTimestamp, keptDraft = false }) {
   const revisions = await submission.ref.collection('revisions').get();
   const messages = await submission.ref.collection('messages').where('sender_uid', '==', uid).get();
-  const batch = db.batch();
+  // Older desk saves kept attribution in their private before-images; remove it there too.
+  const history = keptDraft ? await submission.ref.collection('draftHistory').get() : { docs: [] };
+  const writes = [];
   for (const revision of revisions.docs) {
-    batch.update(revision.ref, {
+    writes.push((batch) => batch.update(revision.ref, {
       data_collected_by: REDACTED_COLLECTOR,
       collector_organization: null,
       privacy_redacted_at: serverTimestamp(),
-    });
+    }));
   }
   for (const message of messages.docs) {
-    batch.update(message.ref, { sender_display_name: REDACTED_COLLECTOR, privacy_redacted_at: serverTimestamp() });
+    writes.push((batch) => batch.update(message.ref, { sender_display_name: REDACTED_COLLECTOR, privacy_redacted_at: serverTimestamp() }));
   }
-  batch.set(submission.ref.collection('audit').doc(), {
+  for (const entry of history.docs) {
+    const before = entry.get('revision');
+    if (before && (before.data_collected_by != null || before.collector_organization != null))
+      writes.push((batch) => batch.update(entry.ref, { 'revision.data_collected_by': REDACTED_COLLECTOR, 'revision.collector_organization': null }));
+  }
+  writes.push((batch) => batch.set(submission.ref.collection('audit').doc(), {
     action: 'PRIVACY_REDACTION',
     actor: 'system',
-    reason: 'Collector deleted their account; personal attribution removed, science retained.',
+    reason: keptDraft
+      ? 'Collector deleted their account; personal attribution removed, shared lab draft kept.'
+      : 'Collector deleted their account; personal attribution removed, science retained.',
     revisions_redacted: revisions.size,
     messages_redacted: messages.size,
     created_at: serverTimestamp(),
-  });
-  await batch.commit();
+  }));
+  await commitInChunks(db, writes);
   return { revisions: revisions.size, messages: messages.size };
 }
 
@@ -73,11 +109,11 @@ export async function deleteOwnAccount({ db, auth, uid, role, data, serverTimest
   const owned = await db.collection('submissions').where('collector_user_id', '==', uid).get();
   let draftsDeleted = 0, submissionsRedacted = 0;
   for (const submission of owned.docs) {
-    if (submission.get('status') === 'DRAFT') {
+    if (personalPhoneDraft(submission.data(), uid)) {
       await db.recursiveDelete(submission.ref);
       draftsDeleted += 1;
     } else {
-      await redactSubmission({ db, submission, uid, serverTimestamp });
+      await redactSubmission({ db, submission, uid, serverTimestamp, keptDraft: submission.get('status') === 'DRAFT' });
       submissionsRedacted += 1;
     }
   }

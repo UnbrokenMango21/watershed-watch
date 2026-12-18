@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import { rowsFromBuffer, batchIdFor, companionBelowDetection, countBelowDetection } from '../workbook/io.mjs';
-import { buildImportPlan, mapColumns } from '../workbook/engine.mjs';
+import { buildImportPlan, calendarDay, mapColumns } from '../workbook/engine.mjs';
 import { decode, catalogSites, workbookSites, suggest, mappedSites } from './workbook_import.mjs';
 import { checkDay, indexVisits } from '../workbook/visits.mjs';
 import { editable, fail, only, text } from './collector_science.mjs';
@@ -81,7 +81,7 @@ export async function collectorImport({ db, data, now, uid, accessFor, createDra
     const d = row[dateColumn];
     const siteId = mapped.find((s) => s.workbook_site_id === String(row[siteColumn] ?? '').trim())?.site_id;
     if (!siteId || !d) continue;
-    const key = siteId + '|' + (d instanceof Date ? d.toISOString().slice(0, 10) : String(d).trim());
+    const key = siteId + '|' + (calendarDay(d) ?? String(d).trim());
     const previous = rowKeys.get(key);
     if (previous)
       for (const n of [previous, index + 1])
@@ -118,6 +118,7 @@ export async function collectorImport({ db, data, now, uid, accessFor, createDra
     return {
       records,
       belowDetectionCount: countBelowDetection(belowDetection),
+      notices: belowDetection.warnings,
       issues: [...issues]
         .sort(([a], [b]) => a - b)
         .map(([row, messages]) => ({ row, message: messages.join(' ') })),
