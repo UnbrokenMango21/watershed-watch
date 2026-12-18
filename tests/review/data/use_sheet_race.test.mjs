@@ -40,7 +40,7 @@ const start = async (visits) => {
   return h;
 };
 
-test('[finding 1] the save echo arriving before the save call returns must not leave the row without a version', async () => {
+test('the save echo arriving before the save call returns keeps the new version and does not flash', async () => {
   const server = fakeServer([wire('v1', 'ver1', payload({ PH: [7.1, 'ph-standard'] }))]);
   const h = await start([visit('v1', 1)]);
   assert.equal(h.current.base.get('v1').version, 'ver1');

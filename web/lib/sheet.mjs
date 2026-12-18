@@ -3,9 +3,9 @@
 // entered value: units are shown when they differ from the column, and only sorting, filtering, checks
 // and exports use the catalog's conversion factors.
 
+import { resultMark } from './qualifier.mjs';
+
 const NUMBER = /^[+-]?(?:(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?$/i;
-const BELOW = /^(?:bdl|nd|<.*)$/i;
-const MISSING = /^(?:na|n\/a|no data|-|--)$/i;
 
 export const SHEET_UNITS = {
   'ph-standard': '', 'mg-o2-l': 'mg/L', 'umol-o2-l': 'µmol/L', percent: '%', 'us-cm': 'µS/cm', 'ms-cm': 'mS/cm', 's-m': 'S/m',
@@ -81,6 +81,24 @@ export function cellText(science, column, columns = [], siteName = '') {
   return unit && unit !== column.unit ? `${value} ${SHEET_UNITS[unit] ?? unit}` : String(value);
 }
 
+/**
+ * An entered temperature in another unit for an export, rounded to the places it was entered with plus
+ * one (a tenth of a °F is about 0.06 °C), so 70.3 °F exports as 21.28 °C, not 21.277777777777779.
+ */
+export function convertTemperature(value, from, to) {
+  const n = Number(value);
+  if (!from || from === to) return n;
+  const places = (String(value).toLowerCase().split('e')[0].split('.')[1] ?? '').length + 1;
+  const converted = from === 'F' ? ((n - 32) * 5) / 9 : (n * 9) / 5 + 32;
+  return Number(converted.toFixed(Math.min(places, 6)));
+}
+
+/** The Date and Time cells of an export. Time is empty when only the date was recorded, never 00:00. */
+export const exportDateTime = (collected) => {
+  const text = String(collected ?? '');
+  return [text.slice(0, 10), text.length > 10 ? text.slice(11, 16) : null];
+};
+
 /** Comparable number or lowercase text; null for an empty cell. */
 export function cellKey(science, column, columns, siteName) {
   if (column.kind === 'reading') {
@@ -102,6 +120,7 @@ function parseDate(raw) {
     : [us[3].length === 2 ? '20' + us[3] : us[3], us[1], us[2],
        us[4] && us[6] ? String((Number(us[4]) % 12) + (/pm/i.test(us[6]) ? 12 : 0)) : us[4], us[5]];
   const pad = (x) => String(x).padStart(2, '0');
+  if (us?.[6] && (Number(us[4]) < 1 || Number(us[4]) > 12)) return null; // "13:30 AM" is not a time.
   const check = new Date(Date.UTC(Number(y), Number(mo) - 1, Number(d)));
   if (check.getUTCMonth() !== Number(mo) - 1 || check.getUTCDate() !== Number(d) || Number(h ?? 0) > 23 || Number(min ?? 0) > 59) return null;
   return `${y}-${pad(mo)}-${pad(d)}${h == null ? '' : `T${pad(h)}:${min}`}`;
@@ -110,7 +129,7 @@ const same = (text) => text.toLowerCase().replace(/\s+/g, '').replace(/₃/g, '3
 
 /** A typed number with an optional unit: "7.4", "1,200", "55 F", "3.1 mg/L as NO3". */
 function parseNumber(raw, column) {
-  if (BELOW.test(raw)) return { error: 'Leave below-detection results empty and describe them in Notes. The lab has not set a rule for them yet.' };
+  if (resultMark(raw) === 'below_detection') return { error: 'Leave below-detection results empty and describe them in Notes. The lab has not set a rule for them yet.' };
   const split = /^([+-]?[\d.,]+(?:e[+-]?\d+)?)\s*(.*)$/i.exec(raw);
   if (!split || !NUMBER.test(split[1])) return { error: `“${raw}” is not a number.` };
   const value = Number(split[1].replace(/,/g, ''));
@@ -138,19 +157,27 @@ export function editCell(science, column, text, { columns = [], sites = [] } = {
     return { science: next };
   }
   if (column.kind === 'reading' || column.kind === 'temperature' || column.kind === 'number') {
-    const empty = !raw || MISSING.test(raw);
+    const empty = !raw || resultMark(raw) === 'missing';
+    // "NA" or "-" pasted over a saved result is not a deliberate clear. Only an empty cell removes one.
+    const current = column.kind === 'reading' ? science.readings[column.key]?.value : science.fields[column.key];
+    if (raw && empty && current != null && current !== '') return { error: `“${raw}” would remove the saved result. Clear the cell to remove it.` };
     const parsed = empty ? {} : parseNumber(raw, column);
     if (parsed.error) return parsed;
+    // A number typed without a unit means the unit the heading shows. Where this visit recorded the
+    // result in another unit, the meaning is unclear (nitrate as NO₃ or as N differ 4.4 times), so ask.
+    const saved = unitOf(science, column);
+    if (!empty && !parsed.unit && column.unit && saved && saved !== column.unit && current != null && current !== '')
+      return { error: `This visit recorded ${column.title} in ${SHEET_UNITS[saved] ?? saved}, and the column shows ${SHEET_UNITS[column.unit] ?? column.unit}. Type the unit, such as ${parsed.value} ${SHEET_UNITS[column.unit] ?? column.unit}.` };
     if (column.kind === 'number') next.fields[column.key] = empty ? null : parsed.value;
     else if (column.kind === 'temperature') {
       const unitKey = column.key.replace('value', 'unit');
       next.fields[column.key] = empty ? null : parsed.value;
-      next.fields[unitKey] = empty ? null : parsed.unit ?? science.fields[unitKey] ?? column.unit;
+      next.fields[unitKey] = empty ? null : parsed.unit ?? column.unit;
     } else if (empty) delete next.readings[column.key];
     else {
       const old = science.readings[column.key];
       next.readings[column.key] = { method: '', instrument: '', analyzed: '', exception: '', notes: '', stage: column.lab ? 'LAB' : '', ...old,
-        value: parsed.value, unit: parsed.unit ?? old?.unit ?? column.unit };
+        value: parsed.value, unit: parsed.unit ?? column.unit };
     }
     return { science: next };
   }
@@ -177,7 +204,7 @@ export function editCell(science, column, text, { columns = [], sites = [] } = {
   return { science: next };
 }
 const equal = (a, b) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
-const reading = (r) => (r ? [Number(r.value), r.unit, r.stage || '', r.analyzed || '', r.method || '', r.instrument || '', r.exception || '', r.notes || ''] : null);
+const reading = (r) => (r ? [r.value === '' || r.value == null ? null : Number(r.value), r.unit, r.stage || '', r.analyzed || '', r.method || '', r.instrument || '', r.exception || '', r.notes || ''] : null);
 export const sameReading = (a, b) => equal(reading(a), reading(b));
 
 /** Keys that differ between two versions of a visit. Readings are prefixed so they never clash with fields. */
@@ -268,7 +295,13 @@ export function mergeIncoming(row, science, incoming, columns, note) {
     if (column.kind === 'reading' && incoming.readings[column.key]) {
       const theirs = incoming.readings[column.key], ours = next.readings[column.key];
       const [a, b] = [theirs, ours].map((r) => (r ? Number(r.value) * (column.scale?.[r.unit] ?? 1) : null));
-      if (b === null || Math.abs(a - b) > 1e-9 * Math.max(1, Math.abs(b))) next.readings[column.key] = { ...ours, ...theirs, analyzed: theirs.analyzed || ours?.analyzed || '', method: theirs.method || ours?.method || '' };
+      // The workbook brings a value, a unit and possibly an analysis time and method. A saved stage,
+      // instrument, exception or note stays unless the saved reading has none.
+      if (b === null || Math.abs(a - b) > 1e-9 * Math.max(1, Math.abs(b))) {
+        const detail = (key, workbookFirst) => (workbookFirst ? theirs[key] || ours?.[key] : ours?.[key] || theirs[key]) || '';
+        next.readings[column.key] = { ...ours, ...theirs, analyzed: detail('analyzed', true), method: detail('method', true),
+          stage: detail('stage'), instrument: detail('instrument'), exception: detail('exception'), notes: detail('notes') };
+      }
     }
     const temperature = { temp_entered_value: ['temp', 'C'], air_temp_entered_value: ['air', 'F'] }[column.key];
     if (temperature && incoming[temperature[0]] != null) {

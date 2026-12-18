@@ -1,9 +1,8 @@
 // Independent review of web/lib/sheet.mjs against adversarial cell text. Invented values only.
-// Tests marked [finding N] assert the behaviour the lab needs and fail on the current code.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { formConfig } from '../../../profile/collector_science.mjs';
-import { cellText, changedKeys, editCell, mergeIncoming, othersChanges, rebase, resolveSheetConflicts, sameReading, sheetColumns, canSaveEdit } from '../../../web/lib/sheet.mjs';
+import { cellText, changedKeys, convertTemperature, editCell, exportDateTime, mergeIncoming, othersChanges, rebase, resolveSheetConflicts, sameReading, sheetColumns, canSaveEdit } from '../../../web/lib/sheet.mjs';
 
 const columns = sheetColumns(formConfig);
 const col = (key, cols = columns) => cols.find((c) => c.key === key);
@@ -22,7 +21,7 @@ test('below-detection and missing markers in a reading cell', () => {
   assert.equal(editCell(s, no3, '').science.readings.NITRATE_MG_L, undefined, 'an empty cell clears');
 });
 
-test('[finding 7] "NA" or "-" typed or pasted over a saved result removes it without saying so', () => {
+test('"NA" or "-" typed or pasted over a saved result is refused; only an empty cell clears it', () => {
   // The spreadsheet treats NA, N/A, -, -- and "no data" as an empty cell, so pasting a block that holds
   // "NA" (not analysed) deletes saved results. An explicit empty cell is the only deliberate clear.
   const s = science({ CHLORIDE_MG_L: reading(12.5, 'mg-l', { stage: 'LAB' }) });
@@ -32,20 +31,25 @@ test('[finding 7] "NA" or "-" typed or pasted over a saved result removes it wit
   }
 });
 
-test('[finding 3] a bare number pasted under a °F column keeps the row\'s °C unit', () => {
-  // The user switched the column to °F; the heading shows °F. Rows saved in °C keep °C for a bare number.
+test('a bare number under a heading in another unit than the saved result is refused; an empty cell takes the heading unit', () => {
+  // The heading shows °F; this visit saved °C. 68 could mean either, so the sheet asks for the unit.
   const cols = sheetColumns(formConfig, { units: { temp_entered_value: 'F' } });
   const temp = col('temp_entered_value', cols);
   assert.equal(temp.unit, 'F');
-  const r = editCell(science({}, { temp_entered_value: 20, temp_entered_unit: 'C' }), temp, '68');
-  assert.deepEqual([r.science.fields.temp_entered_value, r.science.fields.temp_entered_unit], [68, 'F'], 'pasting 68 under a °F heading means 68 °F, not 68 °C');
+  const saved = science({}, { temp_entered_value: 20, temp_entered_unit: 'C' });
+  assert.match(editCell(saved, temp, '68').error, /recorded Water temp in °C, and the column shows °F\. Type the unit, such as 68 °F/);
+  const typed = editCell(saved, temp, '68 F').science.fields;
+  assert.deepEqual([typed.temp_entered_value, typed.temp_entered_unit], [68, 'F']);
+  const fresh = editCell(science({}, { temp_entered_value: null, temp_entered_unit: null }), temp, '68').science.fields;
+  assert.deepEqual([fresh.temp_entered_value, fresh.temp_entered_unit], [68, 'F'], 'with nothing saved, a bare 68 under a °F heading is 68 °F');
 });
 
-test('[finding 3b] the same applies to readings shown in another unit', () => {
+test('the same applies to readings shown in another unit', () => {
   const cols = sheetColumns(formConfig, { units: { CHLORIDE_MG_L: 'ug-l' } });
   const cl = col('CHLORIDE_MG_L', cols);
-  const r = editCell(science({ CHLORIDE_MG_L: reading(0.5, 'mg-l', { stage: 'LAB' }) }), cl, '480');
-  assert.equal(r.science.readings.CHLORIDE_MG_L.unit, 'ug-l', '480 typed under a µg/L heading is 480 µg/L, not 480 mg/L');
+  assert.match(editCell(science({ CHLORIDE_MG_L: reading(0.5, 'mg-l', { stage: 'LAB' }) }), cl, '480').error, /Type the unit, such as 480 µg\/L/);
+  assert.equal(editCell(science(), cl, '480').science.readings.CHLORIDE_MG_L.unit, 'ug-l', '480 typed under a µg/L heading in an empty cell is 480 µg/L');
+  assert.equal(editCell(science({ CHLORIDE_MG_L: reading(0.5, 'ug-l', { stage: 'LAB' }) }), cl, '480').science.readings.CHLORIDE_MG_L.value, 480);
 });
 
 test('temperature text with units and value plus unit kept as one quantity', () => {
@@ -88,7 +92,7 @@ test('rebase: the phone removes a reading the desk changed, and the desk removes
   assert.deepEqual(conflicts.sort(), ['reading:DO_MG_L', 'reading:PH']);
 });
 
-test('[finding 9] a saved reading whose value is empty compares equal to a measured 0', () => {
+test('a saved reading whose value is empty differs from a measured 0', () => {
   // sameReading uses Number(value); Number(null) and Number('') are 0. A change from "no value" to a
   // measured 0 is then invisible to changedKeys, rebase and the save filter.
   assert.equal(sameReading(reading(null, 'mg-l'), reading(0, 'mg-l')), false);
@@ -96,7 +100,7 @@ test('[finding 9] a saved reading whose value is empty compares equal to a measu
   assert.deepEqual(changedKeys(science({ SULFATE_MG_L: reading(null, 'mg-l') }), science({ SULFATE_MG_L: reading(0, 'mg-l') })), ['reading:SULFATE_MG_L']);
 });
 
-test('[finding 6] laying workbook results over a saved reading keeps its instrument, notes and stage', () => {
+test('laying workbook results over a saved reading keeps its instrument, notes and stage', () => {
   const saved = science({ PH: reading(7.0, 'ph-standard', { instrument: 'Meter A', notes: 'Calibrated at 09:00', stage: 'FIELD', method: 'Probe' }) });
   // Shape of collector_import preview `incoming`, built by editable() from a staged workbook row.
   const incoming = { temp: null, air: null, readings: { PH: reading(7.3, 'ph-standard') } };
@@ -116,7 +120,7 @@ test('mergeIncoming: blanks never clear, equal values in another unit are skippe
   assert.deepEqual([merged.fields.air_temp_entered_value, merged.fields.air_temp_entered_unit], [59, 'F']);
 });
 
-test('[finding 8] date text: 13:30 with "am" is refused instead of read as 01:30', () => {
+test('date text: 13:30 with "am" is refused instead of read as 01:30', () => {
   const d = col('collected');
   assert.equal(editCell(science(), d, '8/20/2026 2:30 PM').science.fields.collected, '2026-08-20T14:30');
   assert.equal(editCell(science(), d, '8/20/2026 12:05 AM').science.fields.collected, '2026-08-20T00:05');
@@ -138,4 +142,15 @@ test('othersChanges: a method the server fills on a saved reading is not news; a
   assert.deepEqual(othersChanges(before, saved, science({ PH: reading(7.5, 'ph-standard', { method: 'Field meter' }) })), []);
   assert.deepEqual(othersChanges(before, saved, science({ PH: reading(7.0, 'ph-standard') })), ['reading:PH']);
   assert.deepEqual(othersChanges(before, saved, science({ PH: reading(7.5, 'ph-standard') }, { weather_condition: 'Cloudy' })), ['weather_condition']);
+});
+
+test('exports: temperatures keep the places entered plus one, and a day-only visit has an empty time', () => {
+  assert.equal(convertTemperature(70.3, 'F', 'C'), 21.28);
+  assert.equal(convertTemperature(68, 'F', 'C'), 20);
+  assert.equal(convertTemperature(12.25, 'C', 'C'), 12.25);
+  assert.equal(convertTemperature(15, 'C', 'F'), 59);
+  assert.equal(convertTemperature(15.5, null, 'C'), 15.5);
+  assert.deepEqual(exportDateTime('2026-08-20T10:15'), ['2026-08-20', '10:15']);
+  assert.deepEqual(exportDateTime('2026-08-20T00:00'), ['2026-08-20', '00:00']);
+  assert.deepEqual(exportDateTime('2026-08-20'), ['2026-08-20', null]);
 });
