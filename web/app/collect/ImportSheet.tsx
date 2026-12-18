@@ -101,7 +101,7 @@ export function ImportSheet({
       void inspect(data);
     };
     reader.onerror = () => {
-      setError('The file could not be read.');
+      setError('This browser could not open the file. Close it in Excel if it is open, then choose it again.');
       setBusy(false);
     };
     reader.readAsDataURL(f);
@@ -116,7 +116,7 @@ export function ImportSheet({
     }
     const reader = new FileReader();
     reader.onload = () => setCompanion({ fileName: f.name, fileBase64: String(reader.result).split(',')[1] });
-    reader.onerror = () => setError('The below-detection workbook could not be read.');
+    reader.onerror = () => setError('This browser could not open the below-detection workbook. Close it in Excel if it is open, then choose it again.');
     reader.readAsDataURL(f);
   }
   async function run(stage = false) {
@@ -345,8 +345,8 @@ export function ImportSheet({
               <table>
                 <thead>
                   <tr>
-                    <th>Row</th>
-                    <th>Reason</th>
+                    <th scope="col">Row</th>
+                    <th scope="col">Reason</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -415,11 +415,11 @@ export function ImportSheet({
                 <table>
                   <thead>
                     <tr>
-                      <th>Row</th>
-                      <th>Site</th>
-                      <th>Collected</th>
-                      <th>Readings</th>
-                      <th>{filter === categories[0] ? 'Select' : 'Match'}</th>
+                      <th scope="col">Row</th>
+                      <th scope="col">Site</th>
+                      <th scope="col">Collected</th>
+                      <th scope="col">Readings</th>
+                      <th scope="col">{filter === categories[0] ? 'Select' : 'Match'}</th>
                     </tr>
                   </thead>
                   <tbody>

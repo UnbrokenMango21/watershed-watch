@@ -421,12 +421,12 @@ function Workspace() {
                   <table>
                     <thead>
                       <tr>
-                        <th>Collected</th>
-                        <th>Monitoring site</th>
-                        <th>Status</th>
-                        <th>Revision</th>
-                        <th>Last updated</th>
-                        <th aria-label="Open" />
+                        <th scope="col">Collected</th>
+                        <th scope="col">Monitoring site</th>
+                        <th scope="col">Status</th>
+                        <th scope="col">Revision</th>
+                        <th scope="col">Last updated</th>
+                        <th scope="col" aria-label="Open" />
                       </tr>
                     </thead>
                     <tbody>

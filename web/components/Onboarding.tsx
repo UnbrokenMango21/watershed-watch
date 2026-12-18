@@ -7,12 +7,13 @@ import { doc, onSnapshot } from 'firebase/firestore';
 import { accountAction, clientDb } from '@/lib/firebase-client';
 import type { Step } from '@/lib/gate.mjs';
 import { Notice } from '@/components/ui';
+import { explainError } from '@/lib/errors';
 
 type Request = { status?: string; decision_reason?: string };
 const explain = (error: unknown) => {
   const code = (error as { code?: string })?.code;
   if (code === 'auth/too-many-requests') return 'An email was sent recently. Wait a few minutes before asking for another.';
-  return error instanceof Error ? error.message.replace(/^Firebase:\s*/, '') : 'Something went wrong. Try again.';
+  return explainError(error);
 };
 
 export default function Onboarding({ user, step, refresh, notice = null }: { user: User; step: Step; refresh: () => Promise<void>; notice?: string | null }) {
@@ -94,7 +95,7 @@ export default function Onboarding({ user, step, refresh, notice = null }: { use
             {error}
           </Notice>
         )}
-        {message && <p role="status">{message}</p>}
+        <p role="status" className="onboarding-status">{message}</p>
         {unsent && (
           <Notice kind="warning" role="alert">
             {notice} Send the link again below.
@@ -166,7 +167,8 @@ export default function Onboarding({ user, step, refresh, notice = null }: { use
             </button>
           </form>
         )}
-        {step === 'paused' && <p>Contact the project administrator to restore it.</p>}
+        {step === 'paused' && <p>An admin paused this account. Contact the project admin to restore it.</p>}
+        {step === 'refresh' && <p>Checking your access with the server. If this takes more than a minute, check your connection and try again.</p>}
         {step === 'refresh' && (
           <button type="button" className="btn" disabled={busy} onClick={() => void perform(refresh)}>
             Try again
@@ -179,12 +181,12 @@ export default function Onboarding({ user, step, refresh, notice = null }: { use
               <a href="/my-observations">messages about your observations</a>.
             </p>
             {request?.status === 'PENDING' ? (
-              <p>An administrator will confirm your role. This page opens the workspace as soon as they do.</p>
+              <p>An admin will confirm your role. This page opens the workspace as soon as they do.</p>
             ) : request?.status === 'SUSPENDED' ? (
-              <p>Your review access is suspended. Contact the project administrator.</p>
+              <p>Your access is suspended. Contact the project admin.</p>
             ) : (
               <form onSubmit={ask} aria-busy={busy}>
-                <p>Lab members and supervisors need an administrator to open the private workspace for them.</p>
+                <p>Lab members and supervisors need an admin to open the private workspace for them.</p>
                 <label className="field">
                   <span className="field-label">Your role in the project</span>
                   <input

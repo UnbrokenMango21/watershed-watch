@@ -19,8 +19,8 @@ const plexMono = localFont({
 
 export const metadata: Metadata = {
   metadataBase: new URL('https://review.watershedwatch.app'),
-  title: 'Watershed Watch | Quality Review',
-  description: 'Private quality review for the Watershed Watch research team.',
+  title: 'Watershed Watch | Research workspace',
+  description: 'Private research workspace for the Watershed Watch team.',
   icons: { icon: '/brand/pww-mark-master.svg', apple: '/apple-touch-icon.png' },
   // The console is private: its preview shows only the name, never data.
   robots: { index: false, follow: false },

@@ -54,7 +54,7 @@ function friendlyAuthError(error: unknown): string {
     case 'auth/weak-password':
       return 'Choose a stronger password with at least 8 characters.';
     case 'auth/operation-not-allowed':
-      return 'This sign-in method is not enabled. Contact the program administrator.';
+      return 'This sign-in method is turned off. Use email and password, or contact the project admin.';
     case 'auth/invalid-credential':
     case 'auth/wrong-password':
     case 'auth/user-not-found':
@@ -66,7 +66,7 @@ function friendlyAuthError(error: unknown): string {
     case 'auth/network-request-failed':
       return 'Could not reach the sign-in service. Check your network connection.';
     default:
-      return 'Sign-in failed. Try again or contact an administrator.';
+      return 'Sign-in did not finish. Try again. If it keeps happening, contact the project admin.';
   }
 }
 
@@ -230,7 +230,7 @@ export default function AuthGate({ children, area = null, bare = false }: { chil
                 />
               </label>
               <button type="submit" className="btn btn-primary btn-lg" disabled={signingIn || !email.trim() || !password}>
-                {signingIn ? 'Please wait…' : registering ? 'Create account' : 'Sign in'}
+                {signingIn ? (registering ? 'Creating account…' : 'Signing in…') : registering ? 'Create account' : 'Sign in'}
               </button>
             </form>
 
@@ -242,7 +242,7 @@ export default function AuthGate({ children, area = null, bare = false }: { chil
                 {sendingReset ? 'Sending link…' : 'Forgot password?'}
               </button>}
             </div>
-            {resetMessage && <p role="status">{resetMessage}</p>}
+            <p role="status" className="ww-reset-status">{resetMessage}</p>
             {!registering && <>
               <div className="ww-method">or continue with</div>
               <div className="ww-providers">

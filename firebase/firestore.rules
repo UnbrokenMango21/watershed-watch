@@ -257,8 +257,8 @@ service cloud.firestore {
         || (entered is number && c is number && f is number && unit in ["C", "F"]
           && c >= -5 && c <= 60
           && ((unit == "C" && c >= entered - 0.2 && c <= entered + 0.2)
-            || (unit == "F" && c >= (entered - 32) * 5 / 9 - 0.2 && c <= (entered - 32) * 5 / 9 + 0.2))
-          && f >= c * 9 / 5 + 32 - 0.36 && f <= c * 9 / 5 + 32 + 0.36);
+            || (unit == "F" && c >= (entered - 32) / 1.8 - 0.2 && c <= (entered - 32) / 1.8 + 0.2))
+          && f >= c * 1.8 + 32 - 0.36 && f <= c * 1.8 + 32 + 0.36);
     }
 
     // Contracts with optional numeric values, visual observations and analysis provenance.
@@ -290,7 +290,7 @@ service cloud.firestore {
         || (entered is number && c is number && unit in ["C", "F"]
           && c >= -45 && c <= 50
           && ((unit == "C" && c >= entered - 0.2 && c <= entered + 0.2)
-            || (unit == "F" && c >= (entered - 32) * 5 / 9 - 0.2 && c <= (entered - 32) * 5 / 9 + 0.2)));
+            || (unit == "F" && c >= (entered - 32) / 1.8 - 0.2 && c <= (entered - 32) / 1.8 + 0.2)));
     }
 
     // Checked on every collector write. 0.3.0 no longer records Water Color and may carry the optional

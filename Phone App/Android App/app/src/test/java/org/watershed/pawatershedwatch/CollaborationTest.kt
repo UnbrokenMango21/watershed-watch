@@ -37,7 +37,8 @@ class CollaborationTest {
         assertEquals("Review decision", MessageKind.fromBackend("REVIEW_DECISION")?.label)
         assertEquals("Collector comment", MessageKind.fromBackend("COLLECTOR_COMMENT")?.label)
         assertNull("internal notes are never shown to collectors", MessageKind.fromBackend("ADMINISTRATIVE_NOTE"))
-        assertEquals("QC reviewer", senderRoleLabel("QC_REVIEWER"))
+        assertEquals("Supervisor", senderRoleLabel("QC_REVIEWER"))
+        assertEquals("Admin", senderRoleLabel("ADMIN"))
     }
 
     @Test
