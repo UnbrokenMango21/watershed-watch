@@ -7,6 +7,10 @@ const mode = process.env.DASHBOARD_QA_MODE || "demo";
 const viewports = [
   { name: "desktop", width: 1600, height: 1000 },
   { name: "laptop", width: 1366, height: 768 },
+  // Common laptop widths. Each must fit without sideways scrolling (scrollWidth <= innerWidth).
+  { name: "laptop-1024", width: 1024, height: 768 },
+  { name: "laptop-1280", width: 1280, height: 800 },
+  { name: "laptop-1440", width: 1440, height: 900 },
   { name: "tablet", width: 820, height: 1180 },
   { name: "iphone", width: 390, height: 844 },
 ];
@@ -102,6 +106,33 @@ async function collectLayoutMetrics(page) {
       });
     return {
       viewportWidth: window.innerWidth,
+      offenders: (() => {
+        // Elements that reach past the viewport and are not clipped by a scrolling or hidden-overflow ancestor.
+        const out = [];
+        const clipped = (element) => {
+          for (let node = element.parentElement; node && node !== document.body; node = node.parentElement) {
+            const style = getComputedStyle(node);
+            if (style.overflowX !== "visible" || style.overflowY !== "visible") return true;
+          }
+          return false;
+        };
+        const name = (element) => {
+          const parts = [];
+          for (let node = element; node && node !== document.body && parts.length < 4; node = node.parentElement) {
+            parts.unshift(node.tagName.toLowerCase() + (node.classList.length ? "." + [...node.classList].slice(0, 2).join(".") : ""));
+          }
+          return parts.join(" > ");
+        };
+        for (const element of document.body.querySelectorAll("*")) {
+          const rect = element.getBoundingClientRect();
+          if (rect.width === 0 && rect.height === 0) continue;
+          if ((rect.right > window.innerWidth + 1 || rect.bottom > window.innerHeight + 1) && !clipped(element)) {
+            out.push(`${name(element)} [${Math.round(rect.left)},${Math.round(rect.top)} ${Math.round(rect.width)}x${Math.round(rect.height)}]`);
+            if (out.length >= 8) break;
+          }
+        }
+        return out;
+      })(),
       viewportHeight: window.innerHeight,
       rootScrollWidth: root.scrollWidth,
       rootClientWidth: root.clientWidth,
@@ -137,6 +168,9 @@ async function assertCompactSurfaceFillsWorkspace(page, viewportName, selector, 
 }
 
 function assertNoDocumentOverflow(viewportName, metrics, stage) {
+  if (metrics.rootScrollWidth > metrics.viewportWidth) failures.push(`${viewportName}/${stage}: document scrollWidth ${metrics.rootScrollWidth}px > innerWidth ${metrics.viewportWidth}px`);
+  if ((metrics.rootScrollWidth > metrics.rootClientWidth + 1 || metrics.rootScrollHeight > metrics.rootClientHeight + 1) && metrics.offenders.length) failures.push(`${viewportName}/${stage}: overflowing elements: ${metrics.offenders.join("; ")}`);
+  console.log(`${viewportName}/${stage}: scroll ${metrics.rootScrollWidth}x${metrics.rootScrollHeight}, viewport ${metrics.viewportWidth}x${metrics.viewportHeight}`);
   if (metrics.rootScrollWidth > metrics.rootClientWidth + 1) failures.push(`${viewportName}/${stage}: document horizontal overflow ${metrics.rootScrollWidth}px > ${metrics.rootClientWidth}px`);
   if (metrics.rootScrollHeight > metrics.rootClientHeight + 1) failures.push(`${viewportName}/${stage}: document vertical overflow ${metrics.rootScrollHeight}px > ${metrics.rootClientHeight}px`);
   if (metrics.bodyScrollHeight > metrics.viewportHeight + 1) failures.push(`${viewportName}/${stage}: body exceeds viewport height`);
@@ -251,10 +285,8 @@ for (const viewport of viewports) {
 
     const dataMetrics = await collectLayoutMetrics(page);
     assertNoDocumentOverflow(viewport.name, dataMetrics, "data");
-    if (compact) {
-      await assertCompactSurfaceFillsWorkspace(page, viewport.name, ".trend-panel", "time-series");
-      await page.screenshot({ path: `${outDir}/${viewport.name}-data.png`, fullPage: false });
-    }
+    if (compact) await assertCompactSurfaceFillsWorkspace(page, viewport.name, ".trend-panel", "time-series");
+    await page.screenshot({ path: `${outDir}/${viewport.name}-data.png`, fullPage: false });
 
     if (compact) await page.getByRole("button", { name: "Map", exact: true }).click();
     await waitForMapStable(page, viewport.name);
