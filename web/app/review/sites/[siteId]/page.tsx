@@ -90,7 +90,7 @@ export default function SiteHistoryPage() {
       {state === 'loading' ? <p className="empty-inline" role="status">Loading site history…</p> : null}
       {state === 'error' ? (
         <>
-          <Notice kind="error" role="alert">The site history could not be loaded. Your reviewer access may have changed, or the connection dropped.</Notice>
+          <Notice kind="error" role="alert">The site history could not be loaded. Check your connection and try again. If it fails again, ask an admin to check your role.</Notice>
           <p><button type="button" className="btn" onClick={() => void load()}><Icon name="refresh" size={15} />Try again</button></p>
         </>
       ) : null}

@@ -92,7 +92,7 @@ function ImportWorkspace() {
 
   return (
     <main className="record-inner import-page">
-      <p><a href="/review">Back to the review workspace</a></p>
+      <p><a href="/review">Back to review</a></p>
       <h1>Import a spreadsheet</h1>
       <p className="muted import-lead">
         Use this route for complete historical records. For delayed results, missing analysis times or corrections, use <a href="/collect#import">collector import</a> with shared lab access. Spreadsheet approval labels never replace independent review.

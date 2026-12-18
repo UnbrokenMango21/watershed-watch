@@ -196,7 +196,8 @@ const luminance = (c) => {
 const contrast = (a, b) => { const [x, y] = [luminance(a), luminance(b)].sort((m, n) => n - m); return (x + 0.05) / (y + 0.05); };
 const TEXT = ['--text', '--text-secondary', '--text-muted', '--brand-700', '--error', '--warning', '--alert', '--ok', '--info'];
 const SURFACES = ['--bg', '--surface', '--surface-sunken', '--surface-raised', '--surface-field', '--brand-050', '--error-bg', '--warning-bg', '--alert-bg', '--ok-bg', '--info-bg'];
-const PAIRS = [...TEXT.flatMap((text) => SURFACES.map((surface) => [text, surface])), ['--on-brand', '--brand-700']];
+const PILLS = ['submitted', 'review', 'attention', 'approved', 'published'].map((s) => [`--pww-status-${s}-text`, `--pww-status-${s}-bg`]);
+const PAIRS = [...TEXT.flatMap((text) => SURFACES.map((surface) => [text, surface])), ['--on-brand', '--brand-700'], ...PILLS];
 for (const [name, theme] of [['light', lightTokens], ['dark', darkTokens]]) {
   for (const [text, surface] of PAIRS) {
     const fg = resolve(`var(${text})`, theme), bg = resolve(`var(${surface})`, theme);

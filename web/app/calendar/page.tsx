@@ -78,7 +78,7 @@ function CalendarWorkspace() {
 
   return (
     <main className="record-inner" style={{ maxWidth: 'none', overflow: 'auto' }}>
-      <p><a href="/review">Back to the review workspace</a></p>
+      <p><a href="/review">Back to review</a></p>
       <h1>Sampling calendar</h1>
       <p className="muted" style={{ maxWidth: '72ch' }}>
         Every site by week, so gaps show up before they grow. Each dot is one visit; select it to open the record.
@@ -87,7 +87,7 @@ function CalendarWorkspace() {
       {state === 'loading' ? <p className="empty-inline" role="status">Loading visits…</p> : null}
       {state === 'error' ? (
         <>
-          <Notice kind="error" role="alert">The calendar could not be loaded. Your reviewer access may have changed, or the connection dropped.</Notice>
+          <Notice kind="error" role="alert">The calendar could not be loaded. Check your connection and try again. If it fails again, ask an admin to check your role.</Notice>
           <p><button type="button" className="btn" onClick={() => void load()}>Try again</button></p>
         </>
       ) : null}
