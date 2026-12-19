@@ -83,13 +83,34 @@ service cloud.firestore {
         && get(profile).data.get('lab_access', false) == true;
     }
 
+    // A paused account (users/{uid}.active == false) keeps reading its own records but cannot
+    // create, change or submit a visit. An account with no profile yet is not refused here: the
+    // phone apps let unverified volunteers record before finishing a profile (see docs/DELIVERY.md,
+    // a policy decision left to the project owner).
+    function notPaused() {
+      let profile = /databases/$(database)/documents/users/$(uid());
+      return !exists(profile) || get(profile).data.get('active', true) != false;
+    }
+
+    // Once the lab has touched a visit on the web, the phone never writes it again, even after the
+    // desk submits and the temporary desktop lock is cleared. `web_owned` and `science_editors` are
+    // written only by the server (collector create and update keys exclude them), so a collector
+    // cannot set or clear either. `science_editors` also covers visits desk-edited before
+    // `web_owned` existed and spreadsheet imports.
+    function deskOwned(data) {
+      return data.get('desktop_revision_id', null) != null
+        || data.get('web_owned', false) == true
+        || data.get('science_editors', null) != null;
+    }
+
     // After a desktop save an old, offline phone must never replace the lab's work.
     function phoneCanWrite(submissionId) {
       // Check the committed parent of a single write or a batched native draft.
       // Parent writes cannot change an owner or clear a server-owned desktop lock.
       let parent = getAfter(submissionPath(submissionId)).data;
       return signedIn() && parent.collector_user_id == uid()
-        && parent.get('desktop_revision_id', null) == null;
+        && !deskOwned(parent)
+        && notPaused();
     }
 
     function canReadSubmission(submissionId) {
@@ -236,8 +257,8 @@ service cloud.firestore {
         || (entered is number && c is number && f is number && unit in ["C", "F"]
           && c >= -5 && c <= 60
           && ((unit == "C" && c >= entered - 0.2 && c <= entered + 0.2)
-            || (unit == "F" && c >= (entered - 32) * 5 / 9 - 0.2 && c <= (entered - 32) * 5 / 9 + 0.2))
-          && f >= c * 9 / 5 + 32 - 0.36 && f <= c * 9 / 5 + 32 + 0.36);
+            || (unit == "F" && c >= (entered - 32) / 1.8 - 0.2 && c <= (entered - 32) / 1.8 + 0.2))
+          && f >= c * 1.8 + 32 - 0.36 && f <= c * 1.8 + 32 + 0.36);
     }
 
     // Contracts with optional numeric values, visual observations and analysis provenance.
@@ -269,7 +290,7 @@ service cloud.firestore {
         || (entered is number && c is number && unit in ["C", "F"]
           && c >= -45 && c <= 50
           && ((unit == "C" && c >= entered - 0.2 && c <= entered + 0.2)
-            || (unit == "F" && c >= (entered - 32) * 5 / 9 - 0.2 && c <= (entered - 32) * 5 / 9 + 0.2)));
+            || (unit == "F" && c >= (entered - 32) / 1.8 - 0.2 && c <= (entered - 32) / 1.8 + 0.2)));
     }
 
     // Checked on every collector write. 0.3.0 no longer records Water Color and may carry the optional
@@ -354,10 +375,24 @@ service cloud.firestore {
         && validSchemaProgression(parent.schema_version, request.resource.data.schema_version)
         && nonEmptyString(request.resource.data.mobile_app_version)
         && (
-          (parent.status == "DRAFT" && request.resource.data.revision_no == 1)
+          (parent.status == "DRAFT" && request.resource.data.revision_no == 1
+            && revisionId == parent.current_revision_id)
           || (parent.status == "NEEDS_CORRECTION"
-            && request.resource.data.revision_no == parent.current_revision_no + 1)
+            && request.resource.data.revision_no == parent.current_revision_no + 1
+            && correctionDraftStart(submissionId))
         );
+    }
+
+    // A correction draft N+1 is created in one batch with a parent updated_at write (both phone apps
+    // send it). The collector may start a new N+1 draft while an earlier one of their own is still on
+    // the server: both apps mint a fresh revision id after a reinstall, on a second phone, or after
+    // iOS "New observation" drops the local copy, and refusing it would lock the volunteer out of
+    // correcting the visit. While a visit is not desk-owned every N+1 draft on it is the collector's
+    // own phone draft. Server readers pick one current draft (the newest; see readVisit in
+    // profile/collector.mjs) and mark the others superseded when the lab takes the visit, so two
+    // drafts never stop the lab from opening it. Submitted revisions are never touched.
+    function correctionDraftStart(submissionId) {
+      return getAfter(submissionPath(submissionId)).data.updated_at == request.time;
     }
 
     function validSchemaProgression(previous, next) {
@@ -366,7 +401,18 @@ service cloud.firestore {
         || (previous == "0.2.0" && next == "0.3.0");
     }
 
-    function validCollectorRevisionUpdate() {
+    // A revision is submitted in the batch that points the parent at it, or (older app builds that
+    // submit in two steps) while the parent still waits for exactly that revision number. An older
+    // N+1 draft left on the server by another phone can therefore never be submitted once a newer
+    // correction has been.
+    function submittableRevision(submissionId, revisionId) {
+      let parent = getAfter(submissionPath(submissionId)).data;
+      return (parent.current_revision_id == revisionId && parent.status in ["SUBMITTED", "RESUBMITTED"])
+        || (parent.status == "DRAFT" && parent.current_revision_id == revisionId)
+        || (parent.status == "NEEDS_CORRECTION" && request.resource.data.revision_no == parent.current_revision_no + 1);
+    }
+
+    function validCollectorRevisionUpdate(submissionId, revisionId) {
       return request.resource.data.diff(resource.data).affectedKeys().hasOnly(collectorRevisionAllowedKeys())
         && request.resource.data.keys().hasOnly(collectorRevisionAllowedKeys())
         && request.resource.data.keys().hasAll(collectorRevisionRequiredKeys())
@@ -386,7 +432,8 @@ service cloud.firestore {
         && (request.resource.data.revision_status == "DRAFT"
           ? request.resource.data.submitted_at == null
           : request.resource.data.submitted_at == request.time
-            && (validSubmittedScience(request.resource.data) || validLegacyScience(request.resource.data)))
+            && (validSubmittedScience(request.resource.data) || validLegacyScience(request.resource.data))
+            && submittableRevision(submissionId, revisionId))
         && request.resource.data.latitude is number
         && request.resource.data.longitude is number
         && request.resource.data.gps_accuracy_m is number
@@ -583,6 +630,7 @@ service cloud.firestore {
 
     match /submissions/{submissionId} {
       allow create: if signedIn()
+        && notPaused()
         && request.resource.data.collector_user_id == uid()
         && request.resource.data.submission_id == submissionId
         && request.resource.data.status == "DRAFT"
@@ -622,7 +670,8 @@ service cloud.firestore {
           || isReviewer());
 
       allow update: if signedIn()
-        && resource.data.get('desktop_revision_id', null) == null
+        && !deskOwned(resource.data)
+        && notPaused()
         && resource.data.collector_user_id == uid()
         && request.resource.data.collector_user_id == resource.data.collector_user_id
         && request.resource.data.submission_id == resource.data.submission_id
@@ -652,7 +701,7 @@ service cloud.firestore {
         allow update: if phoneCanWrite(submissionId)
           && resource.data.collector_user_id == uid()
           && resource.data.revision_status == "DRAFT"
-          && validCollectorRevisionUpdate();
+          && validCollectorRevisionUpdate(submissionId, revisionId);
 
         allow delete: if phoneCanWrite(submissionId)
           && resource.data.revision_status == "DRAFT";
@@ -668,8 +717,9 @@ service cloud.firestore {
             && revisionIsDraft(submissionId, revisionId);
         }
 
+        // Lab members read attachment records with the revision and measurements they belong to.
         match /attachments/{attachmentId} {
-          allow read: if canReadSubmission(submissionId);
+          allow read: if canReadSubmission(submissionId) || labMember();
 
           allow create, update: if phoneCanWrite(submissionId)
             && revisionIsDraft(submissionId, revisionId)

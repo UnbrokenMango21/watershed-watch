@@ -285,3 +285,13 @@ test('ending lab access stops work that was already open', async () => {
   await assert.rejects(call('lab', { action: 'save', id, version: opened.version, changes: { field_notes_original: 'Update' } }), { code: 'permission-denied' });
   await db.collection('users').doc('lab').update({ lab_access: true });
 });
+
+ test('spreadsheet create retries return the original visit and reject a changed request', async () => {
+  const requestId = 'new-72fd6acd-2168-4c88-95f6-40877ae4d733';
+  const data = { action: 'create', siteId, requestId, changes: { ...changes, collected: '2026-05-19' } };
+  const [a, b] = await Promise.all([call('field', data), call('field', data)]);
+  assert.equal(a.id, b.id);
+  assert.equal((await call('field', data)).id, a.id);
+  await assert.rejects(call('field', { ...data, changes: { ...data.changes, collected: '2026-05-20' } }), /already saved a different visit/);
+  await assert.rejects(call('field', { ...data, requestId: 'invalid' }), /Invalid creation request identifier/);
+});

@@ -7,6 +7,7 @@
 // problem is reported per row and blocks the whole import until it is fixed or the row is excluded.
 
 import { createHash } from 'node:crypto';
+import { resultMark } from './qualifier.mjs';
 
 export const IMPORT_SCHEMA_VERSION = '0.2.0';
 export const IMPORT_APP_VERSION = 'workbook-import-1';
@@ -50,7 +51,7 @@ export const COLUMN_SPECS = [
   { key: 'DISCHARGE_M3_S', match: ['q m3 s', 'q', 'discharge', 'flow m3 s'], kind: 'measurement', parameter: 'DISCHARGE_M3_S', display: 'Discharge / Flow', unit: 'm3/s', entered: 'm3-s', stage: 'FIELD' },
   { key: 'WATER_DEPTH_M', match: ['depth m', 'water depth m', 'water depth'], kind: 'measurement', parameter: 'WATER_DEPTH_M', display: 'Water Depth', unit: 'm', entered: 'm', stage: 'FIELD' },
   // Columns in a lab export that an import does not read. Each is reported to the person importing.
-  ...['Visit status', 'Visit ID', 'Progress', 'Reason for change', 'Lab analyzed', 'Lab method', 'Precipitation', 'Clarity', 'Flow', 'Field method', 'Notes']
+  ...['Time', 'Visit status', 'Visit ID', 'Progress', 'Reason for change', 'Lab analyzed', 'Lab method', 'Precipitation', 'Clarity', 'Flow', 'Field method', 'Notes']
     .map((title) => ({ key: `export:${title}`, match: [title.toLowerCase()], kind: 'reference', title })),
 ];
 
@@ -79,8 +80,6 @@ export const WEATHER_MAP = {
   unknown: 'Unknown',
 };
 
-const MISSING = new Set(['', 'na', 'n/a', 'n.a.', 'no data', 'nd', '-', '--']);
-const BELOW_DETECTION = new Set(['bdl', '<dl', 'below detection limit', '<mdl']);
 
 export function normalizeHeader(value) {
   return String(value ?? '')
@@ -123,12 +122,24 @@ export function parseCell(raw) {
   if (typeof raw === 'number') return Number.isFinite(raw) ? { state: 'value', value: raw } : { state: 'invalid', raw };
   if (raw instanceof Date) return { state: 'date', value: raw };
   const text = String(raw).trim();
-  const lower = text.toLowerCase();
-  if (MISSING.has(lower)) return { state: 'missing', raw: text || null };
-  if (BELOW_DETECTION.has(lower)) return { state: 'below_detection', raw: text };
+  const mark = resultMark(text);
+  if (mark === 'missing') return { state: 'missing', raw: text || null };
+  if (mark === 'below_detection') return { state: 'below_detection', raw: text };
   const n = /^[+-]?(?:(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?$/i.test(text) ? Number(text.replace(/,/g, '')) : NaN;
   if (text !== '' && Number.isFinite(n)) return { state: 'value', value: n };
   return { state: 'invalid', raw: text };
+}
+
+/**
+ * The calendar day a date cell names, as yyyy-mm-dd, or null. A date cell, or ISO text with or without a
+ * time of day (the lab sheet's CSV export writes "2026-08-20T10:15"). The time of day is never kept.
+ */
+export function calendarDay(raw) {
+  if (raw instanceof Date) return Number.isFinite(+raw) ? raw.toISOString().slice(0, 10) : null;
+  const m = typeof raw === 'string' && /^(\d{4}-\d{2}-\d{2})(?:[T ]([01]\d|2[0-3]):[0-5]\d(?::[0-5]\d)?)?$/.exec(raw.trim());
+  if (!m) return null;
+  const date = new Date(`${m[1]}T00:00:00Z`);
+  return Number.isFinite(+date) && date.toISOString().slice(0, 10) === m[1] ? m[1] : null;
 }
 
 // A calendar date with no time of day. Stored at 12:00 America/New_York (16:00 or 17:00 UTC) and
@@ -158,7 +169,8 @@ export function haversineMeters(lat1, lon1, lat2, lon2) {
 }
 
 function siteKey(value) {
-  return String(value ?? '').trim().toLowerCase().replace(/\s+/g, ' ');
+  // NFC, so "ä" typed as one character or as "a" and a combining mark is the same name.
+  return String(value ?? '').normalize('NFC').trim().toLowerCase().replace(/\s+/g, ' ');
 }
 
 /**
@@ -168,7 +180,8 @@ function siteKey(value) {
  * @param {string} args.fileSha256
  * @param {Array<object>} args.sites  siteCatalog docs with workbook_site_id and workbook_names
  * @param {{nitrate: 'mg-no3-l'|'mg-n-l', phosphate: 'mg-po4-l'|'mg-p-l'}} args.basis
- * @param {Map<string, Set<string>>} [args.belowDetection]  "siteId|yyyy-mm-dd" -> parameter codes reported BDL elsewhere
+ * @param {Map<string, Map<string, {qualifier: string, sheet: string, row: number, file?: string|null}>|Set<string>>} [args.belowDetection]
+ *   "siteId|yyyy-mm-dd" -> parameter codes reported below detection on a companion sheet, with the cell text and where it was
  * @param {string} args.importerUid
  * @param {Date} args.now
  */
@@ -225,10 +238,9 @@ export function buildImportPlan({ rows, sheetName = 'Sheet1', fileName, fileSha2
     }
 
     const dateCell = parseCell(get.date);
-    let date = dateCell.state === 'date' ? dateCell.value : null;
+    const calendar = calendarDay(get.date);
+    let date = calendar ? new Date(`${calendar}T00:00:00Z`) : null;
     if (!date && dateCell.state === 'value') rowErrors.push('Date is a number, not a date. Format the column as a date.');
-    if (!date && typeof get.date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(get.date.trim())) date = new Date(`${get.date.trim()}T00:00:00Z`);
-    if (date && (!Number.isFinite(+date) || (typeof get.date === 'string' && date.toISOString().slice(0, 10) !== get.date.trim()))) date = null;
     if (!date) rowErrors.push(`Date "${get.date ?? ''}" could not be read.`);
     if (date && date > now) rowErrors.push('Date is in the future.');
 
@@ -246,18 +258,34 @@ export function buildImportPlan({ rows, sheetName = 'Sheet1', fileName, fileSha2
 
     const air = parseCell(get.air_temp_f);
     const water = parseCell(get.water_temp_c);
-    if (air.state === 'invalid') rowErrors.push(`Air temperature "${air.raw}" is not a number.`);
-    if (water.state === 'invalid') rowErrors.push(`Water temperature "${water.raw}" is not a number.`);
+    if (['invalid', 'below_detection'].includes(air.state)) rowErrors.push(`Air temperature "${air.raw}" is not a number.`);
+    if (['invalid', 'below_detection'].includes(water.state)) rowErrors.push(`Water temperature "${water.raw}" is not a number.`);
 
     const measurements = [];
     const bdlNotes = [];
-    const knownBdl = dup ? belowDetection.get(dup) ?? new Set() : new Set();
+    const bdl = [];
+    const knownBdl = dup ? belowDetection.get(dup) ?? new Map() : new Map();
     for (const [, spec] of mapping) {
       if (spec.kind !== 'measurement') continue;
       const cell = parseCell(get[spec.key]);
       if (cell.state === 'invalid') { rowErrors.push(`${spec.display} "${cell.raw}" is not a number.`); continue; }
-      if (cell.state === 'below_detection' || (cell.state === 'missing' && knownBdl.has(spec.parameter))) {
-        bdlNotes.push(spec.display);
+      // A blank cell is only below detection when a companion sheet says so; a measured 0 stays a value.
+      const elsewhere = cell.state === 'missing' && knownBdl.has(spec.parameter);
+      if (cell.state === 'below_detection' || elsewhere) {
+        const found = elsewhere && typeof knownBdl.get === 'function' ? knownBdl.get(spec.parameter) : null;
+        const source = elsewhere
+          ? { kind: 'companion', sheet: found?.sheet ?? null, row: found?.row ?? null, file: found?.file ?? null }
+          : { kind: 'main', sheet: sheetName, row: rowNumber, file: fileName ?? null };
+        const qualifier = elsewhere ? found?.qualifier ?? 'BDL' : cell.raw;
+        bdl.push({ parameter_code: spec.parameter, display_name: spec.display, qualifier, source });
+        bdlNotes.push(`${spec.display} (${qualifier}, ${source.file && source.kind === 'companion' ? source.file + ' ' : ''}sheet "${source.sheet ?? '?'}" row ${source.row ?? '?'})`);
+        continue;
+      }
+      // Both import paths refuse the row: storing the value would hide the companion mark from review.
+      if (cell.state === 'value' && knownBdl.has(spec.parameter)) {
+        const mark = typeof knownBdl.get === 'function' ? knownBdl.get(spec.parameter) : null;
+        const where = mark?.sheet ? ` (${mark.file ? mark.file + ' ' : ''}sheet "${mark.sheet}" row ${mark.row ?? '?'}${mark.qualifier ? ', ' + mark.qualifier : ''})` : '';
+        rowErrors.push(`${spec.display} is ${cell.value} here but below detection on a companion sheet${where}. Reconcile the two before importing.`);
         continue;
       }
       if (cell.state !== 'value') continue;
@@ -328,6 +356,7 @@ export function buildImportPlan({ rows, sheetName = 'Sheet1', fileName, fileSha2
       rowNumber,
       siteId: site.site_id,
       day: dayKey,
+      belowDetection: bdl,
       submission: {
         submission_id: submissionId,
         event_id: eventId,

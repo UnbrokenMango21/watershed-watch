@@ -102,7 +102,8 @@ struct AccountView: View {
                     LabeledContent("Waiting to sync", value: unsyncedCount.formatted())
                     LabeledContent("Sites available", value: model.sites.count.formatted())
                     Button {
-                        model.retrySync()
+                        model.retrySync(now: true)
+                        model.resumeSending()
                     } label: {
                         Label("Retry Sync Now", systemImage: "arrow.clockwise")
                     }

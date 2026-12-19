@@ -3,7 +3,7 @@
 /** The lab spreadsheet. Arrow keys, typing, copy and paste follow Excel and Google Sheets. */
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ClipboardEvent, type CSSProperties, type KeyboardEvent, type PointerEvent as ReactPointerEvent, type RefObject } from 'react';
 import { collectorAction } from '@/lib/firebase-client';
-import { cellKey, cellText, checkRows, compareKeys, locked, parseClipboard, passes, sheetColumns, toClipboard, SHEET_UNITS, type ColumnFilter, type Finding, type SheetColumn, type SheetScience } from '@/lib/sheet.mjs';
+import { canSaveEdit, cellKey, cellText, checkRows, compareKeys, convertTemperature, exportDateTime, locked, parseClipboard, passes, sheetColumns, toClipboard, SHEET_UNITS, type ColumnFilter, type Finding, type SheetColumn, type SheetScience } from '@/lib/sheet.mjs';
 import { toCsv } from '@/lib/csvExport.mjs';
 import { label, problem, type Settings, type Site, type Visit } from './model';
 import { Batch } from './Batch';
@@ -48,7 +48,7 @@ const RowView = memo(function RowView({ row, index, columns, offsets, edit, site
         const before = edit && !row.isNew ? cellText(row.science, column, columns, siteName) : text;
         const conflict = edit && touches(column, edit.conflicts);
         const changed = edit && !error && (before !== text || conflict);
-        const note = error?.message ?? (conflict ? `Also changed elsewhere to “${before || 'empty'}”. Saving keeps yours.` : marks?.get(column.key)) ?? (changed ? `Was ${before || 'empty'}` : undefined);
+        const note = error?.message ?? (conflict ? `Also changed elsewhere to “${before || 'empty'}”. Resolve the conflict before saving.` : marks?.get(column.key)) ?? (changed ? `Was ${before || 'empty'}` : undefined);
         return (
           <div
             key={column.key}
@@ -232,9 +232,11 @@ export function Sheet({ uid, visits, nudges, sites, config, offline, dirty, seed
     if (cut) fill(() => '');
   }
 
-  const waiting = [...edits.values()].filter((e) => !Object.keys(e.errors).length).length;
+  const waiting = [...edits.values()].filter(canSaveEdit).length;
   const broken = edits.size - waiting;
-  const corrections = [...edits.keys()].filter((id) => { const r = base.get(id); return r && !r.isNew && !r.draft; });
+  const conflicted = [...edits.values()].filter((e) => e.conflicts.length).length;
+  const selectedConflict = current && edits.get(current.id)?.conflicts.length ? current : undefined;
+  const corrections = [...edits.keys()].filter((id) => { const r = base.get(id); return r && !r.isNew && !r.draft && canSaveEdit(edits.get(id)!); });
   async function store() {
     setDialog(undefined);
     const result = await save();
@@ -343,18 +345,26 @@ export function Sheet({ uid, visits, nudges, sites, config, offline, dirty, seed
       const site = (r: Row) => sites.find((s) => s.id === r.siteId);
       const value = (r: Row, c: SheetColumn) => {
         if (c.kind === 'site') return site(r)?.name ?? '';
-        if (c.kind === 'date') return String(r.science.fields.collected ?? '');
         if (c.kind === 'lab') return cellText(r.science, c, columns).replace(' ', c.part === 'analyzed' ? 'T' : ' ');
         if (!['reading', 'temperature', 'number'].includes(c.kind)) return cellText(r.science, c, columns);
         const key = cellKey(r.science, c, columns, '');
         if (key === null) return null;
         const raw = c.kind === 'reading' ? r.science.readings[c.key] : null;
         if (raw && raw.unit === EXCEL_UNIT(c)) return Number(raw.value);
-        if (c.key === 'air_temp_entered_value') return r.science.fields.air_temp_entered_unit === 'F' ? Number(r.science.fields[c.key]) : Number(((Number(key) * 9) / 5 + 32).toPrecision(12));
+        // Water temperature exports in °C and air in °F, rounded to the places entered plus one.
+        if (c.kind === 'temperature') {
+          const unit = r.science.fields[c.key.replace('value', 'unit')];
+          return convertTemperature(r.science.fields[c.key] as number, typeof unit === 'string' ? unit : c.key === 'air_temp_entered_value' ? 'F' : 'C', c.key === 'air_temp_entered_value' ? 'F' : 'C');
+        }
         return c.kind === 'reading' ? Number((Number(key) / (c.scale?.[EXCEL_UNIT(c)] ?? 1)).toPrecision(12)) : Number(key);
       };
-      const head = [{ title: 'SiteID', kind: 'text' }, ...columns.map((c) => ({ title: heading(c), kind: c.kind === 'date' || c.part === 'analyzed' ? 'date' : 'text' })), { title: 'Visit status', kind: 'text' }, { title: 'Visit ID', kind: 'text' }];
-      const body = saved.map((r) => [site(r)?.code ?? '', ...columns.map((c) => value(r, c)), label(r.status, String(r.science.fields.collection_stage ?? ''), r.locked), r.id]);
+      // The visit's date and its time of day are separate columns, so a day-only visit never reads as 00:00.
+      const titles = (c: SheetColumn) => c.kind === 'date'
+        ? [{ title: heading(c), kind: 'date' }, { title: 'Time', kind: 'text' }]
+        : [{ title: heading(c), kind: c.part === 'analyzed' ? 'date' : 'text' }];
+      const cells = (r: Row, c: SheetColumn) => (c.kind === 'date' ? exportDateTime(r.science.fields.collected) : [value(r, c)]);
+      const head = [{ title: 'SiteID', kind: 'text' }, ...columns.flatMap(titles), { title: 'Visit status', kind: 'text' }, { title: 'Visit ID', kind: 'text' }];
+      const body = saved.map((r) => [site(r)?.code ?? '', ...columns.flatMap((c) => cells(r, c)), label(r.status, String(r.science.fields.collection_stage ?? ''), r.locked), r.id]);
       if (!body.length) throw Error('There are no saved visits to export.');
       const name = 'watershed-watch-lab-' + new Date().toLocaleDateString('sv-SE');
       if (kind === 'csv') {
@@ -407,9 +417,18 @@ export function Sheet({ uid, visits, nudges, sites, config, offline, dirty, seed
         <button type="button" className="btn" disabled={busy === 'export' || !rows.length} onClick={() => void exportSheet('csv')}>CSV</button>
         {edits.size > 0 && <button type="button" className="btn" disabled={sheet.saving} onClick={() => { if (confirm(`Discard unsaved changes in ${edits.size} ${edits.size === 1 ? 'visit' : 'visits'}?`)) discard([...edits.keys()]); }}>Discard</button>}
         <button type="button" ref={saveButton} className="btn btn-primary" disabled={!waiting || sheet.saving || offline} onClick={trySave}>
-          {sheet.saving ? 'Saving…' : waiting ? `Save ${waiting} ${waiting === 1 ? 'visit' : 'visits'}` : 'Saved'}
+          {sheet.saving ? 'Saving…' : waiting ? `Save ${waiting} ${waiting === 1 ? 'visit' : 'visits'}` : edits.size ? 'Not saved' : 'Saved'}
         </button>
       </div>
+      {conflicted > 0 && <div role="alert" className="sheet-alert">
+        <p>{conflicted} {conflicted === 1 ? 'visit has' : 'visits have'} conflicting changes. Select a flagged visit to compare the cells and resolve it before saving.</p>
+        {selectedConflict && <div className="cw-row">
+          <button type="button" className="btn" disabled={sheet.saving || !selectedConflict.canEdit} onClick={() => sheet.resolve(selectedConflict.id, false)}>Use saved values for conflicts</button>
+          <button type="button" className="btn" disabled={sheet.saving || !selectedConflict.canEdit} onClick={() => {
+            if (confirm('Keep your local values for every conflict in this selected visit? This will replace the other researcher’s saved values when you save.')) sheet.resolve(selectedConflict.id, true);
+          }}>Keep my conflicting values</button>
+        </div>}
+      </div>}
       {sheet.loadError && <p role="alert" className="sheet-alert">{sheet.loadError} <button type="button" className="cw-link" onClick={sheet.retry}>Try again</button></p>}
       <div className="sheet-body" data-checks={findings ? 'true' : undefined}>
         <div
@@ -491,7 +510,13 @@ export function Sheet({ uid, visits, nudges, sites, config, offline, dirty, seed
       </div>
       <div className="sheet-foot">
         <span role="status">{cellNote || status || (offline ? 'Offline. Keep working and save when you reconnect.' : broken ? `${broken} ${broken === 1 ? 'visit has' : 'visits have'} a cell to fix before saving.` : sheet.loading ? 'Opening visits…' : `${rows.length} ${rows.length === 1 ? 'visit' : 'visits'}`)}</span>
-        <span>{stats}</span>
+        {edits.size > 0 && !stats ? (
+          <span className="sheet-legend">
+            <span data-tone="changed">Changed</span>
+            {conflicted > 0 && <span data-tone="conflict">Conflict</span>}
+            {[...edits.values()].some((e) => Object.keys(e.errors).length) && <span data-tone="error">To fix</span>}
+          </span>
+        ) : <span>{stats}</span>}
       </div>
 
       {menu && <HeaderMenu key={menu.column.key} column={menu.column} box={menu.box} sort={sort} filter={filters[menu.column.key]}
@@ -501,8 +526,8 @@ export function Sheet({ uid, visits, nudges, sites, config, offline, dirty, seed
         onUnit={(unit) => setUnits((u) => ({ ...u, [menu.column.key]: unit }))}
         onFilter={(f) => setFilters((old) => { const next = { ...old }; if (f) next[menu.column.key] = f; else delete next[menu.column.key]; return next; })} />}
       {dialog === 'corrections' && (
-        <dialog className="cw-dialog sheet-dialog" ref={(d) => { if (d && !d.open) d.showModal(); }} onClose={() => setDialog(undefined)}>
-          <h2>Start {corrections.length} {corrections.length === 1 ? 'correction' : 'corrections'}?</h2>
+        <dialog className="cw-dialog sheet-dialog" aria-labelledby="corrections-heading" ref={(d) => { if (d && !d.open) d.showModal(); }} onClose={() => setDialog(undefined)}>
+          <h2 id="corrections-heading">Start {corrections.length} {corrections.length === 1 ? 'correction' : 'corrections'}?</h2>
           <p>{corrections.length === 1 ? 'This visit has' : 'These visits have'} already been reviewed. Saving makes a new draft beside the earlier version. Published values stay as they are until a supervisor approves the new one.</p>
           <ul>{corrections.slice(0, 8).map((id) => { const r = base.get(id)!; return <li key={id}>{siteNames.get(r.siteId)} · {String(r.science.fields.collected).slice(0, 10)}</li>; })}{corrections.length > 8 && <li>and {corrections.length - 8} more</li>}</ul>
           <div className="cw-row"><button type="button" className="btn" onClick={() => setDialog(undefined)}>Cancel</button><button type="button" className="btn btn-primary" onClick={() => void store()}>Save drafts</button></div>

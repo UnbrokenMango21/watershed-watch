@@ -28,9 +28,10 @@ type Row = {
   siteId: string;
   day: string;
   values: number;
+  belowDetection?: string[];
   incoming?: Incoming;
 };
-type Preview = { records: Row[]; issues: { row: number; message: string }[] };
+type Preview = { records: Row[]; issues: { row: number; message: string }[]; notices?: string[] };
 type FileData = { fileName: string; fileBase64: string };
 
 export function ImportSheet({
@@ -44,6 +45,7 @@ export function ImportSheet({
   bring: (seeds: Seed[]) => void;
 }) {
   const [file, setFile] = useState<FileData>();
+  const [companion, setCompanion] = useState<FileData>();
   const [info, setInfo] = useState<Inspection>();
   const [siteMap, setMap] = useState<Record<string, string>>({});
   const [basis, setBasis] = useState({ nitrate: '', phosphate: '' });
@@ -84,6 +86,7 @@ export function ImportSheet({
     reset();
     setInfo(undefined);
     setFile(undefined);
+    setCompanion(undefined);
     setBasis({ nitrate: '', phosphate: '' });
     setSite('');
     if (f.size > 6 * 1024 * 1024) {
@@ -98,9 +101,22 @@ export function ImportSheet({
       void inspect(data);
     };
     reader.onerror = () => {
-      setError('The file could not be read.');
+      setError('This browser could not open the file. Close it in Excel if it is open, then choose it again.');
       setBusy(false);
     };
+    reader.readAsDataURL(f);
+  }
+  function chooseCompanion(f?: File) {
+    reset();
+    setCompanion(undefined);
+    if (!f) return;
+    if (f.size > 6 * 1024 * 1024) {
+      setError('Choose a below-detection workbook under 6 MB.');
+      return;
+    }
+    const reader = new FileReader();
+    reader.onload = () => setCompanion({ fileName: f.name, fileBase64: String(reader.result).split(',')[1] });
+    reader.onerror = () => setError('This browser could not open the below-detection workbook. Close it in Excel if it is open, then choose it again.');
     reader.readAsDataURL(f);
   }
   async function run(stage = false) {
@@ -117,7 +133,7 @@ export function ImportSheet({
     setBusy(true);
     setError('');
     setMessage('');
-    const request = { action: 'import', ...file, sha: info.sha, sheet: info.sheet, siteMap, basis };
+    const request = { action: 'import', ...file, sha: info.sha, sheet: info.sheet, siteMap, basis, ...(companion ? { bdlBase64: companion.fileBase64 } : {}) };
     try {
       if (stage) {
         // The server writes up to 20 visits in one all-or-nothing step, so report exactly how far it got.
@@ -268,6 +284,12 @@ export function ImportSheet({
                   </select>
                 </label>
               </div>
+              <h3>Below detection</h3>
+              <p>Per-site sheets named by the workbook site ID are read from this file. If those sheets are in a separate workbook, add it here. A blank result marked BDL there is kept as below detection.</p>
+              <label>
+                Below-detection workbook (optional)
+                <input type="file" accept=".xlsx" onChange={(e) => chooseCompanion(e.target.files?.[0])} />
+              </label>
               <button
                 type="button"
                 className="btn btn-primary"
@@ -293,6 +315,16 @@ export function ImportSheet({
       )}
       {preview && (
         <section className="cw-results">
+          {preview.notices?.length ? (
+            <div className="cw-alert" role="status">
+              <p>Some cells on the below-detection sheets could not be read. Check them in the source file.</p>
+              <ul>
+                {preview.notices.map((notice) => (
+                  <li key={notice}>{notice}</li>
+                ))}
+              </ul>
+            </div>
+          ) : null}
           <div className="cw-tabs">
             {categories.map((f, i) => (
               <button
@@ -313,8 +345,8 @@ export function ImportSheet({
               <table>
                 <thead>
                   <tr>
-                    <th>Row</th>
-                    <th>Reason</th>
+                    <th scope="col">Row</th>
+                    <th scope="col">Reason</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -383,11 +415,11 @@ export function ImportSheet({
                 <table>
                   <thead>
                     <tr>
-                      <th>Row</th>
-                      <th>Site</th>
-                      <th>Collected</th>
-                      <th>Readings</th>
-                      <th>{filter === categories[0] ? 'Select' : 'Match'}</th>
+                      <th scope="col">Row</th>
+                      <th scope="col">Site</th>
+                      <th scope="col">Collected</th>
+                      <th scope="col">Readings</th>
+                      <th scope="col">{filter === categories[0] ? 'Select' : 'Match'}</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -396,7 +428,7 @@ export function ImportSheet({
                         <td>{r.row}</td>
                         <td>{sites.find((s) => s.id === r.siteId)?.name}</td>
                         <td>{dayLabel(r.day)}</td>
-                        <td>{r.values}</td>
+                        <td>{r.values}{r.belowDetection?.length ? `, ${r.belowDetection.length} below detection` : ''}</td>
                         <td>
                           {!r.matches.length ? (
                             <input

@@ -7,21 +7,25 @@ import { doc, onSnapshot } from 'firebase/firestore';
 import { accountAction, clientDb } from '@/lib/firebase-client';
 import type { Step } from '@/lib/gate.mjs';
 import { Notice } from '@/components/ui';
+import { explainError } from '@/lib/errors';
 
 type Request = { status?: string; decision_reason?: string };
 const explain = (error: unknown) => {
   const code = (error as { code?: string })?.code;
   if (code === 'auth/too-many-requests') return 'An email was sent recently. Wait a few minutes before asking for another.';
-  return error instanceof Error ? error.message.replace(/^Firebase:\s*/, '') : 'Something went wrong. Try again.';
+  return explainError(error);
 };
 
-export default function Onboarding({ user, step, refresh }: { user: User; step: Step; refresh: () => Promise<void> }) {
+export default function Onboarding({ user, step, refresh, notice = null }: { user: User; step: Step; refresh: () => Promise<void>; notice?: string | null }) {
   const [name, setName] = useState(user.displayName ?? '');
   const [reason, setReason] = useState('');
   const [request, setRequest] = useState<Request | null>(null);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState('');
   const [error, setError] = useState('');
+  // A notice that the first email did not send stays until a link goes out.
+  const [linkSent, setLinkSent] = useState(false);
+  const unsent = step === 'verify' && Boolean(notice) && !linkSent;
 
   // The link usually opens in another tab or on a phone. Notice it when this tab is used again.
   const check = useCallback(async () => {
@@ -91,17 +95,29 @@ export default function Onboarding({ user, step, refresh }: { user: User; step: 
             {error}
           </Notice>
         )}
-        {message && <p role="status">{message}</p>}
+        <p role="status" className="onboarding-status">{message}</p>
+        {unsent && (
+          <Notice kind="warning" role="alert">
+            {notice} Send the link again below.
+          </Notice>
+        )}
         {step === 'verify' && (
           <>
-            <p>
-              Open the link sent to <strong>{user.email}</strong>. This page continues once it is confirmed. Look in junk
-              mail if it has not arrived.
-            </p>
+            {unsent ? (
+              <p>
+                Send a link to <strong>{user.email}</strong> to confirm the address. This page continues once it is
+                confirmed.
+              </p>
+            ) : (
+              <p>
+                Open the link sent to <strong>{user.email}</strong>. This page continues once it is confirmed. Look in
+                junk mail if it has not arrived.
+              </p>
+            )}
             <div className="filter-row">
               <button
                 type="button"
-                className="btn btn-primary"
+                className={unsent ? 'btn' : 'btn btn-primary'}
                 disabled={busy}
                 onClick={() =>
                   void perform(async () => {
@@ -113,16 +129,17 @@ export default function Onboarding({ user, step, refresh }: { user: User; step: 
               </button>
               <button
                 type="button"
-                className="btn"
+                className={unsent ? 'btn btn-primary' : 'btn'}
                 disabled={busy}
                 onClick={() =>
                   void perform(async () => {
                     await sendEmailVerification(user);
+                    setLinkSent(true);
                     setMessage('A new link is on its way. Only the newest link works.');
                   })
                 }
               >
-                Send another link
+                {unsent ? 'Send the link again' : 'Send another link'}
               </button>
             </div>
             <p className="muted">
@@ -150,7 +167,8 @@ export default function Onboarding({ user, step, refresh }: { user: User; step: 
             </button>
           </form>
         )}
-        {step === 'paused' && <p>Contact the project administrator to restore it.</p>}
+        {step === 'paused' && <p>An admin paused this account. Contact the project admin to restore it.</p>}
+        {step === 'refresh' && <p>Checking your access with the server. If this takes more than a minute, check your connection and try again.</p>}
         {step === 'refresh' && (
           <button type="button" className="btn" disabled={busy} onClick={() => void perform(refresh)}>
             Try again
@@ -163,12 +181,12 @@ export default function Onboarding({ user, step, refresh }: { user: User; step: 
               <a href="/my-observations">messages about your observations</a>.
             </p>
             {request?.status === 'PENDING' ? (
-              <p>An administrator will confirm your role. This page opens the workspace as soon as they do.</p>
+              <p>An admin will confirm your role. This page opens the workspace as soon as they do.</p>
             ) : request?.status === 'SUSPENDED' ? (
-              <p>Your review access is suspended. Contact the project administrator.</p>
+              <p>Your access is suspended. Contact the project admin.</p>
             ) : (
               <form onSubmit={ask} aria-busy={busy}>
-                <p>Lab members and supervisors need an administrator to open the private workspace for them.</p>
+                <p>Lab members and supervisors need an admin to open the private workspace for them.</p>
                 <label className="field">
                   <span className="field-label">Your role in the project</span>
                   <input

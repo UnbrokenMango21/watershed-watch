@@ -103,3 +103,32 @@ test('a request is settled by the level an administrator chooses', async () => {
   assert.equal((await mine()).request, null);
   assert.equal((await mine()).level, 'LAB');
 });
+
+ test('two simultaneous invitation redemptions claim the invitation exactly once', async () => {
+  const email = address('concurrent');
+  await manage({ action: 'invite', email, level: 'LAB' });
+  const uid = await person('concurrent');
+  await join(uid);
+  const results = await Promise.all([redeem(uid), redeem(uid)]);
+  assert.equal(results.filter((r) => r === 'LAB').length, 1);
+  assert.equal(results.filter((r) => r === null).length, 1);
+  const stored = (await db.doc('accessInvites/' + inviteId(email)).get()).data();
+  assert.equal(stored.status, 'ACCEPTED');
+  assert.equal(await level(uid), 'LAB');
+  const events = await db.collection('identityAudit').where('target_uid', '==', uid).get();
+  assert.equal(events.size, 1);
+});
+test('an in-progress invitation cannot be cancelled or replaced and a failed one requires reconciliation', async () => {
+  const email = address('in-progress');
+  const ref = db.doc('accessInvites/' + inviteId(email));
+  await ref.set({ email, level: 'SUPERVISOR', status: 'APPLYING', created_by: admin, operation_id: 'fixture' });
+  await assert.rejects(manage({ action: 'cancel', email }), { code: 'failed-precondition' });
+  await assert.rejects(manage({ action: 'invite', email, level: 'LAB' }), { code: 'failed-precondition' });
+  assert.equal((await ref.get()).get('status'), 'APPLYING');
+  await ref.update({ status: 'FAILED' });
+  assert.ok((await manage({ action: 'list' })).invites.some((i) => i.email === email && i.status === 'FAILED'));
+  await assert.rejects(manage({ action: 'invite', email, level: 'LAB' }), { code: 'failed-precondition' });
+  await manage({ action: 'cancel', email });
+  await manage({ action: 'invite', email, level: 'LAB' });
+  assert.equal((await ref.get()).get('status'), 'PENDING');
+});

@@ -18,7 +18,7 @@ function fakeArcGIS() {
   return { fetchImpl, layers };
 }
 function bundle(revisionId='rev-1', collectedAt='2026-08-16T14:00:00Z') {
-  const submission = { submission_id:`sub-${revisionId}`, event_id:`event-${revisionId}`, collector_user_id:'private', site_id:'site-1', status:'APPROVED', current_revision_id:revisionId, review_decision:'APPROVE', reviewed_revision_id:revisionId, reviewed_at:new Date('2026-08-16T15:00:00Z'), overall_quality_score:95, warning_flag_count:0 };
+  const submission = { submission_id:`sub-${revisionId}`, event_id:`event-${revisionId}`, collector_user_id:'private', site_id:'site-1', status:'APPROVED', current_revision_id:revisionId, review_decision:'APPROVE', reviewed_revision_id:revisionId, reviewer_user_id:'reviewer-private', reviewed_at:new Date('2026-08-16T15:00:00Z'), overall_quality_score:95, warning_flag_count:0 };
   const revision = { revision_id:revisionId, revision_no:1, submission_id:submission.submission_id, event_id:submission.event_id, site_id:'site-1', revision_status:'SUBMITTED', collected_at:new Date(collectedAt), latitude:40.7, longitude:-77.8, temp_entered_value:20, temp_entered_unit:'C', temp_c:20, temp_f:68, data_collected_by:'Student/researcher', test_type:'In-situ / Field Instrument', method_name:'meter', instrument_name:'sonde' };
   const site = { publication_approved: true, site_id:'site-1', site_code:'S1', site_name_display:'Site 1', county:'Centre', watershed_name:'Spring Creek', latitude:40.71, longitude:-77.81, active:true };
   const measurements = [{ measurement_id:`m-${revisionId}`, parameter_code:'PH', display_name:'pH', value:7, unit_code:'pH', entered_value:7, entered_unit_code:'ph-standard' }]; return buildPublicationBundle({submission,revision,site,measurements});

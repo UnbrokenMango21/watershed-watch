@@ -12,6 +12,10 @@
     "test:review": "node tests/review/run-tests.cjs",
     "test:publication": "node --test tests/publication/*.test.mjs",
     "test:profile": "node --test tests/profile/*.test.mjs",
+    "test:collector": "node --test tests/collector/*.test.mjs",
+    "test:phone-writes": "node --test --test-concurrency=1 tests/phone-writes/*.test.mjs",
+    "test:account-deletion": "node --test tests/account-deletion/*.test.mjs",
+    "test:data-integrity": "node --test tests/data-integrity/sheet_rules.test.mjs tests/data-integrity/workbook_rules.test.mjs tests/data-integrity/emulator_data.test.mjs && node --import ./tests/data-integrity/harness/register.mjs --test tests/data-integrity/use_sheet_race.test.mjs",
     "auth:ensure-dev-admin": "node scripts/ensure_dev_admin.mjs",
     "auth:cleanup-dev-users": "node scripts/cleanup_dev_auth_users.mjs",
     "test:emulator-identities": "node scripts/provision_test_users.mjs --apply && node scripts/seed_qc_smoke_data.mjs --apply"

@@ -17,8 +17,10 @@ export async function sheetWorkbook(data, now) {
   book.created = now;
   const sheet = book.addWorksheet('Visits', { views: [{ state: 'frozen', xSplit: 2, ySplit: 1 }] });
   sheet.columns = columns.map((c) => ({ header: c.title, width: Math.min(34, Math.max(11, c.title.length + 3)) }));
+  const dayOnly = [];
   for (const row of data.rows) {
     if (!Array.isArray(row) || row.length !== columns.length) fail('The export does not match its columns. Refresh and try again.');
+    const number = sheet.rowCount + 1;
     sheet.addRow(row.map((value, i) => {
       if (value == null || value === '') return null;
       if (typeof value === 'number' && Number.isFinite(value)) return value;
@@ -26,10 +28,13 @@ export async function sheetWorkbook(data, now) {
       if (!columns[i].date || !cell) return cell;
       // Excel has no time zones. Keep the Eastern clock time exactly as recorded.
       const at = /^(\d{4}-\d\d-\d\d)(?:T(\d\d:\d\d))?$/.exec(cell);
+      if (at && !at[2]) dayOnly.push([number, i + 1]);
       return at ? new Date(`${at[1]}T${at[2] ?? '00:00'}:00Z`) : cell;
     }));
   }
   columns.forEach((c, i) => { if (c.date) sheet.getColumn(i + 1).numFmt = 'yyyy-mm-dd hh:mm'; });
+  // A date with no recorded time shows no time, so it cannot be read as midnight.
+  for (const [row, column] of dayOnly) sheet.getRow(row).getCell(column).numFmt = 'yyyy-mm-dd';
   sheet.getRow(1).font = { bold: true };
   sheet.getRow(1).alignment = { wrapText: true, vertical: 'middle' };
   sheet.autoFilter = { from: { row: 1, column: 1 }, to: { row: 1, column: columns.length } };
@@ -39,7 +44,7 @@ export async function sheetWorkbook(data, now) {
     'Watershed Watch private lab export',
     `Created ${now.toISOString()} (UTC)`,
     'Includes drafts and visits that have not been approved. Do not publish it or share it outside the lab.',
-    'Dates are US Eastern. A time of 00:00 means that only the date was recorded.',
+    'Dates and times are US Eastern. An empty Time cell means that only the date was recorded.',
     'Each heading states its unit. Results entered in another unit were converted for this file. The original stays in Watershed Watch.',
     'An empty cell means no result was recorded. It does not mean zero or below detection.',
   ]) about.addRow([line]);
