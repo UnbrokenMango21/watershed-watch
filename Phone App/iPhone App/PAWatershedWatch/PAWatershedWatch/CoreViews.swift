@@ -1,8 +1,8 @@
 import SwiftUI
+import UIKit
 
 struct HomeView: View {
     let model: AppModel
-    @State private var confirmNewObservation = false
 
     var body: some View {
         ScrollView {
@@ -11,18 +11,21 @@ struct HomeView: View {
                 if model.connection != .online {
                     ConnectionBanner(connection: model.connection)
                 }
+                if model.accountPaused {
+                    NoticeBanner(title: "Account Paused", verbatimMessage: SyncText.paused, systemImage: "pause.circle", tone: .error)
+                        .accessibilityIdentifier("home.accountPaused")
+                }
                 if model.showsVerificationEmailPanel {
                     VerificationEmailPanel(model: model)
                 }
-                StartObservationPanel {
-                    if model.draft == nil {
-                        model.startNewObservation()
-                    } else {
-                        confirmNewObservation = true
-                    }
-                }
+                // The open visit stays on this phone, so starting another one needs no question.
+                StartObservationPanel { model.startNewObservation() }
                 if let draft = model.draft, model.workflowState == .draft {
                     ResumeDraftPanel(model: model, draft: draft)
+                }
+                SavedVisitsPanel(model: model)
+                if model.unsentCount > 0 && !model.remindersEnabled {
+                    ReminderOffer(model: model)
                 }
                 if model.records.contains(where: AttentionPanel.needsAttention) {
                     AttentionPanel(model: model)
@@ -39,23 +42,162 @@ struct HomeView: View {
         .navigationTitle("Watershed Watch")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar { AccountToolbarButton(model: model) }
-        .alert("Start New Observation?", isPresented: $confirmNewObservation) {
-            if model.fieldHandoff != .onWeb {
-                Button("Resume Current Draft") { model.resumeObservation() }
+    }
+}
+
+/// Other unsubmitted visits on this phone. Each one says where it stands and can be opened or removed.
+struct SavedVisitsPanel: View {
+    let model: AppModel
+    @State private var removing: SavedVisit?
+
+    var body: some View {
+        let others = model.visits.filter { $0.id != model.draft?.id && !$0.isCorrection }
+        if !others.isEmpty {
+            VStack(alignment: .leading, spacing: 12) {
+                FieldSectionHeader(title: "Other Visits on This Phone")
+                VStack(spacing: 0) {
+                    ForEach(Array(others.enumerated()), id: \.element.id) { index, visit in
+                        row(visit)
+                        if index < others.count - 1 { CardDivider() }
+                    }
+                }
+                .fieldCard(padding: 0)
             }
-            if model.fieldHandoff == .onWeb || model.fieldHandoff == .ready {
-                Button("Keep on Web and Start New") { model.startNewObservation() }
-            } else {
-                Button("Discard Draft and Start New", role: .destructive) { model.startNewObservation() }
-            }
-            Button("Cancel", role: .cancel) { }
-        } message: {
-            if model.fieldHandoff == .ready || model.fieldHandoff == .onWeb {
-                Text("This removes the copy on your phone. The synced visit stays in Collector.")
-            } else {
-                Text("Current draft will be removed from this phone.")
+            .alert("Remove this visit?", isPresented: Binding(get: { removing != nil }, set: { if !$0 { removing = nil } }), presenting: removing) { visit in
+                switch model.removal(for: visit.id) {
+                case .sending:
+                    Button("OK", role: .cancel) { }
+                case .onlyCopy:
+                    Button("Delete Visit", role: .destructive) { model.deleteVisit(visit.id) }
+                    Button("Keep", role: .cancel) { }
+                case .mayHaveArrived, .serverHasCopy:
+                    Button("Remove from Phone", role: .destructive) { model.deleteVisit(visit.id) }
+                    Button("Keep", role: .cancel) { }
+                }
+            } message: { visit in
+                Text(verbatim: model.removal(for: visit.id).message)
             }
         }
+    }
+
+    private func row(_ visit: SavedVisit) -> some View {
+        let state = model.handoff(for: visit)
+        let details = [visit.collectedAt.fieldTimestamp, visit.hasPosition ? nil : String(localized: "No position yet")].compactMap { $0 }
+        return VStack(alignment: .leading, spacing: FieldTheme.s) {
+            Text(model.siteName(for: visit))
+                .font(.headline)
+                .foregroundStyle(FieldTheme.ink)
+                .fixedSize(horizontal: false, vertical: true)
+            Text(details.joined(separator: " · "))
+                .font(.subheadline)
+                .foregroundStyle(FieldTheme.inkMuted)
+            if visit.fieldCollected || state == .onWeb {
+                DeliveryLine(state: state, message: model.deliveryMessage(for: visit.id))
+            }
+            HStack(spacing: 20) {
+                if state != .onWeb {
+                    Button("Resume · Step \(visit.currentStep) of 6") { model.openVisit(visit.id) }
+                        .accessibilityIdentifier("visit.resume.\(visit.id.uuidString.lowercased())")
+                }
+                if (state == .ready || state == .onWeb), let url = AppLinks.observation(visit.id) {
+                    Link("Open on the web", destination: url)
+                }
+                Button("Remove", role: .destructive) { removing = visit }
+            }
+            .font(.subheadline.weight(.semibold))
+            .foregroundStyle(FieldTheme.hemlock)
+            .buttonStyle(.borderless)
+            .frame(minHeight: 44)
+        }
+        .padding(FieldTheme.m)
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+}
+
+/// One visit's delivery state in words.
+struct DeliveryLine: View {
+    let state: FieldHandoff
+    let message: String?
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Label(state.title, systemImage: icon)
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(color)
+            Text(detail)
+                .font(.subheadline)
+                .foregroundStyle(FieldTheme.inkMuted)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .accessibilityElement(children: .combine)
+    }
+
+    private var detail: String {
+        if let message { return message }
+        switch state {
+        case .local: return SyncText.local
+        case .waiting: return SyncText.waiting
+        case .sending: return "The server has not confirmed it yet."
+        case .ready: return "It's ready on the web. Once someone saves it there, finish it there."
+        case .onWeb: return "The lab is working on this visit on the web, so this phone won't change it. Your copy stays here to read."
+        case .failed: return SyncText.refused
+        }
+    }
+
+    private var icon: String {
+        switch state {
+        case .local: "iphone"
+        case .waiting: "clock.arrow.circlepath"
+        case .sending: "arrow.triangle.2.circlepath"
+        case .ready: "checkmark.icloud"
+        case .onWeb: "desktopcomputer"
+        case .failed: "exclamationmark.icloud"
+        }
+    }
+
+    private var color: Color {
+        switch state {
+        case .local, .onWeb: FieldTheme.ink
+        case .waiting: FieldTheme.goldenrod
+        case .sending: FieldTheme.water
+        case .ready: FieldTheme.fern
+        case .failed: FieldTheme.alert
+        }
+    }
+}
+
+/// Offered beside work that is waiting, so the permission question arrives with its reason.
+struct ReminderOffer: View {
+    let model: AppModel
+    @State private var asked = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: FieldTheme.xs) {
+            Text(asked
+                ? "Notifications are off for Watershed Watch in Settings."
+                : "Get a reminder if a visit hasn't been sent after 4 hours.")
+                .font(.subheadline)
+                .foregroundStyle(FieldTheme.inkMuted)
+                .fixedSize(horizontal: false, vertical: true)
+            if asked {
+                if let settings = URL(string: UIApplication.openSettingsURLString) {
+                    Link("Open Settings", destination: settings)
+                        .frame(minHeight: 44)
+                }
+            } else {
+                Button("Remind Me") {
+                    Task {
+                        await model.enableReminders()
+                        asked = !model.remindersEnabled
+                    }
+                }
+                .frame(minHeight: 44)
+                .accessibilityIdentifier("home.remindMe")
+            }
+        }
+        .font(.subheadline.weight(.semibold))
+        .foregroundStyle(FieldTheme.hemlock)
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 }
 
@@ -251,14 +393,13 @@ struct ResumeDraftPanel: View {
                 .buttonStyle(.borderless)
             }
         case .sending:
-            ProgressView("Syncing fieldwork…")
-        case .failed, .local:
+            ProgressView("Sending…")
+        case .failed, .local, .waiting:
+            DeliveryLine(state: model.fieldHandoff, message: model.fieldMessage)
             if model.connection == .online {
-                Text(model.workflowError ?? "Your latest changes are on this phone. Sync before opening the visit on a computer.")
-                Button("Sync fieldwork", action: model.synchronizeFieldDraft)
+                Button("Send Now", action: model.synchronizeFieldDraft)
                     .frame(minHeight: 44).foregroundStyle(FieldTheme.hemlock)
-            } else {
-                Text("Saved on this phone. Reconnect to sync before switching devices.")
+                    .accessibilityIdentifier("collector.sendNow")
             }
         }
     }

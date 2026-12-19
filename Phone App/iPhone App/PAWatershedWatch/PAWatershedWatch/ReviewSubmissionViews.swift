@@ -352,7 +352,7 @@ struct SubmissionStatusView: View {
                         .fieldCard()
                     if record.sync == .failed || record.sync == .waiting {
                         PrimaryActionButton(title: "Retry Sync", systemImage: "arrow.clockwise", isEnabled: model.connection == .online) {
-                            model.retrySync(recordID: record.id)
+                            model.retrySync(recordID: record.id, now: true)
                         }
                     }
                 } else {
@@ -420,9 +420,9 @@ private struct StatusHero: View {
 
     private var detail: LocalizedStringResource {
         switch record.sync {
-        case .savedLocally, .waiting: return "It will send automatically when you are back online."
-        case .syncing: return "Waiting for the archive to confirm."
-        case .failed: return "It is safe on this phone. Retry when you are online."
+        case .savedLocally, .waiting: return "It sends by itself when there is a connection. You can close the app."
+        case .syncing: return "The server has not confirmed it yet. You can leave this screen."
+        case .failed: return "Your copy is safe on this phone."
         case .synced:
             switch record.workflow {
             case .submitted, .resubmitted, .validating: return "Received. Automated checks run next."
