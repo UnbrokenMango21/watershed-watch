@@ -4,7 +4,7 @@ December 25, 2026 · [Evidence](DELIVERY.md) · [Runbook](RUNBOOK.md) · [People
 
 ## Next release
 
-[#103](https://github.com/UnbrokenMango21/watershed-watch/pull/103) was merged and released on December 25. [#104](https://github.com/UnbrokenMango21/watershed-watch/pull/104) follows with chosen downloads, web locations, overdue sites and alerts. [Ledger](ENGINEERING_LEDGER.md).
+[#103](https://github.com/UnbrokenMango21/watershed-watch/pull/103) was merged and released on December 25. [#104](https://github.com/UnbrokenMango21/watershed-watch/pull/104) followed the same day with chosen downloads, web locations, overdue sites and alerts. Next: phone builds 22 and 10003, and the Wix website. [Ledger](ENGINEERING_LEDGER.md).
 
 ## What the team can use
 

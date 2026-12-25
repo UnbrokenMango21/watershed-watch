@@ -1,18 +1,18 @@
 # Engineering ledger
 
-The record of what was asked for, what exists and how it was checked. Status words: **live** (serving in production), **merged** (on `main`, not in people's hands yet), **in PR** (built and tested on a branch), **partly**, **blocked** (needs a named person). What each part is and who controls it: [system inventory](SYSTEM_INVENTORY.md).
+The record of what was asked for, what exists and how it was checked. Status words: **live** (serving in production), **merged** (on `main`, not in people's hands yet), **partly**, **blocked** (needs a named person). What each part is and who controls it: [system inventory](SYSTEM_INVENTORY.md).
 
 ## December 16 feedback, item by item
 
-Checked against code, tests and production on December 25, 2026. [#103](https://github.com/UnbrokenMango21/watershed-watch/pull/103) merged as `8e65a24`. [#104](https://github.com/UnbrokenMango21/watershed-watch/pull/104) closes the gaps marked with it.
+Checked against code, tests and production on December 25, 2026. [#103](https://github.com/UnbrokenMango21/watershed-watch/pull/103) merged as `8e65a24`. [#104](https://github.com/UnbrokenMango21/watershed-watch/pull/104) merged as `41896af`. The web parts of both are live.
 
 | # | Request | Status | What exists | Evidence | Still open |
 | --- | --- | --- | --- | --- | --- |
-| 1 | Set the field location later, elsewhere or on the web | Phones **merged**. Web **in PR** #104 | Type, paste or place on a map. A position not read by GPS needs the collector's own estimate and says so in the notes, in the same words everywhere | `Position.kt`, `web/lib/position.mjs`, `PositionMap.tsx`; unit tests and the Collector journey in Chrome | New phone builds in testers' hands |
+| 1 | Set the field location later, elsewhere or on the web | Phones **merged**. Web **live** | Type, paste or place on a map. A position not read by GPS needs the collector's own estimate and says so in the notes, in the same words everywhere | `Position.kt`, `web/lib/position.mjs`, `PositionMap.tsx`; unit tests and the Collector journey in Chrome | New phone builds in testers' hands |
 | 2 | Field app as good offline | **merged** | Whole visit offline, saved on the phone, sent later, reminder after 4 hours unsent | `FieldSync`, `Reminders.kt`; simulator, emulator and unit tests | One real outing on real phones with airplane mode |
-| 3 | Dashboard downloads as proper CSV or Excel, by site and date | **in PR** #104 | Sites, dates and measurements, as an Excel workbook or CSV files | `DownloadDialog.tsx`, `dataset.ts`, `xlsx.ts`; opened by a second reader in tests, tried on the 103 live visits | None |
+| 3 | Dashboard downloads as proper CSV or Excel, by site and date | **live** | Sites, dates and measurements, as an Excel workbook or CSV files | `DownloadDialog.tsx`, `dataset.ts`, `xlsx.ts`; opened by a second reader in tests, tried on the 103 live visits | None |
 | 4 | Notifications across the board | **partly** | Phone reminders on the phone. Live counts in the workspace. Desktop alerts while it is open (#104) | `Reminders.kt`, `WorkspaceBar.tsx` | Push needs an Apple key. Email needs a mail provider. Both are owner choices |
-| 5 | Sign-in is broken | Server and web **live**, phones **in PR** #104 | An account works without waiting for email. Shared lab access still needs a confirmed address, or an administrator's confirmation. Mail now comes from Firebase's own address | `b0f4063`, `access.mjs`, `people.mjs`; emulator tests | A real sign-up with a real inbox |
+| 5 | Sign-in is broken | Server and web **live**, phones **merged** | An account works without waiting for email. Shared lab access still needs a confirmed address, or an administrator's confirmation. Mail now comes from Firebase's own address | `b0f4063`, `access.mjs`, `people.mjs`; emulator tests | A real sign-up with a real inbox |
 | 6 | Collector ready so the lab can add its own data | **live** | Spreadsheet, form and import in one private workspace | `web/app/collect`; Chrome journey with accessibility scan | The lab member's account and access, granted by name |
 | 7 | GPS polished: any location, offline, bypass | **merged** | Location never blocks a visit. Same choices as item 1 | As item 1 | Outdoor check on real phones |
 | 8 | Homepage | Wix site **built, not published** | Six pages, menu, theme and four collections, native and editable in Wix. The current site keeps serving until the domain moves | Inspected at desktop, tablet and phone widths | Publish, plan and domain, all owner steps |
@@ -23,12 +23,12 @@ Also asked for:
 | Request | Status | Notes |
 | --- | --- | --- |
 | Review console | **live** | A second person decides. Editors of a visit cannot review it |
-| Sampling calendar | **live**, flags **in PR** #104 | Flags sites with no visit in a chosen number of weeks. Off until chosen, because the lab sets the interval |
+| Sampling calendar | **live** | Flags sites with no visit in a chosen number of weeks. Off until chosen, because the lab sets the interval |
 | ArcGIS publishing | **live**, unchanged | The publisher was not redeployed on December 25. Its next change is a separate step in the [release runbook](RELEASE_RUNBOOK.md) |
 
 ## Production on December 25, 2026
 
-Released from `8e65a24` with the owner's approval. Before each step the earlier state was saved on the owner's Mac.
+Released from `8e65a24`, then the workspace and public site again from `41896af`, with the owner's approval. Before each step the earlier state was saved on the owner's Mac.
 
 | Part | Result |
 | --- | --- |
@@ -38,6 +38,8 @@ Released from `8e65a24` with the owner's approval. Before each step the earlier 
 | Storage rules | Not deployed. The project has no storage bucket, and nothing uses one |
 | Private workspace | Deployed. Pages answer, no errors in the function logs. Signed-in use with real accounts not checked |
 | Public site and dashboard | Deployed. The public monitor passed afterwards: 5 sites, 103 visits and 968 readings, the same counts as before, and only allowed fields |
+
+The second release had all 17 checks passing. It changed no function, rule or index.
 
 No research records, roles, DNS or billing changed.
 

@@ -5,7 +5,7 @@ A save point for whoever continues, human or assistant. Read [AGENTS.md](../AGEN
 ## Where things stand
 
 - #103 is merged as `8e65a24` and released to production on December 25. What was deployed and how to undo it: [engineering ledger](ENGINEERING_LEDGER.md#production-on-december-25-2026).
-- [#104](https://github.com/UnbrokenMango21/watershed-watch/pull/104), branch `feat/feedback-loop`, closes gaps from the December 16 feedback. The ledger has every request with its status and evidence.
+- [#104](https://github.com/UnbrokenMango21/watershed-watch/pull/104) closed gaps from the December 16 feedback. Merged as `41896af` and live on the web. The ledger has every request with its status and evidence.
 - The new public website is built in Wix and not published. The dashboard, workspace and phone apps stay in this repository.
 - Someone who does not program starts with [the owner guide](OWNER_GUIDE.md).
 
