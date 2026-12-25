@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { checkViewMetadata, loadConfig } from '../../scripts/ops/public_monitor.mjs';
+import { readFileSync } from 'node:fs';
+import { checkViewMetadata, loadConfig, PAGES, pageMatches } from '../../scripts/ops/public_monitor.mjs';
 
 const { views, neverPublic } = loadConfig();
 
@@ -45,4 +46,13 @@ test('editing capabilities, attachments, relationships and ArcGIS errors all fai
   assert.match(checkViewMetadata({ ...base, relationships: [{ id: 0 }] }, dataset, neverPublic).join(' '), /Relationships/);
   assert.match(checkViewMetadata({ error: { code: 499, message: 'Token Required' } }, dataset, neverPublic).join(' '), /499/);
   assert.deepEqual(checkViewMetadata(null, dataset, neverPublic), ['No metadata returned.']);
+});
+
+test('the Collector check accepts the title this checkout builds and the one live before it, nothing else', () => {
+  const { expect } = PAGES.find(page => page.name === 'Collector');
+  const title = /title: '([^']+)'/.exec(readFileSync(new URL('../../web/app/collect/layout.tsx', import.meta.url), 'utf8'))[1];
+  assert.ok(pageMatches(`<head><title>${title}</title>`, expect), `the monitor would fail on the built title "${title}"`);
+  assert.ok(pageMatches('<title>Field observations | Watershed Watch</title>', expect));
+  assert.equal(pageMatches('<title>Watershed Watch | Research workspace</title>', expect), false);
+  assert.equal(pageMatches('<title>404</title>', 'Watershed Watch'), false);
 });
