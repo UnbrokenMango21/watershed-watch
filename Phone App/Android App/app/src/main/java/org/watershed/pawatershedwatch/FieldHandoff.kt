@@ -30,7 +30,7 @@ internal fun openCollector(context: Context, url: String, share: Boolean = false
     try {
         context.startActivity(intent)
     } catch (_: ActivityNotFoundException) {
-        Toast.makeText(context, "Sign in at watershedwatch.app/collect on your computer.", Toast.LENGTH_LONG).show()
+        Toast.makeText(context, "Lab members can open it on a computer at watershedwatch.app/collect.", Toast.LENGTH_LONG).show()
     }
 }
 
@@ -91,7 +91,7 @@ internal fun DeliveryStatus(model: AppViewModel, id: SubmissionId, state: Delive
                 else Text(if (state == Delivery.Received) "Received" else "Continued on the web",
                     style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary)
                 Text(if (state == Delivery.Received)
-                    "It's ready on the web. Once someone saves it there, finish it there."
+                    "It's ready on the web for the lab. Once someone saves it there, it is finished there."
                 else "The lab is working on this visit on the web, so this phone won't change it. Your copy stays here to read.",
                     style = MaterialTheme.typography.bodyMedium)
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {

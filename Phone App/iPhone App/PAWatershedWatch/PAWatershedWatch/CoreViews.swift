@@ -138,7 +138,7 @@ struct DeliveryLine: View {
         case .local: return SyncText.local
         case .waiting: return SyncText.waiting
         case .sending: return "The server has not confirmed it yet."
-        case .ready: return "It's ready on the web. Once someone saves it there, finish it there."
+        case .ready: return "It's ready on the web for the lab. Once someone saves it there, it is finished there."
         case .onWeb: return "The lab is working on this visit on the web, so this phone won't change it. Your copy stays here to read."
         case .failed: return SyncText.refused
         }
@@ -383,7 +383,7 @@ struct ResumeDraftPanel: View {
                     Text("This copy is read-only. Open the visit on the web for the latest details.")
                         .accessibilityIdentifier("collector.readOnly")
                 } else {
-                    Text("On your computer, sign in at watershedwatch.app/collect. After the first web save, finish editing there.")
+                    Text("Lab members can open it on a computer at watershedwatch.app/collect. After the first web save, it is finished there.")
                 }
                 ViewThatFits(in: .horizontal) {
                     HStack(spacing: 20) { links(url) }

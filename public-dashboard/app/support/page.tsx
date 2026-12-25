@@ -36,15 +36,16 @@ export default function SupportPage() {
           <h2 id="field">At the stream</h2>
           <p><strong>Location won’t settle.</strong> Step away from tall banks, bridges and trees and give it a few more seconds. If Approximate Location is on for the app in Settings, switch on Precise Location.</p>
           <p><strong>No signal.</strong> Keep going. Your visit is saved on the phone and sends when you’re back online.</p>
-          <p><strong>Lab results come later.</strong> Turn on “Laboratory results pending” and choose “Save field collection for later.” Reconnect before you open the visit on your computer.</p>
+          <p><strong>Lab results come later.</strong> Turn on “Laboratory results pending” and choose “Save field collection for later.” Reconnect so the visit reaches the lab.</p>
           <p><strong>Something is wrong after you submit.</strong> Message the reviewer from the visit. They can send it back for a correction, and the original stays on record.</p>
         </section>
 
         <section aria-labelledby="lab">
           <h2 id="lab">On a computer</h2>
-          <p>Open <a href="/collect" className="ww-text-link">Collector</a> with the account you use on your phone and find the visit by site or date. If it is missing, reconnect the phone and check that you saved the field collection for later.</p>
+          <p>Open <a href="/collect" className="ww-text-link">Collector</a> with the account you use on your phone and find the visit by site or date. It is for lab members, reviewers and administrators. Volunteers finish on the phone. To get access, ask a project administrator.</p>
+          <p>If a visit is missing, reconnect the phone and check that the field collection was saved for later.</p>
           <p>Once you save on the web, the phone’s older copy can’t overwrite it. Add results under “Lab and flow” with their original units and analysis times. Leave missing readings empty.</p>
-          <p>To work on someone else’s visit or import a workbook, ask a project administrator for lab access. Finished visits go to a separate reviewer in <a href="/review" className="ww-text-link">Quality review</a>.</p>
+          <p>Finished visits go to a separate reviewer in <a href="/review" className="ww-text-link">Quality review</a>.</p>
         </section>
 
         <section aria-labelledby="readings">

@@ -63,7 +63,7 @@ export default function HomePage() {
           <div className="ww-wrap">
             <div className="ww-home-lab-copy">
               <h2 id="lab-title">Back from the stream?</h2>
-              <p className="ww-home-lead">When your phone says “Ready on the web,” open the same visit on your computer. Your field readings are already there.</p>
+              <p className="ww-home-lead">When the phone says “Ready on the web,” a lab member can open the same visit on a computer. The field readings are already there.</p>
               <div className="ww-actions">
                 <a href="/collect" className="ww-button ww-button-large">Open Collector</a>
                 <Link href="/support#app" className="ww-text-link">Get the field app</Link>
