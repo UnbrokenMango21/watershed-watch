@@ -8,13 +8,14 @@ import { accountLevel, canOpen } from './roles.mjs';
  */
 export function nextStep({ verified, emailVerified, profile, claims, area = null }) {
   if (profile?.active === false) return { step: 'paused', level: null };
-  if (!verified) return { step: 'verify', level: null };
   if (!profile?.role) return { step: 'profile', level: null };
   const stale = Boolean(profile.access_version) && profile.access_version !== claims?.access_version;
   const level = accountLevel({ claims, profile, emailVerified });
   if (stale) return { step: 'refresh', level };
   if (!level) return { step: 'paused', level: null };
-  return { step: !area || canOpen(level, area) ? 'ready' : 'denied', level };
+  if (!area || canOpen(level, area)) return { step: 'ready', level };
+  // Only shared lab work waits for a confirmed address. Everything else is open to any signed-in person.
+  return { step: verified ? 'denied' : 'verify', level };
 }
 
 /** Lets async work started for one auth event be ignored after a later one. */

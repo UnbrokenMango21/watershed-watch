@@ -60,7 +60,9 @@ test('only an administrator manages people, and no one can assign or change an a
 test('an invitation opens access only after that address is confirmed, and only once', async () => {
   await manage({ action: 'invite', email: address('Robin').toUpperCase(), level: 'SUPERVISOR' });
   const uid = await person('robin', false);
-  await assert.rejects(join(uid), { code: 'failed-precondition' });
+  await join(uid);
+  assert.equal(await level(uid), 'VOLUNTEER');
+  await assert.rejects(manage({ action: 'level', uid, level: 'LAB' }), { code: 'failed-precondition' });
   await assert.rejects(redeem(uid), { code: 'failed-precondition' });
   await auth.updateUser(uid, { emailVerified: true });
   await join(uid);
@@ -69,6 +71,21 @@ test('an invitation opens access only after that address is confirmed, and only 
   await manage({ action: 'level', uid, level: 'VOLUNTEER' });
   assert.equal(await redeem(uid), null);
   assert.equal(await level(uid), 'VOLUNTEER');
+});
+
+test('an administrator can confirm a person whose email never arrived, which applies their invitation', async () => {
+  const uid = await person('noor', false), other = await person('pat');
+  await join(uid);
+  await join(other);
+  await manage({ action: 'invite', email: address('noor'), level: 'LAB' });
+  assert.equal(await level(uid), 'VOLUNTEER');
+  await assert.rejects(manage({ action: 'confirm', uid }, other), { code: 'permission-denied' });
+  await assert.rejects(manage({ action: 'confirm', uid }, uid), (error) => ['permission-denied', 'failed-precondition'].includes(error.code));
+  assert.deepEqual(await manage({ action: 'confirm', uid }), { confirmed: true, level: 'LAB' });
+  assert.equal(await level(uid), 'LAB');
+  assert.equal((await db.doc('reviewerDisplayProfiles/' + uid).get()).get('identity_verified'), true);
+  const events = (await db.collection('identityAudit').where('target_uid', '==', uid).get()).docs.map((d) => d.get('event'));
+  assert.ok(events.includes('EMAIL_CONFIRMED_BY_ADMIN'));
 });
 
 test('inviting someone who already has a profile applies at once, and cancelling stops a waiting one', async () => {

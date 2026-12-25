@@ -127,7 +127,7 @@ const millis = (value) => (value ? Date.parse(value) || null : null);
 
 export async function managePeople({ db, auth, uid, data, serverTimestamp, now = Date.now }) {
   if (!data || typeof data !== 'object' || Array.isArray(data)) fail('invalid-argument', 'Unsupported request.');
-  const allowed = { list: ['action'], level: ['action', 'uid', 'level', 'reason'], invite: ['action', 'email', 'level'], cancel: ['action', 'email'], release: ['action', 'email'] };
+  const allowed = { list: ['action'], level: ['action', 'uid', 'level', 'reason'], invite: ['action', 'email', 'level'], cancel: ['action', 'email'], release: ['action', 'email'], confirm: ['action', 'uid'] };
   const keys = allowed[data.action];
   if (!keys || Object.keys(data).some((key) => !keys.includes(key))) fail('invalid-argument', 'Unsupported request.');
   await requireAdmin(db, auth, uid);
@@ -153,6 +153,24 @@ export async function managePeople({ db, auth, uid, data, serverTimestamp, now =
       invites: invites.docs.map((d) => ({ email: d.get('email'), level: d.get('level'), status: d.get('status'), stuck: stuck(d.data(), now()) })),
       more: Boolean(accounts.pageToken),
     };
+  }
+  if (data.action === 'confirm') {
+    // For someone the administrator knows whose confirmation email never arrived. It confirms the address
+    // on the account, records who did it, and then applies an invitation waiting for that address.
+    if (typeof data.uid !== 'string' || !data.uid || data.uid.length > 128 || data.uid.includes('/')) fail('invalid-argument', 'Choose an account.');
+    const account = await currentAccount(auth, data.uid, { verified: false });
+    if (!account.email) fail('failed-precondition', 'This account has no email address.');
+    if (!account.emailVerified) {
+      await db.collection('identityAudit').doc().create({
+        event: 'EMAIL_CONFIRMED_BY_ADMIN', actor_uid: uid, target_uid: data.uid, reason: 'Confirmed on the People page.', occurred_at: serverTimestamp(),
+      });
+      await auth.updateUser(data.uid, { emailVerified: true });
+    }
+    const profile = db.collection('users').doc(data.uid);
+    if (!(await profile.get()).get('role')) return { confirmed: true, level: null };
+    await profile.set({ verified_email: account.email, updated_at: serverTimestamp() }, { merge: true });
+    await db.collection('reviewerDisplayProfiles').doc(data.uid).set({ uid: data.uid, identity_verified: true, updated_at: serverTimestamp() }, { merge: true });
+    return { confirmed: true, level: await redeemInvite({ db, auth, uid: data.uid, serverTimestamp }) };
   }
   if (data.action === 'release') {
     // Marks an invitation left APPLYING by a crashed worker as FAILED. It never changes access: the

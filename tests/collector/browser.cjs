@@ -708,7 +708,11 @@ async function accountEmails(browser) {
   await page.locator('input[name=password]').fill(pw);
   await button(page, 'Create account').click();
   const notice = page.getByRole('alert').filter({ hasText: 'Your account was created, but the verification email did not send.' });
-  await wait(page, page.getByRole('heading', { name: 'Check your email' }));
+  // A new person is let in at once: name first, and only the lab workspace waits for the address.
+  await wait(page, page.getByRole('heading', { name: 'Add your name' }));
+  await page.getByLabel('Full name').fill('New Person');
+  await button(page, 'Continue').click();
+  await wait(page, page.getByRole('heading', { name: 'One step left for lab access' }));
   await wait(page, notice);
   assert.equal(sends, 1, 'the first email was attempted once');
   assert.equal(await page.getByText(/sign-in failed|sign-up failed|signup failed/i).count(), 0, 'no failed sign-up after the account exists');
@@ -746,9 +750,9 @@ async function accountEmails(browser) {
 
   // The verify step also checks on its own every few seconds, so it may already have moved on.
   await page.bringToFront();
-  const named = page.getByRole('heading', { name: 'Add your name' });
-  if (!(await named.isVisible())) await button(page, 'I opened the link').click();
-  await wait(page, named);
+  const ready = page.getByRole('heading', { name: 'Your account is ready' });
+  if (!(await ready.isVisible())) await button(page, 'I opened the link').click();
+  await wait(page, ready);
   await page.close();
   console.log('Kept a new account whose first email did not send, resent it, and verified only on the button.');
 }

@@ -198,7 +198,7 @@ export default function AuthGate({ children, area = null, bare = false }: { chil
           </a>
           <div className="ww-signin">
             <h1>{registering ? 'Create an account' : 'Sign in'}</h1>
-            <p>{registering ? 'We will email you a link to confirm the address. Lab access is added separately.' : 'Use the same account as the field app.'}</p>
+            <p>{registering ? 'You can start right away. An admin opens the lab workspace for you.' : 'Use the same account as the field app.'}</p>
             {formError ? (
               <Notice kind="error" role="alert">
                 {formError}

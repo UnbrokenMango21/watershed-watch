@@ -33,7 +33,12 @@ test('each level opens exactly its areas', () => {
 
 test('sign-in leads to the next unfinished step', () => {
   const step = (input) => nextStep({ verified: true, emailVerified: true, claims: {}, profile: null, area: 'collector', ...input }).step;
-  assert.equal(step({ verified: false, emailVerified: false }), 'verify');
+  // A new person adds a name and can work as a volunteer before the email arrives. Only lab work waits for it.
+  const waiting = { verified: false, emailVerified: false };
+  assert.equal(step(waiting), 'profile');
+  assert.equal(step({ ...waiting, profile: { active: true, role: 'COLLECTOR' }, area: null }), 'ready');
+  assert.equal(step({ ...waiting, profile: { active: true, role: 'COLLECTOR' } }), 'verify');
+  assert.equal(step({ ...waiting, profile: { active: true, role: 'COLLECTOR', lab_access: true } }), 'verify');
   assert.equal(step({}), 'profile');
   assert.equal(step({ profile: { active: false, role: 'COLLECTOR' } }), 'paused');
   assert.equal(step({ profile: { active: true, role: 'COLLECTOR' } }), 'denied');

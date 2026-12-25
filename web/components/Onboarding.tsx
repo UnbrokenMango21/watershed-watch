@@ -1,7 +1,7 @@
 'use client';
 
 /** Everything between signing in and opening the workspace: verify, name, ask for access. */
-import { useCallback, useEffect, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 import { sendEmailVerification, type User } from 'firebase/auth';
 import { doc, onSnapshot } from 'firebase/firestore';
 import { accountAction, clientDb } from '@/lib/firebase-client';
@@ -27,12 +27,24 @@ export default function Onboarding({ user, step, refresh, notice = null }: { use
   const [linkSent, setLinkSent] = useState(false);
   const unsent = step === 'verify' && Boolean(notice) && !linkSent;
 
+  // A confirmed address may have an invitation waiting. Saving the same name again applies it.
+  const settle = useCallback(async () => {
+    await user.getIdToken(true);
+    if (user.displayName) await accountAction('initializeMyAccount', { displayName: user.displayName });
+    await refresh();
+  }, [user, refresh]);
+  const settled = useRef(false);
+  useEffect(() => {
+    if (step !== 'denied' || !user.emailVerified || settled.current) return;
+    settled.current = true;
+    void settle().catch(() => undefined);
+  }, [step, user, settle]);
   // The link usually opens in another tab or on a phone. Notice it when this tab is used again.
   const check = useCallback(async () => {
     await user.reload();
-    if (user.emailVerified) await refresh();
+    if (user.emailVerified) await settle();
     return user.emailVerified;
-  }, [user, refresh]);
+  }, [user, settle]);
   useEffect(() => {
     if (step !== 'verify') return;
     const look = () => document.visibilityState === 'visible' && void check().catch(() => undefined);
@@ -44,7 +56,7 @@ export default function Onboarding({ user, step, refresh, notice = null }: { use
     };
   }, [step, check]);
   useEffect(() => {
-    if (step !== 'denied') return;
+    if (step !== 'denied' && step !== 'verify') return;
     return onSnapshot(
       doc(clientDb(), 'reviewerAccessRequests', user.uid),
       (snap) => setRequest(snap.exists() ? (snap.data() as Request) : null),
@@ -79,7 +91,7 @@ export default function Onboarding({ user, step, refresh, notice = null }: { use
     });
   };
   const title = {
-    verify: 'Check your email',
+    verify: 'One step left for lab access',
     profile: 'Add your name',
     paused: 'Your account is paused',
     refresh: 'Connecting to your account…',
@@ -143,9 +155,20 @@ export default function Onboarding({ user, step, refresh, notice = null }: { use
               </button>
             </div>
             <p className="muted">
-              If no email arrives, sign out and use Continue with Google or Apple with the same address. Those confirm it
-              without an email.
+              No email? Sign out and choose Continue with Google using the same address, or ask an admin to confirm you on
+              the People page. This page opens by itself.
             </p>
+            {request?.status === 'PENDING' ? (
+              <p>The lab has your request.</p>
+            ) : (
+              <form onSubmit={ask} aria-busy={busy}>
+                <label className="field">
+                  <span className="field-label">Tell the lab who you are</span>
+                  <input required minLength={5} maxLength={1000} placeholder="For example, lab analyst with the ABE group" value={reason} onChange={(e) => setReason(e.target.value)} />
+                </label>
+                <button className="btn" disabled={busy || reason.trim().length < 5}>Ask the lab to confirm me</button>
+              </form>
+            )}
           </>
         )}
         {step === 'profile' && (

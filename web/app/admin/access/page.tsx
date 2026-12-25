@@ -104,7 +104,11 @@ function People() {
               <span>{note || `Last signed in ${day(p.lastSeen)}`}</span>
             </div>
             {fixed ? <b>{LEVEL_LABELS[p.level ?? 'VOLUNTEER']}</b>
-              : note ? <span className="muted">{p.verified ? note : 'Can be set once confirmed'}</span>
+              : note && !p.verified && !p.disabled ? <button type="button" className="btn" disabled={Boolean(busy)} onClick={() => {
+                  if (!confirm(`Do you know ${p.name || p.email}, and is ${p.email} their address? Confirm only people you recognize.`)) return;
+                  void run(p.uid, { action: 'confirm', uid: p.uid }, `${p.name || p.email} is confirmed.`);
+                }}>Confirm person</button>
+              : note ? <span className="muted">{note}</span>
               : <select aria-label={`Role for ${p.name || p.email}`} disabled={Boolean(busy)} value={p.level ?? 'VOLUNTEER'}
                   onChange={(e) => { const next = e.target.value as Level; void run(p.uid, { action: 'level', uid: p.uid, level: next }, `${p.name || p.email} is now a ${LEVEL_LABELS[next].toLowerCase()}.`); }}>
                   {CHOICES.map((c) => <option key={c} value={c}>{LEVEL_LABELS[c]}</option>)}
