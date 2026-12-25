@@ -3062,3 +3062,4 @@ textarea:disabled {
   justify-content: center;
   text-decoration: none;
 }
+.signout[aria-pressed='true'] { font-weight: 700; }

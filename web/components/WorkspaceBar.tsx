@@ -25,6 +25,33 @@ const links: Link[] = [
 const CAP = 50;
 const describe = { corrections: 'returned for changes', review: 'waiting for review', requests: 'asking for access' };
 
+const ALERTS_KEY = 'ww-alerts';
+const canAlert = () => typeof window !== 'undefined' && 'Notification' in window;
+
+/** A desktop alert when more work arrives while this page is in the background. Names no site, person or value. */
+function useAlerts(counts: Partial<Record<NonNullable<Link['waiting']>, number>>) {
+  const [on, setOn] = useState(false);
+  const seen = useRef<typeof counts>({});
+  useEffect(() => {
+    try { setOn(canAlert() && Notification.permission === 'granted' && localStorage.getItem(ALERTS_KEY) === 'on'); } catch { /* storage is optional */ }
+  }, []);
+  useEffect(() => {
+    for (const key of ['corrections', 'review', 'requests'] as const) {
+      const now = counts[key], before = seen.current[key];
+      if (on && now !== undefined && before !== undefined && now > before && document.hidden) {
+        try { new Notification('Watershed Watch', { body: `${now} ${describe[key]}`, tag: key, icon: '/brand/pww-mark-master.svg' }); } catch { /* some phones allow this only from an installed app */ }
+      }
+    }
+    seen.current = counts;
+  }, [counts, on]);
+  const toggle = async () => {
+    const next = !on && canAlert() && (await Notification.requestPermission()) === 'granted';
+    setOn(next);
+    try { localStorage.setItem(ALERTS_KEY, next ? 'on' : 'off'); } catch { /* storage is optional */ }
+  };
+  return { on, toggle };
+}
+
 /** Live counts of work that is waiting on this person. A failed listener shows no count. */
 function useWaiting(session: Session | null) {
   const [counts, setCounts] = useState<Partial<Record<NonNullable<Link['waiting']>, number>>>({});
@@ -58,6 +85,9 @@ export default function WorkspaceBar({ session }: { session: Session | null }) {
   const toggle = useRef<HTMLButtonElement>(null);
   const container = useRef<HTMLDivElement>(null);
   const counts = useWaiting(session);
+  const alerts = useAlerts(counts);
+  const [supported, setSupported] = useState(false);
+  useEffect(() => setSupported(canAlert()), []);
   useEffect(() => {
     if (!open) return;
     const dismiss = (e: Event) => {
@@ -127,6 +157,11 @@ export default function WorkspaceBar({ session }: { session: Session | null }) {
                   );
                 })}
             </nav>
+            {supported && canOpen(session.level, 'collector') ? (
+              <button type="button" className="signout" aria-pressed={alerts.on} title="Alerts show while this workspace is open in a tab" onClick={() => void alerts.toggle()}>
+                {alerts.on ? 'Alerts on' : 'Alerts off'}
+              </button>
+            ) : null}
             <div className="user-chip">
               <span className="user-chip-text">
                 <strong>{name}</strong>

@@ -57,3 +57,14 @@ test('calendar rows: active sites always shown, test and inactive sites only whe
   assert.equal(calendar.months[2].label, 'Mar');
   assert.deepEqual(calendarYears(submissions), [2027, 2026, 2025]);
 });
+
+test('a site is overdue only against an interval someone chose', async () => {
+  const { isOverdue } = await import('../../web/lib/visitCalendar.mjs');
+  const row = { test: false, lastVisitDay: 1, weeksSinceLast: 4 };
+  assert.equal(isOverdue(row, 0), false, 'off until chosen');
+  assert.equal(isOverdue(row, 4), true);
+  assert.equal(isOverdue(row, 6), false);
+  assert.equal(isOverdue({ test: false, lastVisitDay: null, weeksSinceLast: null }, 6), true, 'never visited');
+  assert.equal(isOverdue({ test: true, lastVisitDay: null, weeksSinceLast: null }, 6), false, 'test sites never');
+  assert.equal(isOverdue({ test: false, lastVisitDay: 5, weeksSinceLast: null }, 6), false, 'a visit dated in the future is not overdue');
+});
