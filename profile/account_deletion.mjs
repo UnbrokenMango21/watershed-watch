@@ -16,10 +16,13 @@
 //   personal draft are removed with it. `collector_user_id` stays as an opaque link that
 //   no longer resolves to a person once the Auth account is gone.
 // - Every redaction leaves a server-authored audit entry on the submission.
+// - Email invitations addressed to the person are deleted, because each one stores that address.
 // - The profile, reviewer display profile, reviewer access request and Firebase Auth account
 //   are deleted last, so a failure part-way leaves a signed-in account that can retry.
 // - Administrators cannot delete themselves here: another administrator must change their role
 //   first, so the project can never lose its last administrator by accident.
+
+import { inviteId } from './people.mjs';
 
 export const REDACTED_COLLECTOR = 'Former volunteer';
 export const CONFIRMATION = 'DELETE';
@@ -135,6 +138,25 @@ async function deleteDraftFiles(bucket, prefix) {
   }
 }
 
+// An administrator's email invitation holds the person's address. It goes with the account: the one kept
+// under their verified address and any this account redeemed. An unverified address proves nothing, so
+// it never removes an invitation that may belong to someone else. The role history (identityAudit) stays,
+// with the opaque account ID and no address.
+export async function deleteOwnInvitations({ db, auth, uid }) {
+  const invites = db.collection('accessInvites');
+  const redeemed = await invites.where('target_uid', '==', uid).get();
+  const refs = new Map(redeemed.docs.map((invite) => [invite.ref.path, invite.ref]));
+  const account = auth ? await auth.getUser(uid).catch((error) => {
+    if (error?.code === 'auth/user-not-found') return null; // A retry after the sign-in was removed.
+    throw error;
+  }) : null;
+  if (account?.email && account.emailVerified === true) {
+    const own = invites.doc(inviteId(account.email));
+    refs.set(own.path, own);
+  }
+  await commitInChunks(db, [...refs.values()].map((ref) => (batch) => batch.delete(ref)));
+}
+
 /**
  * Deletes the caller's own account. `uid` and `role` must come from a verified ID token,
  * never from the request body.
@@ -161,6 +183,7 @@ export async function deleteOwnAccount({ db, auth, uid, role, data, serverTimest
   }
   await redactMessagesElsewhere({ db, uid, serverTimestamp });
   await redactProposals({ db, uid, serverTimestamp });
+  await deleteOwnInvitations({ db, auth, uid });
 
   for (const path of [['users', uid], ['reviewerDisplayProfiles', uid], ['reviewerAccessRequests', uid]]) {
     await db.recursiveDelete(db.collection(path[0]).doc(path[1]));

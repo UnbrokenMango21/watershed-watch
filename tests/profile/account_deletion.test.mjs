@@ -4,7 +4,8 @@ import { randomUUID } from 'node:crypto';
 import { initializeApp, deleteApp } from 'firebase-admin/app';
 import { getAuth } from 'firebase-admin/auth';
 import { getFirestore, FieldValue } from 'firebase-admin/firestore';
-import { deleteOwnAccount, parseDeletionRequest, REDACTED_COLLECTOR } from '../../profile/account_deletion.mjs';
+import { inviteId } from '../../profile/people.mjs';
+import { deleteOwnAccount, deleteOwnInvitations, parseDeletionRequest, REDACTED_COLLECTOR } from '../../profile/account_deletion.mjs';
 
 test('deletion requires the exact confirmation and nothing else', () => {
   assert.throws(() => parseDeletionRequest({}), error => error.code === 'failed-precondition');
@@ -17,6 +18,42 @@ test('deletion requires the exact confirmation and nothing else', () => {
 test('administrators and anonymous callers are refused before any data is touched', async () => {
   await assert.rejects(deleteOwnAccount({ uid: 'admin-1', role: 'ADMIN', data: { confirm: 'DELETE' } }), error => error.code === 'failed-precondition');
   await assert.rejects(deleteOwnAccount({ uid: '', role: 'COLLECTOR', data: { confirm: 'DELETE' } }), error => error.code === 'unauthenticated');
+});
+
+// A small stand-in for the three Firestore calls this step makes, so the rule is checked without an emulator.
+function inviteStore(entries) {
+  const docs = new Map(Object.entries(entries));
+  const ref = (id) => ({ path: 'accessInvites/' + id, id });
+  return {
+    docs,
+    db: {
+      collection: (name) => {
+        assert.equal(name, 'accessInvites');
+        return {
+          doc: ref,
+          where: (field, op, value) => ({ get: async () => ({ docs: [...docs].filter(([, d]) => d[field] === value).map(([id]) => ({ ref: ref(id) })) }) }),
+        };
+      },
+      batch: () => { const gone = []; return { delete: (r) => gone.push(r.id), commit: async () => gone.forEach((id) => docs.delete(id)) }; },
+    },
+  };
+}
+
+test('deletion removes the invitations that hold the person\'s own address, and no one else\'s', async () => {
+  const mine = 'Person@Example.test', old = 'old@example.test', other = 'other@example.test';
+  const seed = () => ({
+    [inviteId(mine)]: { email: 'person@example.test', status: 'PENDING' },
+    [inviteId(old)]: { email: old, status: 'ACCEPTED', target_uid: 'u1' },
+    [inviteId(other)]: { email: other, status: 'ACCEPTED', target_uid: 'u2' },
+  });
+  const run = async (auth) => { const store = inviteStore(seed()); await deleteOwnInvitations({ db: store.db, auth, uid: 'u1' }); return [...store.docs.keys()]; };
+  assert.deepEqual(await run({ getUser: async () => ({ email: mine, emailVerified: true }) }), [inviteId(other)]);
+  // Someone who signs up with an address they never proved must not cancel its owner's invitation.
+  assert.deepEqual(await run({ getUser: async () => ({ email: mine, emailVerified: false }) }), [inviteId(mine), inviteId(other)]);
+  // A retry after the sign-in is gone still works.
+  const gone = Object.assign(Error('gone'), { code: 'auth/user-not-found' });
+  assert.deepEqual(await run({ getUser: async () => { throw gone; } }), [inviteId(mine), inviteId(other)]);
+  await assert.rejects(run({ getUser: async () => { throw Error('unavailable'); } }), /unavailable/);
 });
 
 const emulated = Boolean(process.env.FIRESTORE_EMULATOR_HOST && process.env.FIREBASE_AUTH_EMULATOR_HOST);
@@ -34,6 +71,7 @@ test('keeps submitted science, removes the person, deletes drafts, leaves other 
       await db.collection('users').doc(uid).set({ active: true, role: 'COLLECTOR', display_name: `Name ${uid}` });
     }
     await db.collection('reviewerDisplayProfiles').doc(collector).set({ uid: collector, display_name: 'Real Name' });
+    await db.collection('accessInvites').doc(inviteId(`${collector}@example.test`)).set({ email: `${collector}@example.test`, status: 'ACCEPTED', target_uid: collector });
     await db.collection('reviewerAccessRequests').doc(collector).set({ uid: collector, status: 'PENDING' });
     await db.collection('reviewerAccessRequests').doc(collector).collection('audit').doc('a').set({ action: 'REQUESTED' });
 
@@ -70,6 +108,7 @@ test('keeps submitted science, removes the person, deletes drafts, leaves other 
       assert.equal((await db.collection(name).doc(collector).get()).exists, false, `${name} profile removed`);
     }
     assert.equal((await db.collection('reviewerAccessRequests').doc(collector).collection('audit').doc('a').get()).exists, false);
+    assert.equal((await db.collection('accessInvites').doc(inviteId(`${collector}@example.test`)).get()).exists, false, 'the invitation held their address');
     await assert.rejects(auth.getUser(collector), error => error.code === 'auth/user-not-found');
 
     assert.equal((await foreign.collection('revisions').doc('f1').get()).get('data_collected_by'), 'Another Person');
