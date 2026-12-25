@@ -13,9 +13,13 @@ Project: `central-pa-watershed-dev` (the alias `dev` in `.firebaserc`). Despite 
 | 1 | B. DNS: remove the null MX record and test verification mail | Owner yes |
 | 2 | A. Confirm the two lab staff accounts and give them lab access | B, if they sign in with email and password |
 | 3 | C. Give every current lab member lab access | Must finish before D |
-| 4 | E. Merge #94 into #93, then #93 into main | Green CI, deploy gate checked (see E) |
-| 5 | D. Deploy the four functions, then the `qc-console-dev` backend | C and E |
-| 6 | A, optional part. Make STAFF_A a supervisor | D |
+| 4 | E. Merge #94 into #93, #93 into main, then #101 and #96 | Green CI, deploy gate checked (see E) |
+| 5 | F. Phone builds: move testers off builds that the new rules refuse | E. Must finish before D step 3 |
+| 6 | D. Index, functions, rules, then the `qc-console-dev` backend | C, E and F |
+| 7 | G. Deploy the `public-dashboard-dev` backend | E |
+| 8 | A, optional part. Make STAFF_A a supervisor | D |
+
+Corrected on 2026-12-25 against the integrated tree. The first version of this file named only four functions and left out the Firestore index, the Firestore and Storage rules, three other changed functions and the phone builds.
 
 ## What each level opens
 
@@ -68,7 +72,7 @@ Test rule for every step: look, do not write. Open pages and lists. Do not creat
 
 ## B. DNS for watershedwatch.app: delete only the null MX record
 
-**Lookup from this session, 2026-12-18 04:25 UTC (December 17, 23:25 Eastern): BLOCKED.** `dig` is not installed here and the DNS-over-HTTPS host was refused by this session's network. No record values were seen, so nothing here confirms that the null MX is still published. Run these yourself before and after the change and keep the output in the private notes:
+**Lookup on 2026-12-25 09:52 UTC (dns.google): the null MX is published.** MX `0 .`. SPF `v=spf1 include:_spf.firebasemail.com -all`. DMARC `v=DMARC1; p=reject; sp=reject; adkim=s; aspf=s`. Both Firebase DKIM selectors (`firebase1`, `firebase2`) resolve to keys. So the domain is set up as a Firebase sender and also says it takes no mail. The strict DMARC policy means a message that is not DKIM-signed as exactly `watershedwatch.app` is rejected, so check the headers in step 4 even after the MX is gone. Repeat these before and after the change:
 
 ```sh
 date -u
@@ -151,16 +155,16 @@ Also, between the function deploy and the backend deploy, the old **Shared lab a
 
 ---
 
-## D. Deploy the workspace: four functions, then the backend
+## D. Deploy the workspace: index, functions, rules, then the backend
 
 **Pre-checks.** Stop if any fails.
 
-1. E is done: #93 is merged and `main` contains the reviewed SHA. Set `RELEASE_SHA` to the full merge commit on `main`.
+1. E and F are done: the pull requests are merged and `main` contains the reviewed SHA. Set `RELEASE_SHA` to the full merge commit on `main`.
 2. C is done and the preflight exits 0.
 3. The deploy-web workflow did not deploy on the merge (see E). Check https://github.com/UnbrokenMango21/watershed-watch/actions/workflows/deploy-web.yml: the run for the merge shows **skipped**.
 4. App Hosting automatic rollouts: in the Firebase console, App Hosting, `qc-console-dev`, Settings, Deployment, note the live branch and whether automatic rollouts are on. If it follows `main` with automatic rollouts, the merge already deployed the new web app; skip to verification and deploy the functions at once.
-5. Record what is live now, in the private notes: in App Hosting, `qc-console-dev`, Rollouts, the current build ID and commit. Run `firebase functions:list --project central-pa-watershed-dev` and note the four functions and `publishApprovedObservation`.
-6. Use the approved private release environment, with the same publisher parameters as the current deployment. `functions/index.mjs` only registers `publishApprovedObservation` when `ENABLE_ARCGIS_PUBLICATION_FUNCTION=true` and `ARCGIS_PUBLICATION_FEATURE_SERVICE_URL` are set at deploy time. Naming only the four functions means the publisher is neither changed nor deleted, but the CLI may still need to read its secrets.
+5. Record what is live now, in the private notes: in App Hosting, `qc-console-dev`, Rollouts, the current build ID and commit. Run `firebase functions:list --project central-pa-watershed-dev` and note every function in step 2 and `publishApprovedObservation`. Save the live Firestore and Storage rules text (Firebase console, Rules) as the rollback copy, and compare it with `firebase/` at the commit that was last deployed. A difference is a stop.
+6. Use the approved private release environment, with the same publisher parameters as the current deployment. `functions/index.mjs` only registers `publishApprovedObservation` when `ENABLE_ARCGIS_PUBLICATION_FUNCTION=true` and `ARCGIS_PUBLICATION_FEATURE_SERVICE_URL` are set at deploy time. Naming the functions means the publisher is neither changed nor deleted, but the CLI may still need to read its secrets.
 7. Clean checkout of exactly `RELEASE_SHA`, then:
 
    ```sh
@@ -171,17 +175,48 @@ Also, between the function deploy and the backend deploy, the old **Shared lab a
    git status --short   # must print nothing
    ```
 
-**Exact change, step 1: functions.**
+Which deployed code changed was read from each function's imports on the integrated tree:
+
+| Target | Why it must go out |
+| --- | --- |
+| `collectorWorkspace` | Lab access gate, spreadsheet reads, `web_owned`, retry receipts |
+| `initializeMyAccount` | Accepts a waiting invitation |
+| `managePeopleAccess` (new) | The People page |
+| `importWorkbook` | Below-detection marks and formula zeros |
+| `decideReviewerMembership` | The protected administrator address moved from code to `PROTECTED_ADMIN_EMAILS` |
+| `deleteMyAccount` | Keeps shared lab drafts, redacts messages and proposals, removes invitations |
+| `validateSubmittedObservation` | Records `returned_at` |
+| `publishApprovedObservation` | Refuses an approval by someone who collected or edited the visit. Separate approval, see step 5 |
+| `firestore:indexes` | `sender_uid` on `messages` and `internalNotes`. Without it the new `deleteMyAccount` stops part way, after drafts are already deleted |
+| `firestore:rules`, `storage` | Desk-owned visits, paused accounts, lab reads of attachments |
+
+The other functions import `profile/access.mjs`, but the lines they use did not change.
+
+**Exact change, step 1: index.** Harmless on its own, and it must be ready first.
 
 ```sh
 FB="$PWD/node_modules/.bin/firebase"
-"$FB" deploy --project central-pa-watershed-dev \
-  --only functions:validation:collectorWorkspace,functions:validation:initializeMyAccount,functions:validation:managePeopleAccess,functions:validation:importWorkbook
+"$FB" deploy --project central-pa-watershed-dev --only firestore:indexes
 ```
 
-Do not add `--force`. Do not use `--only functions` or `--only functions:validation`; that would redeploy every function and could remove the publisher. If the CLI asks to delete any function, answer No and stop. `managePeopleAccess` is new; the other three are updates.
+If the CLI offers to delete an index or field override that is not in the file, answer No and stop. Wait until the Firestore console, Indexes, Single field shows both `sender_uid` overrides as enabled.
 
-**Exact change, step 2: backend.** Right after step 1, because the old People page cannot change access in between. Use the archive method in [RUNBOOK, App Hosting](RUNBOOK.md#app-hosting) with `APP_DIR=web` and `BACKEND=qc-console-dev`, which ends in:
+**Exact change, step 2: functions.** Set `PROTECTED_ADMIN_EMAILS` in the private functions environment first, if you want that protection. Accounts with the ADMIN role are protected without it.
+
+```sh
+"$FB" deploy --project central-pa-watershed-dev \
+  --only functions:validation:collectorWorkspace,functions:validation:initializeMyAccount,functions:validation:managePeopleAccess,functions:validation:importWorkbook,functions:validation:decideReviewerMembership,functions:validation:deleteMyAccount,functions:validation:validateSubmittedObservation
+```
+
+Do not add `--force`. Do not use `--only functions` or `--only functions:validation`; that would redeploy every function and could remove the publisher. If the CLI asks to delete any function, answer No and stop.
+
+**Exact change, step 3: rules.** Only after F. Old functions and old rules keep working until this point.
+
+```sh
+"$FB" deploy --project central-pa-watershed-dev --only firestore:rules,storage
+```
+
+**Exact change, step 4: backend.** Right after step 3, because the old People page cannot change access in between. Use the archive method in [RUNBOOK, App Hosting](RUNBOOK.md#app-hosting) with `APP_DIR=web` and `BACKEND=qc-console-dev`, which ends in:
 
 ```sh
 (cd "$STAGE/app" && "$FB" deploy --only apphosting:qc-console-dev --project central-pa-watershed-dev)
@@ -193,9 +228,11 @@ If the backend is connected to GitHub, this is the alternative:
 firebase apphosting:rollouts:create qc-console-dev --project central-pa-watershed-dev --git-commit "$RELEASE_SHA"
 ```
 
+**Exact change, step 5: publisher. Ask for this one separately.** Until it goes out, the review page still enforces independent review, but the publisher's own second check does not. Deploy only `functions:validation:publishApprovedObservation`, with the same `ENABLE_ARCGIS_PUBLICATION_FUNCTION`, service URL and secrets as the live one. Afterwards `functions:list` must still show it. Do not approve a visit to test it.
+
 Never deploy `--only apphosting` without a backend name; that also rebuilds the public dashboard.
 
-**Who approves.** The owner, once for both steps, after pre-checks pass.
+**Who approves.** The owner, for steps 1 to 4 together after pre-checks pass, and again for step 5.
 
 **Impact.** Every web user of review.watershedwatch.app. Lab members get the new Data spreadsheet. Volunteers lose the web Collector. Administrators get the new People page. The public website, the dashboard, the phone apps, the publisher and all stored visits are untouched.
 
@@ -205,26 +242,25 @@ Never deploy `--only apphosting` without a backend name; that also rebuilds the 
 - Supervisor: **Data**, **Review** and **Calendar** open. The review queue loads. **People** is refused.
 - Administrator: all of the above, plus **People** lists accounts with their levels. Change nothing unless step A or C needs it.
 - Live role change: an administrator moves a test account from Volunteer to Lab member and back; Data appears and disappears without a new sign-in.
-- Run `node scripts/ops/public_monitor.mjs` and confirm the public site is unchanged.
-- In Cloud Logging, filter the four functions for errors for 30 minutes.
+- Run `node scripts/ops/public_monitor.mjs` and `node tests/collector/deployed.cjs`. Both must pass and the public site must be unchanged.
+- On a phone with the current build, open the visit list. Do not submit a test visit.
+- In Cloud Logging, filter the deployed functions for errors for 30 minutes.
 
 **Roll back.** Do both, together, if access or data integrity looks wrong:
 1. App Hosting, `qc-console-dev`, Rollouts: roll back to the build recorded in pre-check 5 (or `firebase apphosting:rollouts:create qc-console-dev --project central-pa-watershed-dev --git-commit <PREVIOUS_SHA>` if connected to GitHub).
-2. Check out `<PREVIOUS_SHA>` and deploy `collectorWorkspace`, `initializeMyAccount` and `importWorkbook` with the same `--only` command. `managePeopleAccess` can stay; nothing old calls it. Lab access grants stay as they are and are harmless.
+2. Check out `<PREVIOUS_SHA>` and deploy the changed functions with the same `--only` command, without `managePeopleAccess`. It can stay; nothing old calls it. Lab access grants stay as they are and are harmless.
+3. Put back the saved Firestore and Storage rules only if a phone or a lab member is refused something they should be allowed. The old rules let a phone write again to a visit the lab already edited. The index can stay.
 Do not revert or delete any visit, revision, review decision or audit record.
 
-**Question for the owner.** "Pre-checks passed. May I deploy the four workspace functions and then the `qc-console-dev` backend from commit `<RELEASE_SHA>` now, leaving the publisher and public site as they are?"
+**Question for the owner.** "Pre-checks passed. No tester is on an older phone build. May I deploy, from commit `<RELEASE_SHA>`, the `sender_uid` index, the seven named functions, the Firestore and Storage rules and then the `qc-console-dev` backend, leaving the publisher and public site as they are?"
 
 ### Does merging #93 to main deploy anything by itself?
 
-Through `deploy-web.yml`: **not today, but it would if the two repository variables were set.**
+Through `deploy-web.yml`: **no.** On the integrated tree the workflow starts only by hand. Before that change it ran on every push to `main`, and all 9 of its runs up to December 16 were skipped because the variables `GCP_WORKLOAD_IDENTITY_PROVIDER` and `GCP_DEPLOY_SERVICE_ACCOUNT` did not exist (public Actions page, read 2026-12-25). GitHub uses the workflow file in the pushed commit, so the change protects a merge only if it is part of that merge. If the pull requests are merged without it, check Settings, Secrets and variables, Actions, Variables first.
 
-- It runs on every push to `main` that touches `web/**`, `profile/**`, `functions/**`, `workbook/**`, `public-dashboard/**`, `firebase.json` or the workflow. #93 touches several of these, so the merge starts the workflow.
-- Both jobs are skipped unless `GCP_WORKLOAD_IDENTITY_PROVIDER` and `GCP_DEPLOY_SERVICE_ACCOUNT` exist. The last five runs on `main` (December 15 and 16) were all **skipped**, so they did not exist then. This session cannot read repository variables, so check Settings, Secrets and variables, Actions, Variables before merging.
-- If they exist, the merge would run checks and then `firebase deploy --only apphosting,functions:validation:importWorkbook,functions:validation:decideSiteCoordinates,functions:validation:lookupSiteGeography`. That rebuilds **both** backends (`qc-console-dev` and `public-dashboard-dev`) and three functions, but **not** `collectorWorkspace`, `initializeMyAccount` or `managePeopleAccess`. The result would be the new web app talking to old functions: the People page would fail, lab access could not be changed, and the public dashboard would be rebuilt without review. It would also skip step C.
 - Separately, if either App Hosting backend follows `main` with automatic rollouts (pre-check 4), the merge deploys that backend no matter what the workflow does.
 
-**Recommendation.** Before merging, confirm both variables are absent and that neither backend auto-deploys from `main`. If either is not true, the owner first removes a variable or turns off automatic rollouts, or merges only at the moment step D will run anyway, with C already done. Fixing the workflow's target list to match HANDOFF is a separate reviewed change.
+**Recommendation.** Before merging, confirm in the Firebase console that neither backend auto-deploys from `main`. If one does, turn automatic rollouts off first.
 
 ---
 
@@ -238,7 +274,7 @@ Through `deploy-web.yml`: **not today, but it would if the two repository variab
 3. #93 now contains #94. Wait for every check on #93's new head to be green, including CodeQL (JavaScript/TypeScript, Python, Swift, Java/Kotlin, Actions), both Xcode jobs, the Chrome journey, contracts, publication and hygiene. A pass on an older head does not count.
 4. Do the deploy gate checks in D ("Does merging #93 to main deploy anything by itself?").
 5. Mark #93 ready and merge it into `main`. Record the merge SHA as `RELEASE_SHA`.
-6. Do not merge #95, #96 or #97 as part of this release.
+6. #95 is already on `main`. Merge #101, then #96, each with a merge commit after its checks are green against the new `main`. The three merges were tried locally in this order on 2026-12-25 with no conflicts.
 
 **Who approves.** The owner merges. A merge is not a deploy and not scientific approval.
 
@@ -251,3 +287,38 @@ Through `deploy-web.yml`: **not today, but it would if the two repository variab
 **Roll back.** Before D, revert the merge on `main` with a new commit (`git revert -m 1 <RELEASE_SHA>`) through a pull request. Never force-push `main`.
 
 **Question for the owner.** "All checks are green on #94 and then on #93 at `<HEAD_SHA>`, and the deploy workflow is confirmed switched off. May I merge #94 into #93 and then #93 into main?"
+
+---
+
+## F. Move phone testers to builds the new rules accept
+
+**Why.** The new Firestore rules accept a correction draft only when the phone writes it in one batch with the visit. Both apps do that since `06d9ccb` (December 14). Older builds write it in separate steps, so **starting or saving a correction would be refused**. First-time visits from those builds still pass the changed lines. Read from source on 2026-12-25; the rules emulator was not run against the old builds.
+
+| App | Accepted | Refused for corrections |
+| --- | --- | --- |
+| iPhone | 1.0.0 (21) and later | 1.0.0 (20) and earlier |
+| Android | 1.0.2 (10002) and later | 1.0.0 (10000), which the ledger records on Play internal testing, and 1.0.1 (10001) |
+
+**Exact change.** Tell testers to install the current build. In App Store Connect, TestFlight, expire builds 20 and earlier. In Play Console, internal testing, release a newer build. The apps on the integrated tree still carry build numbers 21 and 10002. Build 21 is used up, and 10002 may be, so a new upload needs 22 and 10003 or higher.
+
+**Who approves.** The owner, for each upload and for expiring builds.
+
+**Verify.** TestFlight shows no installs on build 20 or earlier. Play Console shows the new version as the only active internal release. Ask each tester for their version (iPhone: TestFlight, Watershed Watch; Android: Settings, Apps, Watershed Watch, App details).
+
+**Roll back.** Expired TestFlight builds cannot be reactivated; upload a new one instead.
+
+**Question for the owner.** "May I expire TestFlight builds 20 and earlier, and has every Android tester confirmed 1.0.2 or later?"
+
+---
+
+## G. Deploy the public site and dashboard (#96)
+
+**Exact change.** After #96 is on `main`, deploy only `public-dashboard-dev` with the archive method in the RUNBOOK (`APP_DIR=public-dashboard`). Independent of D.
+
+**Impact.** New charts, dataset downloads and copy. How It Works, About and Get the App become temporary redirects to sections of Research and Support. It reads the same four public views with the same fields. No ArcGIS change.
+
+**Verify.** `node scripts/ops/public_monitor.mjs` passes. The dashboard shows 5 sites and a download opens with 103 visits, unless new visits were published since. The three old addresses land on the right section.
+
+**Roll back.** App Hosting, `public-dashboard-dev`, Rollouts: return to the recorded build.
+
+**Question for the owner.** "May I deploy the public site and dashboard from commit `<RELEASE_SHA>`, with no change to published data?"

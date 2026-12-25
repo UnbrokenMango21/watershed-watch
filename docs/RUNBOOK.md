@@ -48,7 +48,7 @@ Use the [disposable collector and device tests](DELIVERY.md#desktop-acceptance--
 
 ### App Hosting
 
-A successful merge may leave production unchanged. [Deploy workflow](../.github/workflows/deploy-web.yml) checks for both repository identity variables and skips without them. It targets both backends and selected functions. Keep it disabled unless the owner has reviewed the identity, permissions and full target list. It does not release every backend change.
+A successful merge may leave production unchanged. [Deploy workflow](../.github/workflows/deploy-web.yml) starts only by hand, and skips unless both repository identity variables exist. It targets both backends and selected functions. Keep it disabled unless the owner has reviewed the identity, permissions and full target list. It does not release every backend change.
 
 For a single approved web rollout, use a signed-in Firebase CLI and a reviewed archive. Set `RELEASE_SHA` to a full merge SHA, `FIREBASE_PROJECT` to the independently verified project, `APP_DIR` to `web` or `public-dashboard` and `BACKEND` to the corresponding ID from [firebase.json](../firebase.json). Confirm SDK settings are supplied by the backend and the public reader uses approved views. Do not pass untrusted input.
 
