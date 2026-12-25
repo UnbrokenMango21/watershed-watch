@@ -12,12 +12,12 @@ export default function GalleryPage() {
   return (
     <SitePage>
       <header className="ww-wrap ww-page-head">
-        <h1>In the Field</h1>
-        <p className="ww-lead">Sampling visits, the streams we measure and the conservation work around them. Select a photograph to see it larger.</p>
+        <h1>In the field</h1>
+        <p className="ww-lead">Sampling visits, streams and the conservation work around them.</p>
       </header>
       <section className="ww-wrap ww-gallery-page" aria-label="Field photographs">
         <GalleryGrid />
-        <p className="ww-gallery-note">Photographs from the research group’s field work. Locations are described in general terms only.</p>
+        <p className="ww-gallery-note">Photographs from the research group’s field work. Captions don’t give exact places.</p>
       </section>
     </SitePage>
   );

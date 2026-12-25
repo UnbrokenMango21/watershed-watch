@@ -30,6 +30,12 @@ export interface DashboardMeasurement {
   value: number;
   unit: string;
   observedAt: string;
+  /**
+   * A published qualifier, such as a below-detection flag, exactly as the public view states it. The ArcGIS adapter
+   * refuses qualified readings today, because no reporting rule has been agreed, so production records leave this unset.
+   * Charts never draw a qualified reading at a value and never count it in a median.
+   */
+  qualifier?: string;
 }
 
 export interface LatestSiteCondition {

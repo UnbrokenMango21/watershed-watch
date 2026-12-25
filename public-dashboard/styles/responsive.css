@@ -65,7 +65,7 @@
   .range-controls{min-width:0;flex:1;display:grid;grid-template-columns:repeat(5,minmax(0,1fr));overflow:hidden}
   .range-button{min-width:0;min-height:34px;padding:0 3px;white-space:nowrap;font-size:12px}
   .export-button{min-height:40px;padding-inline:8px}
-  .chart-caption{padding-left:8px}.trend-chart{min-height:138px}
+  .trend-chart{min-height:138px}
 
   arcgis-search{max-width:58vw}
   .map-tool-rail{top:50px;right:8px}
@@ -90,9 +90,8 @@
 @media (min-width: 961px) {
   .center-column[data-center-view="map"] { grid-template-rows: minmax(0, 1.8fr) minmax(min-content, 1fr); }
   .trend-panel:not(.trend-panel-context-empty) { min-height: min-content; grid-template-rows: auto auto auto minmax(150px, 1fr); }
-  /* The SVG's intrinsic height changes when the plot resizes. Keep it out of the grid's min-content sizing. */
-  .trend-panel .trend-chart, .trend-panel .chart-wrap { contain: size; }
-  .chart-wrap { min-height: 0; }
+  /* Keep measured SVG dimensions out of the grid's intrinsic sizing calculation. */
+  .trend-panel .trend-chart, .trend-panel .chart-wrap { contain: size; min-height: 0; }
 }
 @media (max-height: 940px) and (min-width: 961px), (min-width: 961px) and (max-width: 1300px) {
   .parameter-tabs { display: none; }

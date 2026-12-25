@@ -1,3 +1,5 @@
+import { GAP_DAYS } from "./chart-data.ts";
+
 // Plain helpers for the network chart's download and sound. No React and no DOM at module level,
 // so they are unit-tested with node --test (scripts/adapter.test.mjs).
 
@@ -11,7 +13,7 @@ export function isoDay(iso: string): string {
 /** One CSV cell. Text that a spreadsheet would run as a formula is prefixed so it stays text. */
 export function csvCell(value: string | number): string {
   if (typeof value === "number") return Number.isFinite(value) ? String(value) : "";
-  const text = /^[=+\-@\t\r]/.test(value) && !/^-?\d+(\.\d+)?$/.test(value) ? `'${value}` : value;
+  const text = /^\s*[=+\-@\uFF1D\uFF0B\uFF0D\uFF20]|^[\t\r\n]/.test(value) && !/^-?\d+(\.\d+)?$/.test(value) ? `'${value}` : value;
   return /[",\n\r]/.test(text) ? `"${text.replaceAll('"', '""')}"` : text;
 }
 
@@ -32,14 +34,13 @@ export interface ToneStep {
 
 const NOTE = 0.16;
 const REST = 0.14;
-const GAP_DAYS = 45;
 const LOW = 220;
 const OCTAVES = 2.5;
 
 /**
  * Turns a series into notes: higher readings play higher. The pitch scale comes from `min` and
- * `max` so different sites play on the same scale. A gap of more than 45 days between visits
- * plays a short rest, the same gaps the line chart leaves open.
+ * `max` so different sites play on the same scale. A gap longer than GAP_DAYS between
+ * visits plays a short rest, the same gaps the line chart leaves open.
  */
 export function toneSteps(points: Array<{ t: number; value: number }>, min: number, max: number): { steps: ToneStep[]; duration: number } {
   const steps: ToneStep[] = [];
