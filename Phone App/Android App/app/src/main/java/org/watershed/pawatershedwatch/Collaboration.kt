@@ -190,7 +190,7 @@ class CollaborationException(message: String) : Exception(message)
 
 interface CollaborationRepository {
     suspend fun initializeAccount(displayName: String): Result<String>
-    suspend fun updateDisplayName(displayName: String, verified: Boolean): Result<String>
+    suspend fun updateDisplayName(displayName: String): Result<String>
     fun observeMessages(submissionId: String, onChange: (List<SubmissionMessage>) -> Unit, onError: (String) -> Unit): AutoCloseable
     suspend fun sendCollectorComment(submissionId: String, revisionId: String, messageId: String, text: String): Result<Unit>
     suspend fun proposeCoordinates(request: CoordinateProposalRequest): Result<ProposalStatus>
@@ -207,10 +207,10 @@ class FirebaseCollaborationRepository(
     override suspend fun initializeAccount(displayName: String): Result<String> = call("initializeMyAccount", mapOf("displayName" to displayName.trim()))
         .map { displayName.trim() }
 
-    override suspend fun updateDisplayName(displayName: String, verified: Boolean): Result<String> = runCatching {
+    override suspend fun updateDisplayName(displayName: String): Result<String> = runCatching {
         val name = displayName.trim()
         call("updateMyDisplayName", mapOf("displayName" to name)).getOrThrow()
-        if (verified) call("initializeMyAccount", mapOf("displayName" to name)).getOrThrow()
+        call("initializeMyAccount", mapOf("displayName" to name)).getOrThrow()
         name
     }
 

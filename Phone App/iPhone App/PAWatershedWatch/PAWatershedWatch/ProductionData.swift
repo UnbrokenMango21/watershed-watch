@@ -1072,9 +1072,8 @@ enum ProfileCallable {
 
     static func updateDisplayName(_ name: String, user: User) async throws {
         try await call("updateMyDisplayName", data: ["displayName": name], user: user)
-        if user.isEmailVerified || user.phoneNumber != nil {
-            try await call("initializeMyAccount", data: ["displayName": name], user: user)
-        }
+        // Collecting does not wait for a confirmed email. Shared lab access does, and the server decides that.
+        try await call("initializeMyAccount", data: ["displayName": name], user: user)
     }
 
     /// Posts `{"data": ...}` with the caller's ID token. A rejected call throws `CallableFailure.server`
@@ -1390,8 +1389,8 @@ extension RemoteMobileRepository {
         try await user.reload()
         _ = try await user.getIDToken(forcingRefresh: true)
         guard Auth.auth().currentUser?.uid == uid else { throw CancellationError() }
-        if user.isEmailVerified || user.phoneNumber != nil {
-            let name = IdentityName.normalized(user.displayName ?? "")
+        let name = IdentityName.normalized(user.displayName ?? "")
+        if user.isEmailVerified || user.phoneNumber != nil || IdentityName.problem(name) == nil {
             guard IdentityName.problem(name) == nil else { throw CanonicalizationError.invalid("Save your full name before refreshing your collector profile.") }
             // The server checks live verification and preserves existing roles/suspensions. No
             // claims, role or historical attribution are accepted from this client.

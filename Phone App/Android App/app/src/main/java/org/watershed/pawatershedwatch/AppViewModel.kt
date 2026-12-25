@@ -235,16 +235,12 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     private fun readOnboardingComplete(): Boolean = runCatching { preferences.getBoolean(ONBOARDING_KEY, false) }.getOrDefault(false)
 
     /**
-     * Creates or refreshes the server-owned profile (users/{uid}) through initializeMyAccount once the
-     * account is verified. The phone never writes users/{uid} itself.
+     * Creates or refreshes the server-owned profile (users/{uid}) through initializeMyAccount. Field work
+     * does not wait for a confirmed email. Shared lab access does, and the server decides that. The phone never writes users/{uid} itself.
      */
     private fun ensureProfile(value: AuthAccount, force: Boolean = false) {
         if (!force && initializedProfileUid == value.uid) return
         when {
-            !value.verified -> {
-                profileStatus = ProfileStatus.NeedsVerification
-                profileMessage = "Verify your email address${value.email?.let { " ($it)" }.orEmpty()} to finish setting up your account. Open the link we emailed you, then tap I've Verified. Field work still saves on this phone."
-            }
             value.profileName == null -> {
                 profileStatus = ProfileStatus.NeedsName
                 profileMessage = "Add your full name in Account. Reviewers see it beside your submissions and messages."
@@ -260,8 +256,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                     graph.collaboration.initializeAccount(value.profileName).onSuccess {
                         if (account?.uid != value.uid) return@onSuccess
                         initializedProfileUid = value.uid
-                        profileStatus = ProfileStatus.Ready
-                        profileMessage = null
+                        showProfileReady(value)
                         if (siteLoadError != null) refreshSites()
                     }.onFailure { error ->
                         if (account?.uid != value.uid) return@onFailure
@@ -271,6 +266,13 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                 }
             }
         }
+    }
+
+    /** The account works either way. An unconfirmed email is a reminder, never a lock. */
+    private fun showProfileReady(value: AuthAccount, saved: String? = null) {
+        profileStatus = if (value.verified) ProfileStatus.Ready else ProfileStatus.NeedsVerification
+        profileMessage = if (value.verified) saved
+        else "You can collect now. Confirm your email${value.email?.let { " ($it)" }.orEmpty()} when the link arrives, so an administrator can give you shared lab access."
     }
 
     fun retryProfile() {
@@ -316,14 +318,11 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         if (profileBusy) return onDone(false)
         profileBusy = true
         viewModelScope.launch {
-            graph.collaboration.updateDisplayName(trimmed, current.verified).onSuccess {
+            graph.collaboration.updateDisplayName(trimmed).onSuccess {
                 val refreshed = graph.auth.reload().getOrNull() ?: current.copy(displayName = trimmed, profileName = trimmed)
                 account = refreshed
-                if (refreshed.verified) {
-                    initializedProfileUid = refreshed.uid
-                    profileStatus = ProfileStatus.Ready
-                    profileMessage = "Name saved."
-                } else ensureProfile(refreshed, force = true)
+                initializedProfileUid = refreshed.uid
+                showProfileReady(refreshed, "Name saved.")
                 profileBusy = false
                 onDone(true)
             }.onFailure { error ->
