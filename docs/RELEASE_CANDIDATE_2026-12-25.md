@@ -75,6 +75,7 @@ The sheet draws 29 rows at a time. First load is the limit: 40 visits per call, 
 - **Science (lab):** what ND means and a numeric rule for below-detection results. Until then such results cannot be published. Also the nitrate and phosphate factors, imported visits that lack an analysis time, and the 01:30 fall-back hour.
 - **Institution:** data licence for downloads, who may restore backups, whether to keep a deletion log.
 - **Accounts:** may people without a finished profile or verified email keep recording from phones (they can now)? Keep and redact, or reassign, a deleted person's shared drafts? Real addresses remain in Git history.
+- **Missing control:** the workspace shows and enforces "Paused", but no administrator can set it from the app. Setting someone to Volunteer removes lab access and still lets them record from a phone. Decide whether a pause button is needed before release.
 - **Production:** daily backups or point-in-time recovery. A test ArcGIS layer and client.
 - **Design:** nobody has looked at the signed-in sheet's change and conflict marks yet.
 
@@ -87,7 +88,7 @@ Needs new test builds (iPhone 22, Android 10003 or higher). **Use a test site an
 3. **Position.** Use Current GPS once. On a second visit enter the position by hand. It must say "Entered by hand".
 4. **Reconnect.** Save the field collection, then turn airplane mode off. The status moves from "Waiting for connection" to "Ready on the web". On the web there is exactly one copy.
 5. **Lab takes over.** Save that visit once in the Data sheet. The phone shows "Continued on the web" and cannot change it.
-6. **Paused account.** An administrator pauses the test account. Sending says "Your account is paused" and the visit stays on the phone. Then restore the account.
+6. **Paused account: skip on the live system.** The apps and rules handle a paused account, but the People page has no button to pause one, so it would need a hand edit in the database. The emulator suites cover it.
 7. **Second account.** Sign out and in as someone else. The first person's visits do not appear.
 8. **Correction, only with an agreed test visit.** Submit, have a reviewer request a correction, open it, close the app, open it again. It is the same draft, not a second one.
 
