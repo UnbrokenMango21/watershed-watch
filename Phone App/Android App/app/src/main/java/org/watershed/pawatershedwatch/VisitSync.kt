@@ -13,8 +13,11 @@ enum class Delivery(val label: String) {
     Attention("Needs attention"),
 }
 
-/** Why a send did not finish. Only [Connection] is worth retrying without the person doing something. */
-enum class SyncProblem { Connection, SignIn, LabEdited, Refused }
+/**
+ * Why a send did not finish. Only [Connection] is worth retrying without the person doing something.
+ * [Paused]: the lab paused this account, and the rules refuse every write until it is restored.
+ */
+enum class SyncProblem { Connection, SignIn, LabEdited, Refused, Paused }
 
 /** A failure the app raised itself, with words for the person holding the phone. */
 class VisitSyncException(val problem: SyncProblem, message: String) : Exception(message)
@@ -27,7 +30,29 @@ internal object SyncText {
     const val LAB_EDITED = "The lab is continuing this visit on the web, so this copy was not sent. It stays here for reference."
     const val REFUSED = "The server did not accept this visit. Your copy is safe on this phone. Try again, or show this to the lab."
     const val SITE_INACTIVE = "This site is no longer in the catalog. Edit the visit and choose another site."
+    const val PAUSED = "Your account is paused, so nothing was sent. Your visits stay on this phone. Ask the lab to restore your access, then send again."
 }
+
+/**
+ * Mirrors deskOwned() in firebase/firestore.rules. Once the lab has saved, imported or edited a visit on
+ * the web, the phone never writes it again, even after the temporary desktop lock clears.
+ */
+internal fun deskOwned(data: Map<String, Any?>?): Boolean =
+    data?.get("desktop_revision_id") != null || data?.get("web_owned") == true || data?.get("science_editors") != null
+
+/**
+ * Explains a refused write from what the server holds now: a desk-owned visit first (final), then a paused
+ * account (waits for the lab), then an inactive site for a visit that never reached the server.
+ */
+internal fun explainRefusal(failure: SyncFailure, parentExists: Boolean, parent: Map<String, Any?>?, profile: Map<String, Any?>?, siteInactive: Boolean): SyncFailure = when {
+    parentExists && deskOwned(parent) -> SyncFailure(SyncProblem.LabEdited, SyncText.LAB_EDITED)
+    accountPaused(profile) -> SyncFailure(SyncProblem.Paused, SyncText.PAUSED)
+    !parentExists && siteInactive -> SyncFailure(SyncProblem.Refused, SyncText.SITE_INACTIVE)
+    else -> failure
+}
+
+/** Mirrors notPaused() in firebase/firestore.rules: users/{uid}.active == false. A missing profile or field is not paused. */
+internal fun accountPaused(profile: Map<String, Any?>?): Boolean = profile?.get("active") == false
 
 /**
  * Turns any error from a send into one of the four problems. An error nobody expected counts as a
@@ -58,7 +83,8 @@ internal object QueueState {
 
     fun after(problem: SyncProblem): String = when (problem) {
         SyncProblem.Connection, SyncProblem.SignIn -> WAITING
-        SyncProblem.Refused -> REFUSED
+        // A paused account is not retried in the background; it waits for the person to send again.
+        SyncProblem.Refused, SyncProblem.Paused -> REFUSED
         SyncProblem.LabEdited -> LAB_EDITED
     }
 }
@@ -105,8 +131,16 @@ internal fun shownDelivery(fieldCollected: Boolean, lastSavedAt: Long, delivery:
     else -> delivery.state
 }
 
-/** True for a visit started and left without entering anything, which is not worth keeping. */
+/**
+ * True for a visit started and left without entering anything, which is not worth keeping. Anything the
+ * collector added (a photo, a recording, a lab analysis detail, a method for "Other") keeps it, because
+ * an untouched visit is removed without asking.
+ */
 internal val ObservationDraft.isUntouched: Boolean
-    get() = !isCorrection && fieldCollectedAt == null && siteId == null && latitude == null && testType == null &&
-        values.values.all(String::isBlank) && notes.isBlank() && airTemperature.isBlank() && organization.isBlank() &&
-        listOf(weatherCondition, waterClarity, flowCondition, precipitation, riparianBuffer).all(String::isBlank)
+    get() = !isCorrection && fieldCollectedAt == null && labCompletedAt == null &&
+        siteId == null && latitude == null && longitude == null && accuracyMeters == null &&
+        testType == null && testTypeOther.isBlank() && method.isBlank() && instrument.isBlank() &&
+        values.values.all(String::isBlank) && attachments.isEmpty() &&
+        analysisDetails.values.all { it == AnalysisProvenance() } && !labResultsPending &&
+        notes.isBlank() && airTemperature.isBlank() && organization.isBlank() && revisionNote.isBlank() &&
+        listOf(weatherCondition, waterColor, waterClarity, flowCondition, precipitation, riparianBuffer).all(String::isBlank)

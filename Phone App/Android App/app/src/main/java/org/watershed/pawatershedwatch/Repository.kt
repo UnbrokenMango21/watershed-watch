@@ -90,6 +90,11 @@ interface SyncRepository {
     suspend fun reopen(ownerUid: String, submissionId: SubmissionId): ObservationDraft
     suspend fun sync(ownerUid: String, submissionId: SubmissionId): SyncAttempt
     fun observe(ownerUid: String, onWeb: (SubmissionId, Int, WorkflowState) -> Unit, onLost: () -> Unit, onChange: (RemoteSubmissionState) -> Unit): AutoCloseable
+    /**
+     * The collector's own newest DRAFT revision [revisionNo] of a visit that waits for a correction, or null
+     * when there is none (or the visit is no longer the phone's to write).
+     */
+    suspend fun openCorrectionDraft(ownerUid: String, submissionId: SubmissionId, revisionNo: Int): RemoteCorrectionDraft? = null
 }
 
 data class SyncAttempt(val confirmed: Boolean, val retryable: Boolean, val message: String? = null, val problem: SyncProblem? = null)

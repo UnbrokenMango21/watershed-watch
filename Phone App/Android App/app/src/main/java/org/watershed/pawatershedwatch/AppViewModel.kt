@@ -11,11 +11,13 @@ import androidx.core.content.edit
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.google.firebase.auth.FirebaseAuthException
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withTimeoutOrNull
 
 /** Server-owned profile (users/{uid}) as seen by this phone. */
 enum class ProfileStatus { Unknown, NeedsVerification, NeedsName, Initializing, Ready, Failed }
@@ -43,7 +45,9 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     fun webWorkflow(id: String): WorkflowState =
         deliveries[id]?.takeIf { it.state == Delivery.OnWeb }?.message?.enumOr(WorkflowState.Draft) ?: WorkflowState.Draft
     private var remoteListener: AutoCloseable? = null
-    private var preparingCorrection = false
+    /** True while a correction is being opened, including asking the server for one this account already started. */
+    var preparingCorrection by mutableStateOf(false)
+        private set
     private var discussionListener: AutoCloseable? = null
     private var proposalListener: AutoCloseable? = null
     private var initializedProfileUid: String? = null
@@ -723,14 +727,36 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         preparingCorrection = true
         viewModelScope.launch {
             try {
-                val started = saveMutex.withLock {
+                val submissionId = SubmissionId(record.id)
+                // Reopen a correction already begun on this phone instead of starting over and losing it. Its
+                // own revision ID is kept: it never replaces a draft another phone sent.
+                suspend fun begun() = saveMutex.withLock {
                     draft?.let { drafts.saveDraft(it) }
-                    // Reopen a correction already begun instead of starting over and losing it.
-                    drafts.loadDraft(owner.uid, SubmissionId(record.id))?.takeIf { it.isCorrection && it.revisionNo == record.revision + 1 }
+                    drafts.loadDraft(owner.uid, submissionId)?.takeIf { it.isCorrection && it.revisionNo == record.revision + 1 }
+                }
+                // With no copy here (after a reinstall, on a second phone, or after it was removed), continue the
+                // collector's own N+1 draft from the server so the visit never gains a second one. Offline, or when
+                // the server cannot be reached in time, a new draft is started as before.
+                val server = if (begun() == null && connection == ConnectionState.Online) {
+                    withTimeoutOrNull(CORRECTION_LOOKUP_MS) {
+                        runCatching { graph.sync.openCorrectionDraft(owner.uid, submissionId, record.revision + 1) }
+                            .onFailure { if (it is CancellationException) throw it }.getOrNull()
+                    }
+                } else null
+                if (account?.uid != owner.uid) return@launch onReady(false)
+                val started = saveMutex.withLock {
+                    drafts.loadDraft(owner.uid, submissionId)?.takeIf { it.isCorrection && it.revisionNo == record.revision + 1 }
+                        ?: server?.let(record::correctionDraft)?.also { fromServer ->
+                            drafts.saveDraft(fromServer)
+                            // The phone's copy is the server's copy: nothing to send until the collector edits it.
+                            drafts.putDelivery(owner.uid, DraftDelivery(fromServer.id, Delivery.Received, null, fromServer.lastSavedAt, fromServer.lastSavedAt, fromServer.siteId))
+                        }
                         ?: record.toDraft(RevisionId.new(), record.revision + 1, correction = true).copy(baseRevision = record.revision).also { drafts.saveDraft(it) }
                 }
                 draft = started
                 onReady(true)
+            } catch (error: CancellationException) {
+                throw error
             } catch (_: Exception) {
                 localStoreError = LOCAL_SAVE_FAILED
                 onReady(false)
@@ -888,6 +914,8 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     private companion object {
         const val ONBOARDING_KEY = "onboarding_complete"
         const val DRAFT_SEND_PAUSE_MS = 5_000L
+        /** How long opening a correction waits for the server before starting a new draft. */
+        const val CORRECTION_LOOKUP_MS = 10_000L
         const val LOCAL_SAVE_FAILED = "The last change could not be saved on this phone. Check free storage, then edit the visit again."
     }
 
