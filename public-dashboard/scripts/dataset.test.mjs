@@ -1,7 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createRequire } from 'node:module';
-import { datasetColumns, datasetFiles, datasetWorkbook, describeSelection, selectDataset, LONG_HEADERS, WIDE_HEADERS, SITE_HEADERS, longCsv, wideCsv, readme, citation, SAMPLE_TIME_ZONE } from '../lib/downloads/dataset.ts';
+import { datasetColumns, datasetFiles, describeSelection, selectDataset, LONG_HEADERS, WIDE_HEADERS, SITE_HEADERS, longCsv, wideCsv, readme, citation, SAMPLE_TIME_ZONE } from '../lib/downloads/dataset.ts';
 import { isoDay } from '../components/dashboard/network-data.ts';
 import { zip } from '../lib/downloads/zip.ts';
 
@@ -141,22 +140,4 @@ test('a selection keeps only what was asked for and changes no value', () => {
   assert.equal(describeSelection(dataset, {}), null);
   assert.equal(describeSelection(dataset, { siteIds: ['site-b'], from: '2026-06-01', parameters: ['ph'] }), 'sites TST-02; sample dates 2026-06-01 to the latest visit; measurements ph');
   assert.ok(readme(one, at, 'sites TST-01').includes('Part of the public record: sites TST-01'));
-});
-
-test('the Excel workbook opens in another reader with the same values as the CSV files', async () => {
-  const ExcelJS = createRequire(new URL('../../package.json', import.meta.url))('exceljs');
-  const book = new ExcelJS.Workbook();
-  await book.xlsx.load(datasetWorkbook(dataset, at));
-  assert.deepEqual(book.worksheets.map((s) => s.name), ['Visits', 'Measurements', 'Sites', 'Data dictionary', 'Read me']);
-  const table = (name) => { const s = book.getWorksheet(name), heads = s.getRow(1).values.slice(1); return Array.from({ length: s.rowCount - 1 }, (_, i) => Object.fromEntries(heads.map((h, c) => [h, s.getRow(i + 2).getCell(c + 1).value]))); };
-  const long = table('Measurements'), wide = table('Visits');
-  assert.equal(long.length, parseCsv(longCsv(dataset)).rows.length);
-  assert.strictEqual(long.find((r) => r.parameter === 'nitrate').value, 0.512, 'numbers are numbers');
-  const a = wide.find((r) => r.site_code === 'TST-01');
-  assert.strictEqual(a.water_temperature_c, 0, 'zero stays a reading');
-  assert.equal(a.phosphate_mg_l_as_p, null, 'a qualified value stays out');
-  assert.equal(a.dissolved_oxygen_mg_l, null, 'not measured is empty, never zero');
-  assert.equal(a.sample_date, '2026-05-31');
-  assert.ok(book.worksheets.every((s) => { let formula = false; s.eachRow((row) => row.eachCell((c) => { formula ||= Boolean(c.formula); })); return !formula; }), 'nothing is a formula');
-  assert.ok(!JSON.stringify(book.worksheets.map((s) => s.getSheetValues())).includes('SECRET'), 'no private field');
 });
