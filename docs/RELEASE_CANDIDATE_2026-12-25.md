@@ -13,7 +13,7 @@ Local only. Nothing was pushed, merged, deployed or changed in production. **Not
 | #96 `claude/public-science` | `4c99809` |
 | Tested code, branch `integration/rc-2026-12-25` | `06465a5f12ee0bf9672bdb6652ef2418753af7bf` |
 
-The branch tip is one documentation commit after the tested code. Method: a worktree from `main`, then `git merge --no-ff` of #94, #101 and #96 in that order. No conflicts, no squashes, no duplicated commits. Compared with the pull request heads, `web/`, `public-dashboard/` and the iPhone app are byte-identical to #94, #96 and #94. The Android app is #101 plus two role labels from #94.
+Commits after the tested code change documentation only. Method: a worktree from `main`, then `git merge --no-ff` of #94, #101 and #96 in that order. No conflicts, no squashes, no duplicated commits. Compared with the pull request heads, `web/`, `public-dashboard/` and the iPhone app are byte-identical to #94, #96 and #94. The Android app is #101 plus two role labels from #94.
 
 ## 2. Architecture and what was preserved
 
