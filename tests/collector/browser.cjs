@@ -476,13 +476,13 @@ async function importAndManage(page) {
   await page.getByLabel('Where the position came from').selectOption('typed');
   await button(page, 'Save draft').click();
   await wait(page, page.getByText('Choose how close the position is', { exact: false }));
-  await page.getByLabel('Within about').selectOption('50');
+  await page.getByRole('combobox', { name: 'Within about' }).selectOption('50');
   await button(page, 'Save draft').click();
   await wait(page, page.getByText('Draft saved', { exact: true }));
   await page.reload();
   await wait(page, page.getByRole('heading', { name: 'Cedar Run' }));
   assert.equal(await page.getByLabel('Field notes').inputValue(), '[Position typed in by the collector, not read by GPS. Within about 50 m by their estimate.]');
-  assert.equal(await page.getByLabel('Within about').inputValue(), '50');
+  assert.equal(await page.getByRole('combobox', { name: 'Within about' }).inputValue(), '50');
   console.log(
     'Staged 2 private test drafts, held a negative value, compared changes, exported original units, filled only missing times and created a day-only visit.',
   );
