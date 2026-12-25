@@ -77,7 +77,7 @@ export async function collectorAction<T>(data: object): Promise<T> {
   return response.data;
 }
 
-export async function accountAction<T>(name: 'initializeMyAccount' | 'requestMyReviewerAccess' | 'decideReviewerMembership' | 'sendSubmissionMessage' | 'managePeopleAccess' | 'proposeSiteCoordinates' | 'decideSiteCoordinates' | 'lookupSiteGeography', data: object): Promise<T> {
+export async function accountAction<T>(name: 'initializeMyAccount' | 'requestMyReviewerAccess' | 'decideReviewerMembership' | 'sendSubmissionMessage' | 'managePeopleAccess' | 'manageWebsite' | 'proposeSiteCoordinates' | 'decideSiteCoordinates' | 'lookupSiteGeography', data: object): Promise<T> {
   const app = clientApp();
   connectLocalEmulators(app);
   const result = await httpsCallable<object, T>(getFunctions(app, 'us-east4'), name)(data);

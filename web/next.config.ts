@@ -12,7 +12,7 @@ const csp = [
   "img-src 'self' https://watershedwatch.app data: blob: https://firebasestorage.googleapis.com https://*.googleusercontent.com https://js.arcgis.com https://*.arcgis.com https://*.arcgisonline.com",
   "style-src 'self' 'unsafe-inline' https://js.arcgis.com",
   "font-src 'self' data: https://js.arcgis.com",
-  "frame-src 'self' https://*.firebaseapp.com https://*.watershedwatch.app",
+  "frame-src 'self' https://watershedwatch.app https://*.firebaseapp.com https://*.watershedwatch.app",
   "object-src 'none'",
   "base-uri 'self'",
   "form-action 'self'",

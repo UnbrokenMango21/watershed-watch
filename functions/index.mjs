@@ -10,6 +10,7 @@ import { DisplayNameError, updateOwnDisplayName } from '../profile/display_name.
 import { proposeCoordinates, decideCoordinates, lookupGeography } from '../profile/coordinate_proposals.mjs';
 import { AccessError, initializeMembership, requestReviewerAccess, decideReviewerAccess } from '../profile/access.mjs';
 import { managePeople, redeemInvite } from '../profile/people.mjs';
+import { manageSite } from '../profile/site_editor.mjs';
 import { postSubmissionMessage } from '../profile/discussion.mjs';
 import { collectorWorkspace as workspace } from '../profile/collector.mjs';
 import { runWorkbookImport } from '../profile/workbook_import.mjs';
@@ -138,6 +139,7 @@ export const initializeMyAccount = membershipCallable(async function initializeM
   }
 });
 export const managePeopleAccess = membershipCallable(managePeople);
+export const manageWebsite = membershipCallable(manageSite);
 export const requestMyReviewerAccess = membershipCallable(requestReviewerAccess);
 export const decideReviewerMembership = membershipCallable(decideReviewerAccess);
 

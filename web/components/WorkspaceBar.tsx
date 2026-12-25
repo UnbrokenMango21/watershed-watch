@@ -20,6 +20,7 @@ const links: Link[] = [
   { href: '/site-locations', label: 'Sites' },
   { href: '/my-observations', label: 'Messages' },
   { href: '/admin/access', label: 'People', area: 'people', waiting: 'requests' },
+  { href: '/website', label: 'Website', area: 'website' },
   { href: '/help', label: 'Help' },
 ];
 const CAP = 50;

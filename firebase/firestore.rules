@@ -751,6 +751,15 @@ service cloud.firestore {
       }
     }
 
+    // The public home page: its words and its photographs. Written only by the manageWebsite function.
+    // Nothing private belongs in these two collections. siteVersions, which names editors, stays closed.
+    match /siteContent/home {
+      allow get: if true;
+    }
+    match /sitePhotos/{photoId} {
+      allow get: if true;
+    }
+
     // Default deny. Server Admin SDK / IAM performs trusted validation,
     // review synchronization, audit, scoring and publication writes.
     match /{document=**} {
