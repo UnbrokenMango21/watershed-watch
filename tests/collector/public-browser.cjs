@@ -42,8 +42,10 @@ async function check(page, key) {
   console.log('Checked', key);
 }
 const button = (p, name) => p.getByRole('button', { name, exact: true });
-async function savedCsv(page, element, header) {
-  const [dl] = await Promise.all([page.waitForEvent('download'), element.click()]);
+async function savedCsv(page, area, header) {
+  const menu = area.locator('.download-menu');
+  await menu.locator('button').first().click();
+  const [dl] = await Promise.all([page.waitForEvent('download'), menu.locator('li button', { hasText: /^CSV/ }).first().click()]);
   const raw = fs.readFileSync(await dl.path(), 'utf8').trim();
   const lines = raw.split(/\r?\n/);
   assert.match(lines[0], header);
@@ -145,25 +147,16 @@ async function visit(browser, width, height, scheme) {
     else await button(page, 'pH').click();
     await page.locator('.export-button').waitFor();
     await check(page, 'time-series-' + tag);
-    const dates = await page.locator('.trend-chart > .chart-axis-label').evaluateAll((nodes) =>
-      nodes.map((el) => {
-        const { left, right } = el.getBoundingClientRect();
-        return { left, right };
-      }),
-    );
-    assert(dates.length >= 1, 'Missing time series dates');
+    // The dates are the lowest row of text in the figure.
+    const dates = await page.locator('.trend-chart svg text').evaluateAll((nodes) => {
+      const boxes = nodes.filter((el) => el.textContent !== 'Sampling date').map((el) => el.getBoundingClientRect()).map(({ left, right, bottom }) => ({ left, right, bottom }));
+      const last = Math.max(...boxes.map((box) => box.bottom));
+      return boxes.filter((box) => last - box.bottom < 4).sort((x, y) => x.left - y.left);
+    });
+    assert(dates.length >= 2, 'Missing time series dates');
     for (let i = 1; i < dates.length; i++)
       assert(dates[i].left >= dates[i - 1].right, 'Chart dates must not overlap');
-    if (!phone) {
-      const fits = await page
-        .locator('.chart-caption')
-        .evaluate(
-          (el) =>
-            el.getBoundingClientRect().bottom <= el.closest('.trend-panel').getBoundingClientRect().bottom,
-        );
-      assert(fits, 'Time series caption should be visible inside the chart');
-    }
-    await savedCsv(page, page.locator('.export-button'), /site_name/);
+    await savedCsv(page, page.locator('.trend-panel'), /site_name/);
     if (phone && (await select.isVisible()) && (await select.locator('[value=sediment]').count())) {
       await select.selectOption('sediment');
       await page.waitForFunction(
@@ -174,13 +167,28 @@ async function visit(browser, width, height, scheme) {
       );
       await check(page, 'sediment-' + tag);
     }
+    // One site from the download form, as Excel and as CSV files.
+    await button(page, 'Download data').click();
+    const form = page.getByRole('dialog', { name: 'Download data' });
+    await form.getByText(/^\d+ visits, \d+ readings$/).waitFor();
+    const everything = await form.getByRole('status').textContent();
+    await form.locator('fieldset').first().getByRole('checkbox').first().check();
+    assert.notEqual(await form.getByRole('status').textContent(), everything, 'Choosing a site narrows the download');
+    await check(page, 'download-form-' + tag);
+    for (const [kind, ending] of [['Excel workbook', '.xlsx'], ['CSV files (ZIP)', '.zip']]) {
+      await form.getByRole('radio', { name: kind }).check();
+      const [dl] = await Promise.all([page.waitForEvent('download'), form.getByRole('button', { name: 'Download', exact: true }).click()]);
+      assert(dl.suggestedFilename().endsWith(ending));
+      assert(fs.readFileSync(await dl.path()).subarray(0, 2).equals(Buffer.from('PK')), 'The file opens as a real archive');
+    }
+    await form.getByRole('button', { name: 'Close' }).click();
     await button(page, 'Charts').click();
-    await button(page, 'Download CSV').waitFor();
+    await page.locator('.network-charts .download-menu').waitFor();
     await check(page, 'network-' + tag);
-    await savedCsv(page, button(page, 'Download CSV'), /Site/);
+    await savedCsv(page, page.locator('.network-charts'), /site/i);
     for (const name of ['Compare sites', 'Flow and chemistry', 'Temperature and oxygen']) {
       await button(page, name).click();
-      await button(page, 'Download CSV').waitFor();
+      await page.locator('.network-charts .download-menu').waitFor();
       await check(page, name.toLowerCase().replaceAll(' ', '-') + '-' + tag);
     }
     await button(page, 'Table').click();

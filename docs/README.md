@@ -4,6 +4,8 @@
 
 | Need | Reference |
 | --- | --- |
+| Look after the project without programming | [Owner guide](OWNER_GUIDE.md) |
+| See every part and who can use it | [System inventory](SYSTEM_INVENTORY.md) |
 | Show the system to a colleague | [Overview](../README.md), [people map](ARCHITECTURE_OVERVIEW.md) and [screen gallery](figures/README.md) |
 | Check a release or finish an external step | [Current release status](ROADMAP.md), [release candidate](RELEASE_CANDIDATE_2026-12-25.md), [release steps](RELEASE_RUNBOOK.md), [dated verification](DELIVERY.md) and [operating guide](RUNBOOK.md) |
 | Understand a correction | [Architecture](ARCHITECTURE.md) and [data flow](figures/data-flow.svg) |

@@ -55,6 +55,11 @@ function siteLabel(site, siteId) {
   return site?.site_name_display ?? site?.site_name_public ?? site?.site_code ?? siteId;
 }
 
+/** True when a real site has gone at least `weeks` full weeks without a visit, or has never had one. Off when `weeks` is 0. */
+export function isOverdue(row, weeks) {
+  return weeks > 0 && !row.test && (row.lastVisitDay == null || (row.weeksSinceLast != null && row.weeksSinceLast >= weeks));
+}
+
 /** Calendar years that have at least one dated visit, newest first. */
 export function calendarYears(submissions) {
   const years = new Set();

@@ -1,9 +1,11 @@
 'use client';
+import dynamic from 'next/dynamic';
 import { useEffect, useRef, useState, type RefObject } from 'react';
 import { collection, doc, onSnapshot } from 'firebase/firestore';
 import { clientDb, collectorAction } from '@/lib/firebase-client';
 import { Icon } from '@/components/icons';
 import { IdentityReveal } from '@/components/IdentityReveal';
+import { ESTIMATES_M, notesFor, pastedCoordinates, positionSource, type PositionSource } from '@/lib/position.mjs';
 import { Measurements } from './Measurements';
 import { History, CompareSheet, valueText } from './History';
 import {
@@ -21,6 +23,8 @@ import {
   type Science,
   type Reading,
 } from './model';
+
+const PositionMap = dynamic(() => import('./PositionMap').then((module) => module.PositionMap), { ssr: false });
 
 type Props = {
   id: string;
@@ -97,6 +101,7 @@ export function Editor({ id, sites, config, go, dirty, offline, own, comparison,
   const [editing, setEditing] = useState(creating);
   const [refresh, setRefresh] = useState(0);
   const [imported, setImported] = useState(false);
+  const [placing, setPlacing] = useState(false);
   const confirmation = useRef<HTMLDialogElement>(null);
   const saveButton = useRef<HTMLButtonElement>(null);
   const version = useRef('');
@@ -111,6 +116,31 @@ export function Editor({ id, sites, config, go, dirty, offline, own, comparison,
     dirty.current = true;
     setNotice('');
     setScience((old) => ({ ...old, fields: { ...old.fields, [key]: value } }));
+  };
+  // Chosen here but not yet written: the line in the notes needs the collector's own estimate, which is never filled in for them.
+  const [chosenSource, setChosenSource] = useState<PositionSource | null>(null);
+  const source = chosenSource ?? positionSource(fields.field_notes_original);
+  /** Sets the position and keeps the line in the notes that says where it came from in step with it. */
+  const locate = (next: { source?: PositionSource; accuracy?: string | number | null; latitude?: string | number | null; longitude?: string | number | null }) => {
+    dirty.current = true;
+    setNotice('');
+    const from = next.source ?? source;
+    setChosenSource(from);
+    setScience((old) => {
+      // A GPS accuracy is not an estimate, and an estimate is not a GPS accuracy.
+      const kept = (from === 'gps') === (source === 'gps') ? old.fields.gps_accuracy_m : null;
+      const accuracy = next.accuracy !== undefined ? next.accuracy : kept;
+      return {
+        ...old,
+        fields: {
+          ...old.fields,
+          latitude: next.latitude !== undefined ? next.latitude : old.fields.latitude,
+          longitude: next.longitude !== undefined ? next.longitude : old.fields.longitude,
+          gps_accuracy_m: accuracy ?? null,
+          field_notes_original: notesFor(old.fields.field_notes_original, from, accuracy),
+        },
+      };
+    });
   };
   const reading = (code: string, row?: Reading) => {
     dirty.current = true;
@@ -144,6 +174,7 @@ export function Editor({ id, sites, config, go, dirty, offline, own, comparison,
         setDetail(result);
         setScience(next);
         setSiteId(result.siteId);
+        setChosenSource(null);
         setStale(false);
         setError('');
         setEditing(result.draft || returned);
@@ -209,6 +240,7 @@ export function Editor({ id, sites, config, go, dirty, offline, own, comparison,
     try {
       if (!site) throw Error('Choose a monitoring site.');
       if (!fields.collected) throw Error('Enter the collection date.');
+      if (source !== 'gps' && !fields.gps_accuracy_m) throw Error('Choose how close the position is, under Sampling location.');
       if (submit && dirty.current) throw Error('Save changes first.');
       if (!creating && !detail) return;
       setBusy(true);
@@ -588,7 +620,7 @@ export function Editor({ id, sites, config, go, dirty, offline, own, comparison,
                 <p>
                   {detail?.source
                     ? 'Verify the workbook coordinates. Enter the documented location uncertainty in meters. Ask the lab if it was not recorded.'
-                    : 'Enter the field coordinates and their recorded accuracy. The site reference is for comparison only.'}
+                    : 'Enter the coordinates from the field, paste them, or choose the spot on a map. The site reference is for comparison only.'}
                 </p>
                 {site && (
                   <p>
@@ -596,10 +628,67 @@ export function Editor({ id, sites, config, go, dirty, offline, own, comparison,
                   </p>
                 )}
                 <div className="cw-grid">
-                  {field('latitude', 'Latitude', 'decimal')}
+                  <label>
+                    Where the position came from
+                    <select
+                      value={source}
+                      onChange={(e) => locate({ source: e.target.value as PositionSource })}
+                    >
+                      <option value="gps">GPS reading</option>
+                      <option value="typed">Typed in, no GPS reading</option>
+                      <option value="map">Placed on a map</option>
+                    </select>
+                  </label>
+                  <label>
+                    Latitude
+                    <input
+                      type="text"
+                      inputMode="decimal"
+                      value={fields.latitude ?? ''}
+                      onChange={(e) => change('latitude', e.target.value || null)}
+                      onPaste={(e) => {
+                        const pair = pastedCoordinates(e.clipboardData.getData('text'));
+                        if (pair) {
+                          e.preventDefault();
+                          locate(pair);
+                        }
+                      }}
+                    />
+                  </label>
                   {field('longitude', 'Longitude', 'decimal')}
-                  {field('gps_accuracy_m', 'Location accuracy (m)', 'decimal')}
+                  {source === 'gps' ? (
+                    field('gps_accuracy_m', 'Location accuracy (m)', 'decimal')
+                  ) : (
+                    <label>
+                      Within about
+                      <select value={fields.gps_accuracy_m ?? ''} onChange={(e) => locate({ accuracy: Number(e.target.value) || null })}>
+                        <option value="">Choose…</option>
+                        {ESTIMATES_M.map((meters) => (
+                          <option key={meters} value={meters}>
+                            {meters} m
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                  )}
                 </div>
+                {writable && site && (
+                  <button type="button" className="btn" onClick={() => setPlacing(true)}>
+                    Choose on a map
+                  </button>
+                )}
+                {source !== 'gps' && <p>The field notes will say this position was not read by GPS.</p>}
+                {placing && site && (
+                  <PositionMap
+                    start={
+                      Number(fields.latitude) && Number(fields.longitude)
+                        ? { latitude: Number(fields.latitude), longitude: Number(fields.longitude) }
+                        : { latitude: site.lat, longitude: site.lon }
+                    }
+                    onChoose={(place) => locate({ source: 'map', ...place })}
+                    onClose={() => setPlacing(false)}
+                  />
+                )}
               </section>
               <section className="cw-section">
                 <h2>Conditions</h2>

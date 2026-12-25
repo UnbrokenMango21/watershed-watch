@@ -12,7 +12,7 @@ import AuthGate, { useSession } from '@/components/AuthGate';
 import { Notice } from '@/components/ui';
 import { fetchVisitCalendarData } from '@/lib/data';
 import { formatEasternDate } from '@/lib/format';
-import { buildVisitCalendar, calendarYears, type CalendarVisit, type VisitState } from '@/lib/visitCalendar.mjs';
+import { buildVisitCalendar, calendarYears, isOverdue, type CalendarVisit, type VisitState } from '@/lib/visitCalendar.mjs';
 import type { SiteDoc, SubmissionDoc } from '@/lib/types';
 import '@/components/review-context.css';
 
@@ -24,6 +24,8 @@ const STATE_LABEL: Record<VisitState, string> = {
 };
 const LEGEND: VisitState[] = ['approved', 'waiting', 'correction', 'rejected'];
 const DAY = 86_400_000;
+const FLAG_KEY = 'ww-calendar-flag-weeks';
+const FLAG_WEEKS = [2, 4, 6, 8, 12];
 const utcDate = (day: number) => new Date(day).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC' });
 
 function sinceText(weeks: number | null, lastDay: number | null): string {
@@ -48,6 +50,10 @@ function CalendarWorkspace() {
   const [state, setState] = useState<'loading' | 'ready' | 'error'>('loading');
   const [year, setYear] = useState<number | null>(null);
   const [today] = useState(() => new Date());
+  // The lab decides how often a site is due, so nothing is flagged until someone chooses an interval.
+  const [flagWeeks, setFlagWeeks] = useState(0);
+  useEffect(() => { try { const kept = Number(localStorage.getItem(FLAG_KEY)); if (FLAG_WEEKS.includes(kept)) setFlagWeeks(kept); } catch { /* storage is optional */ } }, []);
+  const chooseFlag = (weeks: number) => { setFlagWeeks(weeks); try { localStorage.setItem(FLAG_KEY, String(weeks)); } catch { /* storage is optional */ } };
 
   const load = useCallback(async () => {
     setState('loading');
@@ -74,6 +80,7 @@ function CalendarWorkspace() {
 
   const monthStarts = new Set(calendar?.months.map(m => m.week) ?? []);
   const visitsThisYear = calendar?.rows.reduce((sum, row) => sum + row.visits, 0) ?? 0;
+  const overdue = calendar?.rows.filter(row => isOverdue(row, flagWeeks)) ?? [];
   const undated = calendar?.rows.reduce((sum, row) => sum + row.undated, 0) ?? 0;
 
   return (
@@ -101,12 +108,19 @@ function CalendarWorkspace() {
                 <button key={y} type="button" aria-pressed={y === shownYear} onClick={() => setYear(y)}>{y}</button>
               ))}
             </div>
+            <label className="cal-flag">Flag sites after
+              <select value={flagWeeks} onChange={e => chooseFlag(Number(e.target.value))}>
+                <option value={0}>Off</option>
+                {FLAG_WEEKS.map(w => <option key={w} value={w}>{w} weeks</option>)}
+              </select>
+            </label>
             <ul className="cal-legend" aria-label="Visit states">
               {LEGEND.map(s => (
                 <li key={s}><span className="cal-dot" data-state={s} aria-hidden="true" />{STATE_LABEL[s]}</li>
               ))}
             </ul>
           </div>
+          {flagWeeks ? <p className="cal-due" role="status">{overdue.length ? `${overdue.length} site${overdue.length === 1 ? '' : 's'} with no visit in the last ${flagWeeks} weeks: ${overdue.map(row => row.name).join(', ')}.` : `Every site has a visit in the last ${flagWeeks} weeks.`}</p> : null}
           <div className="cal-scroll">
             <table className="cal-grid">
               <caption className="sr-only">{`Visits per site and week in ${shownYear}. ${visitsThisYear} visits.`}</caption>
@@ -151,7 +165,7 @@ function CalendarWorkspace() {
                         </td>
                       );
                     })}
-                    <td className="cal-last">{sinceText(row.weeksSinceLast, row.lastVisitDay)}</td>
+                    <td className="cal-last" data-due={isOverdue(row, flagWeeks) || undefined}>{sinceText(row.weeksSinceLast, row.lastVisitDay)}</td>
                   </tr>
                 ))}
               </tbody>

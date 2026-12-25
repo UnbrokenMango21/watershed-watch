@@ -4,9 +4,10 @@ A save point for whoever continues, human or assistant. Read [AGENTS.md](../AGEN
 
 ## Where things stand
 
-- Everything unreleased is in one draft pull request, [#103](https://github.com/UnbrokenMango21/watershed-watch/pull/103), branch `integration/rc-2026-12-25`. It holds #93, #94, #96 and #101. Work there, one writer at a time.
-- Nothing in it is merged or deployed. Production still runs what [ROADMAP](ROADMAP.md) lists.
-- [Candidate report](RELEASE_CANDIDATE_2026-12-25.md): what was found, tested and left open. [Release runbook](RELEASE_RUNBOOK.md): every step that needs the owner's yes.
+- #103 is merged as `8e65a24` and released to production on December 25. What was deployed and how to undo it: [engineering ledger](ENGINEERING_LEDGER.md#production-on-december-25-2026).
+- [#104](https://github.com/UnbrokenMango21/watershed-watch/pull/104), branch `feat/feedback-loop`, closes gaps from the December 16 feedback. The ledger has every request with its status and evidence.
+- The new public website is built in Wix and not published. The dashboard, workspace and phone apps stay in this repository.
+- Someone who does not program starts with [the owner guide](OWNER_GUIDE.md).
 
 ## Decisions in the research workspace
 
@@ -33,16 +34,14 @@ On local emulators with invented records: contracts 126 passed, publication 29 p
 
 Not checked: production, real accounts, email delivery, a physical phone, or Safari and Firefox.
 
-## Release order
-
-Follow the [release runbook](RELEASE_RUNBOOK.md). It replaces the shorter list that was here, which left out the index, the rules and three functions.
-
 ## Next, in order
 
-1. Write down the research meeting feedback and apply it. It is not recorded anywhere in this repository.
-2. Merge and release #103, one approved step at a time.
-3. Verification emails. The null MX record (`0 .`) was still published on December 25. Remove only that record, then test delivery to a university address.
-4. New phone builds, then the checks on real phones in the candidate report.
-5. Notices when a visit is returned, approved or published. Push notifications need Firebase and Apple setup.
+1. A real sign-up with a real inbox, then delete that account.
+2. Grant shared lab access by name on People. Until then collectors use the phone app only.
+3. Publish the Wix site, then decide on the plan and the domain.
+4. Phone builds 22 and 10003, then the checks on real phones in the candidate report.
+5. Choose a mail provider or push keys if notices should leave the workspace.
+
+Use the [release runbook](RELEASE_RUNBOOK.md) for every deployment. The publisher is a separate step.
 
 Human decisions still open: questionable published values, one site's location, nitrate and phosphate basis, the below-detection rule, a second reviewer, Android signing and the recovery drill.

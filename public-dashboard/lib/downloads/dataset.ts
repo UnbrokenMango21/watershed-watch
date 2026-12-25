@@ -5,6 +5,7 @@
  */
 import type { DashboardObservationRecord, DashboardParameter, DashboardSite } from "@/lib/data/DashboardDataSource";
 import { isoDay, toCsv } from "../../components/dashboard/network-data.ts";
+import { workbook, type Cell, type Sheet } from "./xlsx.ts";
 import type { ZipEntry } from "./zip.ts";
 
 export interface DatasetColumn {
@@ -66,10 +67,43 @@ export const SITE_HEADERS = ["site_code", "site_name", "watershed", "county", "l
 
 const qualifierOf = (measurement: { qualifier?: string } | undefined) => measurement?.qualifier?.trim() ?? "";
 
+type Row = Array<string | number>;
+const everyParameter = datasetColumns.map((item) => item.parameter);
+
+/** What a visitor asked for. An empty or missing field means everything. Dates are Pennsylvania calendar days, both included. */
+export interface Selection { siteIds?: readonly string[]; from?: string; to?: string; parameters?: readonly DashboardParameter[] }
+
+/** Keeps the sites, visits and measurements asked for. A visit with none of the chosen measurements is left out. Changes no value. */
+export function selectDataset(dataset: Dataset, { siteIds, from, to, parameters }: Selection): Dataset {
+  const sites = siteIds?.length ? dataset.sites.filter((site) => siteIds.includes(site.id)) : dataset.sites;
+  const kept = new Set(sites.map((site) => site.id));
+  const records = dataset.records.filter((record) => {
+    const day = isoDay(record.observedAt);
+    return kept.has(record.siteId) && (!from || day >= from) && (!to || day <= to);
+  });
+  if (!parameters?.length) return { sites, records };
+  return { sites, records: records.flatMap((record) => {
+    const measurements = Object.fromEntries(Object.entries(record.measurements).filter(([key]) => parameters.includes(key as DashboardParameter)));
+    return Object.keys(measurements).length ? [{ ...record, measurements }] : [];
+  }) };
+}
+
+/** One line for the README, or null when nothing was left out. */
+export function describeSelection(dataset: Dataset, { siteIds, from, to, parameters }: Selection): string | null {
+  const parts = [
+    siteIds?.length ? `sites ${dataset.sites.filter((site) => siteIds.includes(site.id)).map((site) => site.code).sort().join(", ")}` : "",
+    from || to ? `sample dates ${from || "the first visit"} to ${to || "the latest visit"}` : "",
+    parameters?.length ? `measurements ${datasetColumns.filter((item) => parameters.includes(item.parameter)).map((item) => item.code).join(", ")}` : "",
+  ].filter(Boolean);
+  return parts.length ? parts.join("; ") : null;
+}
+
+export const longCsv = (dataset: Dataset, parameters: readonly DashboardParameter[] = everyParameter) => toCsv([...LONG_HEADERS], longRows(dataset, parameters));
+
 /** Tidy form: one measurement per row. Only measurements that exist have a row. */
-export function longCsv(dataset: Dataset, parameters: readonly DashboardParameter[] = datasetColumns.map((item) => item.parameter)): string {
+function longRows(dataset: Dataset, parameters: readonly DashboardParameter[]): Row[] {
   const columns = datasetColumns.filter((item) => parameters.includes(item.parameter));
-  return toCsv([...LONG_HEADERS], datasetVisits(dataset).flatMap((visit) => columns.flatMap((item) => {
+  return (datasetVisits(dataset).flatMap((visit) => columns.flatMap((item) => {
     const measurement = visit.record.measurements[item.parameter];
     return measurement ? [[visit.id, visit.site.code, visit.site.name, visit.date, item.code, measurement.value, item.unit, item.basis, qualifierOf(measurement), visit.record.observationId]] : [];
   })));
@@ -80,8 +114,9 @@ export function longCsv(dataset: Dataset, parameters: readonly DashboardParamete
  * A qualified value is left empty here, so a spreadsheet cannot average it by accident, and is named in `qualifiers`
  * as "column qualifier". The long file keeps the published value beside its qualifier.
  */
-export function wideCsv(dataset: Dataset): string {
-  return toCsv([...WIDE_HEADERS], datasetVisits(dataset).map((visit) => {
+export const wideCsv = (dataset: Dataset) => toCsv([...WIDE_HEADERS], wideRows(dataset));
+function wideRows(dataset: Dataset): Row[] {
+  return (datasetVisits(dataset).map((visit) => {
     const qualified = datasetColumns.filter((item) => qualifierOf(visit.record.measurements[item.parameter]));
     return [visit.id, visit.site.code, visit.site.name, visit.date,
       ...datasetColumns.map((item) => { const measurement = visit.record.measurements[item.parameter]; return measurement && !qualifierOf(measurement) ? measurement.value : ""; }),
@@ -89,13 +124,16 @@ export function wideCsv(dataset: Dataset): string {
   }));
 }
 
-export function sitesCsv({ sites, records }: Dataset): string {
+export const sitesCsv = (dataset: Dataset) => toCsv([...SITE_HEADERS], siteRows(dataset));
+function siteRows({ sites, records }: Dataset): Row[] {
   const ordered = [...sites].sort((a, b) => a.code.localeCompare(b.code, "en", { numeric: true }));
-  return toCsv([...SITE_HEADERS],
+  return (
     ordered.map((site) => [site.code, site.name, site.watershed ?? "", site.county ?? "", site.latitude, site.longitude, records.filter((record) => record.siteId === site.id).length]));
 }
 
-export function dictionaryCsv({ records }: Dataset): string {
+const DICTIONARY_HEADERS = ["column", "file", "type", "unit", "reporting_basis", "long_parameter", "description", "readings"];
+export const dictionaryCsv = (dataset: Dataset) => toCsv(DICTIONARY_HEADERS, dictionaryRows(dataset));
+function dictionaryRows({ records }: Dataset): Row[] {
   const all = "measurements_long.csv; visits_wide.csv", every = `${all}; sites.csv`;
   const keys: string[][] = [
     ["visit_id", all, "text", "", "", "", "Snapshot-local visit key: site code and sampling date; a second visit on the same day ends in _2. Not a persistent identifier across downloads."],
@@ -115,7 +153,7 @@ export function dictionaryCsv({ records }: Dataset): string {
     ["longitude", "sites.csv", "number", "degrees", "", "", "Published longitude, WGS 84."],
     ["visits", "sites.csv", "number", "count", "", "", "Visits in this download."],
   ];
-  return toCsv(["column", "file", "type", "unit", "reporting_basis", "long_parameter", "description", "readings"], [
+  return ([
     ...keys.map((row) => [...row, ""]),
     ...datasetColumns.map((item) => [item.column, "visits_wide.csv", "number", item.unit, item.basis, item.code, item.description, records.filter((record) => record.measurements[item.parameter]).length]),
   ]);
@@ -126,7 +164,7 @@ export function citation(at: Date): string {
   return `PA Watershed Watch. Public stream readings, approved records. https://watershedwatch.app/dashboard. Downloaded ${at.toISOString().slice(0, 10)}.`;
 }
 
-export function readme(dataset: Dataset, at: Date): string {
+export function readme(dataset: Dataset, at: Date, selection: string | null = null): string {
   const visits = datasetVisits(dataset), dates = visits.map((visit) => visit.date).sort();
   const measurements = visits.reduce((sum, visit) => sum + datasetColumns.filter((item) => visit.record.measurements[item.parameter]).length, 0);
   const qualified = visits.reduce((sum, visit) => sum + datasetColumns.filter((item) => qualifierOf(visit.record.measurements[item.parameter])).length, 0);
@@ -142,6 +180,7 @@ Status       Approved and published records only. Every visit here was approved
              waiting for review and rejected records are never included.
 Downloaded   ${at.toISOString().slice(0, 19)}Z (UTC)
 Source       https://watershedwatch.app/dashboard (public ArcGIS views)
+Selection    ${selection ? `Part of the public record: ${selection}` : "Everything published"}
 Contains     ${count(dataset.sites.length, "site")}, ${count(visits.length, "visit")}, ${count(measurements, "measurement")}
 Dates        ${dates.length ? `${dates[0]} to ${dates[dates.length - 1]}` : "none"} (${SAMPLE_TIME_ZONE})
 Qualified    ${count(qualified, "measurement")} with a qualifier
@@ -195,12 +234,27 @@ https://sites.psu.edu/waqumlab/
 `.replaceAll("\n", "\r\n");
 }
 
-export function datasetFiles(dataset: Dataset, at: Date): ZipEntry[] {
+export function datasetFiles(dataset: Dataset, at: Date, selection: string | null = null): ZipEntry[] {
   return [
-    { name: "README.txt", content: readme(dataset, at) },
+    { name: "README.txt", content: readme(dataset, at, selection) },
     { name: "measurements_long.csv", content: longCsv(dataset) },
     { name: "visits_wide.csv", content: wideCsv(dataset) },
     { name: "sites.csv", content: sitesCsv(dataset) },
     { name: "data_dictionary.csv", content: dictionaryCsv(dataset) },
   ];
+}
+
+/**
+ * The same tables as one Excel workbook. A qualified value stays out of the Visits sheet, exactly as in the CSV files,
+ * so a spreadsheet cannot average it by accident. Dates are text in the form YYYY-MM-DD, which Excel leaves alone.
+ */
+export function datasetWorkbook(dataset: Dataset, at: Date, selection: string | null = null): Uint8Array<ArrayBuffer> {
+  const sheet = (name: string, headers: readonly string[], rows: Row[]): Sheet => ({ name, rows: [headers, ...rows] as Cell[][] });
+  return workbook([
+    sheet("Visits", WIDE_HEADERS, wideRows(dataset)),
+    sheet("Measurements", LONG_HEADERS, longRows(dataset, everyParameter)),
+    sheet("Sites", SITE_HEADERS, siteRows(dataset)),
+    sheet("Data dictionary", DICTIONARY_HEADERS, dictionaryRows(dataset).map((row) => row.map((cell) => typeof cell === "string" ? cell.replaceAll("visits_wide.csv", "Visits").replaceAll("measurements_long.csv", "Measurements").replaceAll("sites.csv", "Sites") : cell))),
+    { name: "Read me", rows: readme(dataset, at, selection).split("\r\n").map((line) => [line]) },
+  ], at);
 }

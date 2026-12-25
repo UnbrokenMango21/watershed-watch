@@ -154,7 +154,7 @@ fun ProfileStatusPanel(model: AppViewModel, onOpenAccount: (() -> Unit)? = null)
     val message = model.profileMessage
     when (model.profileStatus) {
         ProfileStatus.NeedsVerification -> Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            StatusPanel("Verify your email", message ?: "Verify your email address to finish setting up your account.", Goldenrod, Icons.Rounded.MarkEmailRead)
+            StatusPanel("Confirm your email", message ?: "Confirm your email so an administrator can give you shared lab access.", Goldenrod, Icons.Rounded.MarkEmailRead)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedButton(onClick = model::checkVerification, enabled = !model.profileBusy, modifier = Modifier.heightIn(min = 48.dp)) { Text("I've Verified") }
                 TextButton(onClick = model::resendVerification, enabled = !model.profileBusy, modifier = Modifier.heightIn(min = 48.dp)) { Text("Resend Email") }

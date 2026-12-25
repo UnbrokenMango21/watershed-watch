@@ -27,6 +27,7 @@ export function weekCount(year: number): number;
 export function weekIndex(dayNumber: number, year: number): number;
 export function visitState(status: string | null | undefined): VisitState | null;
 export function isTestSite(site: Partial<SiteDoc> | null | undefined): boolean;
+export function isOverdue(row: Pick<CalendarRow, 'test' | 'lastVisitDay' | 'weeksSinceLast'>, weeks: number): boolean;
 export function calendarYears(submissions: Array<Partial<SubmissionDoc>>): number[];
 export function buildVisitCalendar(
   submissions: Array<Partial<SubmissionDoc>>,

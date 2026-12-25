@@ -57,7 +57,7 @@ class IsolatedCollectionDeviceTest {
                         assertNull(auth.currentUser)
                         assertEquals(owner, accounts.signIn(email, password).getOrThrow().uid)
                         profiles.initializeAccount("Field Check").getOrThrow()
-                        profiles.updateDisplayName("Field Collector", true).getOrThrow()
+                        profiles.updateDisplayName("Field Collector").getOrThrow()
                         accounts.sendPasswordReset(email).getOrThrow()
                         val reset = mailboxCode(project, email, "PASSWORD_RESET")
                         assertEquals(email, auth.verifyPasswordResetCode(reset).awaitResult())

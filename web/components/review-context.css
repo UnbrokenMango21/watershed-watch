@@ -339,3 +339,8 @@ a.cal-dot:focus-visible {
     transition: none;
   }
 }
+
+.cal-flag { display: inline-flex; align-items: center; gap: 8px; font-size: 14px; }
+.cal-flag select { min-height: 36px; }
+.cal-due { margin: 0 0 12px; font-size: 14px; }
+.cal-last[data-due] { font-weight: 700; text-decoration: underline; text-decoration-thickness: 2px; text-underline-offset: 3px; text-decoration-color: #C98A1B; }

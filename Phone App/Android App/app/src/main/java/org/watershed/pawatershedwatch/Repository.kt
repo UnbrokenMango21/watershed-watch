@@ -11,7 +11,7 @@ data class AuthAccount(
     val profileName: String? = null,
     val hasVerifiedPhone: Boolean = false,
 ) {
-    /** The server requires a verified email (or phone) before it creates or updates the profile. */
+    /** Shared lab access needs a confirmed email or phone. Collecting does not. */
     val verified: Boolean get() = (emailVerified && !email.isNullOrBlank()) || hasVerifiedPhone
 }
 

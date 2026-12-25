@@ -1,5 +1,56 @@
 # Engineering ledger
 
+The record of what was asked for, what exists and how it was checked. Status words: **live** (serving in production), **merged** (on `main`, not in people's hands yet), **in PR** (built and tested on a branch), **partly**, **blocked** (needs a named person). What each part is and who controls it: [system inventory](SYSTEM_INVENTORY.md).
+
+## December 16 feedback, item by item
+
+Checked against code, tests and production on December 25, 2026. [#103](https://github.com/UnbrokenMango21/watershed-watch/pull/103) merged as `8e65a24`. [#104](https://github.com/UnbrokenMango21/watershed-watch/pull/104) closes the gaps marked with it.
+
+| # | Request | Status | What exists | Evidence | Still open |
+| --- | --- | --- | --- | --- | --- |
+| 1 | Set the field location later, elsewhere or on the web | Phones **merged**. Web **in PR** #104 | Type, paste or place on a map. A position not read by GPS needs the collector's own estimate and says so in the notes, in the same words everywhere | `Position.kt`, `web/lib/position.mjs`, `PositionMap.tsx`; unit tests and the Collector journey in Chrome | New phone builds in testers' hands |
+| 2 | Field app as good offline | **merged** | Whole visit offline, saved on the phone, sent later, reminder after 4 hours unsent | `FieldSync`, `Reminders.kt`; simulator, emulator and unit tests | One real outing on real phones with airplane mode |
+| 3 | Dashboard downloads as proper CSV or Excel, by site and date | **in PR** #104 | Sites, dates and measurements, as an Excel workbook or CSV files | `DownloadDialog.tsx`, `dataset.ts`, `xlsx.ts`; opened by a second reader in tests, tried on the 103 live visits | None |
+| 4 | Notifications across the board | **partly** | Phone reminders on the phone. Live counts in the workspace. Desktop alerts while it is open (#104) | `Reminders.kt`, `WorkspaceBar.tsx` | Push needs an Apple key. Email needs a mail provider. Both are owner choices |
+| 5 | Sign-in is broken | Server and web **live**, phones **in PR** #104 | An account works without waiting for email. Shared lab access still needs a confirmed address, or an administrator's confirmation. Mail now comes from Firebase's own address | `b0f4063`, `access.mjs`, `people.mjs`; emulator tests | A real sign-up with a real inbox |
+| 6 | Collector ready so the lab can add its own data | **live** | Spreadsheet, form and import in one private workspace | `web/app/collect`; Chrome journey with accessibility scan | The lab member's account and access, granted by name |
+| 7 | GPS polished: any location, offline, bypass | **merged** | Location never blocks a visit. Same choices as item 1 | As item 1 | Outdoor check on real phones |
+| 8 | Homepage | Wix site **built, not published** | Six pages, menu, theme and four collections, native and editable in Wix. The current site keeps serving until the domain moves | Inspected at desktop, tablet and phone widths | Publish, plan and domain, all owner steps |
+| 9 | Import and export right, checked with the lab's workbook | **live** | The Collector import stages good rows and holds the rest with a reason | Read-only run on the real December workbook: 373 rows, all 24 columns recognized, 304 visits and 2,451 readings ready, 13 held for negative sediment, 56 with no results left out. The earlier workbook: 103 visits, no errors. Nothing was uploaded | The lab decides what a negative sediment result means |
+
+Also asked for:
+
+| Request | Status | Notes |
+| --- | --- | --- |
+| Review console | **live** | A second person decides. Editors of a visit cannot review it |
+| Sampling calendar | **live**, flags **in PR** #104 | Flags sites with no visit in a chosen number of weeks. Off until chosen, because the lab sets the interval |
+| ArcGIS publishing | **live**, unchanged | The publisher was not redeployed on December 25. Its next change is a separate step in the [release runbook](RELEASE_RUNBOOK.md) |
+
+## Production on December 25, 2026
+
+Released from `8e65a24` with the owner's approval. Before each step the earlier state was saved on the owner's Mac.
+
+| Part | Result |
+| --- | --- |
+| Firestore index and field settings | Deployed |
+| Functions | Seven named functions deployed: `collectorWorkspace`, `initializeMyAccount`, `managePeopleAccess` (new), `importWorkbook`, `decideReviewerMembership`, `deleteMyAccount`, `validateSubmittedObservation`. The publisher was confirmed present afterwards |
+| Firestore rules | Deployed. Corrections from iPhone builds before 21 and Android builds before 10002 are now refused |
+| Storage rules | Not deployed. The project has no storage bucket, and nothing uses one |
+| Private workspace | Deployed. Pages answer, no errors in the function logs. Signed-in use with real accounts not checked |
+| Public site and dashboard | Deployed. The public monitor passed afterwards: 5 sites, 103 visits and 968 readings, the same counts as before, and only allowed fields |
+
+No research records, roles, DNS or billing changed.
+
+**To undo.** Redeploy the affected part from `f965901`, the December 16 release. Functions and rules go back together. Never touch records to undo a release.
+
+## Open decisions
+
+1. What a negative sediment result means: reject, keep with a note, or treat as below detection.
+2. How often each site should be sampled.
+3. Which nitrate and phosphate basis the workbook uses.
+4. Who gets shared lab access, and who is the second reviewer.
+5. Whether to send notices by email or push, and who owns those accounts.
+
 ## December 25, 2026
 
 Claude, branch `integration/rc-2026-12-25`, worktree from `main` `6a1917a`. Merged #94, #101 and #96 locally and added four fix commits and the runbook correction. Tested code `06465a5`. Open as draft #103 with the owner's approval. One writer. [Report](RELEASE_CANDIDATE_2026-12-25.md).
