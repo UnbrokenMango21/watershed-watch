@@ -1,6 +1,10 @@
 # Release status
 
-December 16, 2026 · [Evidence](DELIVERY.md) · [Runbook](RUNBOOK.md) · [People and responsibilities](ARCHITECTURE_OVERVIEW.md)
+December 25, 2026 · [Evidence](DELIVERY.md) · [Runbook](RUNBOOK.md) · [People and responsibilities](ARCHITECTURE_OVERVIEW.md)
+
+## Next release
+
+One local candidate combines the open pull requests. It is not on GitHub, `main` or production. It still needs full CI on the combined tree. [Candidate report, December 25](RELEASE_CANDIDATE_2026-12-25.md) and [release steps](RELEASE_RUNBOOK.md).
 
 ## What the team can use
 
@@ -22,6 +26,7 @@ The application release combines [#82](https://github.com/UnbrokenMango21/waters
 | Human gate | Lab access | Confirm each account and grant only the intended lab membership. Keep an independent reviewer available. Confirm the shared visit under separate authorized accounts. |
 | Closed | Dedicated collector address | `collect.watershedwatch.app` resolves, serves HTTPS and redirects to the private collector. Checked December 16. |
 | Human gate | Workbook | Check the flagged published reading against the field notebook first. Resolve station identity, nutrient basis, below-detection handling, questionable values, missing times and corrections. Stage only confirmed drafts. Require independent review. |
+| Human gate | Older phone builds | Testers must be on iPhone 21 or later and Android 10002 or later before the new Firestore rules go out. |
 | Human gate | Physical devices | Install the intended test builds through the authorized channels. Check location, offline recovery and handoff with an approved protocol. |
 | Human gate | [Recovery drill](https://github.com/UnbrokenMango21/watershed-watch/issues/37) | Authorize and verify a restricted restore to a separate target. Keep the live database untouched. |
 | Deferred | Media capture and public store release | Each needs a privacy review and its own acceptance evidence. Field photography on the website is curated separately. |

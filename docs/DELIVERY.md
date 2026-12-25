@@ -179,3 +179,12 @@ Use the checkout prerequisites and browser dependencies above. Keep local public
 - One reading of result marks for the sheet, both imports and companion sheets (`workbook/qualifier.mjs`, copied to `web/lib`). Marks are kept as written and never become a number. Companion sheets read ISO text dates and report cells they cannot read. The reviewer import refuses a value that a companion sheet marks below detection, like the Collector import. No stored value or decision was changed.
 - Sheet: a bare number under a heading in another unit than the saved result is refused; NA or a dash over a saved result is refused; 13:30 AM is refused; workbook results keep a reading's stage, instrument, exception and notes. Exports put the time in its own column (empty for day-only visits) and round converted temperatures to the places entered plus one.
 - **Lab decisions, not made:** what ND means, a numeric rule for below-detection results, and entry of a 01:30 visit on the fall-back night (still refused).
+
+## December 25 • integrated release candidate
+
+- Local branch `integration/rc-2026-12-25` from `main` `6a1917a`, merging #94 `21d7825` (contains #93 `f93d2fd`), #101 `dcb71de` and #96 `4c99809` with no conflicts. Tested code `06465a5`. Not pushed, merged or deployed. [Full report](RELEASE_CANDIDATE_2026-12-25.md).
+- Fixed: monitor and post-deploy checks that expected the old sign-in page, a rehearsal step that tested a deleted CSV format, email addresses left in invitations after account deletion, and a deploy workflow that could start on merge. The runbook now lists the index, both rules files and every changed function.
+- Found, open: the new rules refuse corrections from iPhone build 20 and earlier and from Android 10000 and 10001. Move testers first (runbook F).
+- PASS on Linux: contracts 133 (4 skipped), publication 33, provisioning 2, release guards 5, backup manifest 26, sheet 11, data rules 33, save races 6, dashboard 51, both typechecks and builds, copy check, signed-out pages with axe. A 10,000-row synthetic sheet stayed near 30 to 50 ms per action. Loading it takes 250 calls, 38 s at 300 ms each.
+- BLOCKED here: every emulator suite, the 39-case journey, the 16-case drill, the signed-in Chrome journey, dashboard visual QA, Android and iOS. Earlier CI passes on the separate pull requests are not evidence for the combined tree.
+- Read-only observations: older public and private sites still live, public monitor passed at 06:22 UTC, null MX present, all 9 deploy-web runs skipped, no public store listing.

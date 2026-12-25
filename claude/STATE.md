@@ -1,6 +1,17 @@
 # Project state
 
-Central record for the December 17 to 18 night run. Updated December 18, 2026. Live GitHub and CI are the truth; recheck before acting. Evidence for each item is in [docs/DELIVERY.md](../docs/DELIVERY.md) and the linked files.
+Updated December 25, 2026. Live GitHub and CI are the truth; recheck before acting. Evidence for each item is in [docs/DELIVERY.md](../docs/DELIVERY.md) and the linked files.
+
+## Now: integrated candidate, December 25
+
+- Branch `integration/rc-2026-12-25`, tested code `06465a5`: `main` `6a1917a` + #94 (with #93) + #101 + #96, no conflicts, plus four small fixes. Local only. Report: [docs/RELEASE_CANDIDATE_2026-12-25.md](../docs/RELEASE_CANDIDATE_2026-12-25.md).
+- Not yet run on this tree: all emulator suites, the 39-case journey, the 16-case drill, the signed-in Chrome journey, Android, iOS. The cloud session could not download the emulators or the Android SDK.
+- **Next, needs Parth's yes:** push the branch and open one draft pull request to `main` so CI runs all of them.
+- **New gate:** iPhone build 20 and earlier and Android 10000 and 10001 cannot send corrections under the new rules. Testers move first (runbook F).
+- The runbook's deploy step was incomplete and is corrected: index, seven functions, rules, then the web app. The order below is replaced by it.
+- Seen today: older sites live, null MX present, monitor green, no store listing.
+
+The rest of this file is the December 17 to 19 record.
 
 ## Pull requests
 
@@ -23,14 +34,7 @@ Branches without a PR: `claude/review-security`, `claude/review-data`, `claude/r
 
 ## Merge and release order
 
-1. Read docs/RELEASE_RUNBOOK.md (now on #94).
-2. Confirm the repo variables GCP_WORKLOAD_IDENTITY_PROVIDER and GCP_DEPLOY_SERVICE_ACCOUNT are absent, and that no App Hosting backend rolls out from main by itself. If either is set, merging #93 to main deploys through `.github/workflows/deploy-web.yml`, and it would not deploy the new workspace functions.
-3. Give existing lab members lab access on the current page before the functions deploy.
-4. Merge #98, #99 and #100 into #94 (or leave #98 and #99 as tooling), then #94 into #93, then #93 into main. Then #101 and #96 into main.
-5. Deploy the named validation functions, the Firestore rules and the new `sender_uid` index together, then App Hosting `qc-console-dev`. Rules and the code that writes `returned_at` and `web_owned` must go out together.
-6. Sign in as Volunteer, Lab member, Supervisor and Admin and check each.
-
-Every merge, deploy, DNS change and role grant waits for Parth's yes on that one action.
+Follow [docs/RELEASE_RUNBOOK.md](../docs/RELEASE_RUNBOOK.md), corrected December 25. Every merge, deploy, DNS change, role grant and store upload waits for Parth's yes on that one action.
 
 ## Verified, and how
 
