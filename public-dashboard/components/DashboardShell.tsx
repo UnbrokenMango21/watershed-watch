@@ -9,6 +9,7 @@ import { mockDashboardDataSource } from "@/lib/data/MockDashboardDataSource";
 import { ChartPanel } from "./dashboard/ChartPanel";
 import { siteSlots } from "@/lib/charts/siteStyle";
 import { MapSurface } from "./dashboard/MapSurface";
+import { DownloadDialog } from "@/components/dashboard/DownloadDialog";
 import { NetworkCharts, type NetworkChartsStatus } from "./dashboard/NetworkCharts";
 import type { RecordsPhase } from "./dashboard/MapLoadVeil";
 import { SiteBrowser } from "./dashboard/SiteBrowser";
@@ -210,6 +211,7 @@ export function DashboardShell({ embedded = false }: { embedded?: boolean } = {}
             <button type="button" className={centerView === "map" ? "active" : ""} aria-pressed={centerView === "map"} onClick={() => setCenterView("map")}>Map</button>
             <button type="button" className={centerView === "charts" ? "active" : ""} aria-pressed={centerView === "charts"} onClick={openCharts}>Charts</button>
           </div>
+          {sourceConnected && !demoMode && sites.length ? <DownloadDialog loadDataset={loadDataset} className="download-open" /> : null}
         </div>
         {loadingSites ? (
           <span className="dashboard-availability-note" role="status">Checking for approved records…</span>
