@@ -162,7 +162,7 @@ struct ObservationDetailContent: View {
                     NoticeBanner(title: "Rejected by reviewer", verbatimMessage: reason, systemImage: "xmark.octagon.fill", tone: .error)
                 }
                 if record.sync == .failed {
-                    SyncFailurePanel(connection: model.connection) { model.retrySync(recordID: record.id) }
+                    SyncFailurePanel(connection: model.connection, message: record.syncMessage) { model.retrySync(recordID: record.id, now: true) }
                 }
                 ObservationLifecycleView(workflow: record.workflow, sync: record.sync)
                     .fieldCard()
@@ -188,9 +188,14 @@ struct ObservationDetailContent: View {
         .safeAreaInset(edge: .bottom) {
             if record.workflow == .needsCorrection && record.sync == .synced {
                 ActionShelf {
-                    PrimaryActionButton(title: "Create Correction Revision", systemImage: "doc.badge.plus") {
-                        if model.startCorrection(for: record) {
-                            model.recentPath.append(.correction(record.id))
+                    PrimaryActionButton(
+                        title: model.isCheckingCorrection ? "Checking for a Started Correction" : "Create Correction Revision",
+                        systemImage: "doc.badge.plus", isEnabled: !model.isCheckingCorrection
+                    ) {
+                        Task {
+                            if await model.beginCorrection(for: record) {
+                                model.recentPath.append(.correction(record.id))
+                            }
                         }
                     }
                     .accessibilityIdentifier("detail.correct")
@@ -300,11 +305,12 @@ struct CorrectionRequestPanel: View {
 
 struct SyncFailurePanel: View {
     let connection: ConnectionState
+    var message: String? = nil
     let retry: () -> Void
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            NoticeBanner(title: "Archive Unavailable", message: "Sync failed. Retry available.", systemImage: "exclamationmark.icloud.fill", tone: .error)
+            NoticeBanner(title: "Needs Attention", verbatimMessage: message ?? SyncText.refused, systemImage: "exclamationmark.icloud.fill", tone: .error)
             InlineActionButton(title: "Retry Sync", systemImage: "arrow.clockwise", isEnabled: connection == .online, action: retry)
             if connection != .online {
                 Text("Offline")
@@ -621,8 +627,8 @@ enum DiscussionPresentation {
     static func role(_ raw: String) -> String {
         switch raw {
         case "COLLECTOR": String(localized: "Collector")
-        case "QC_REVIEWER": String(localized: "QC reviewer")
-        case "ADMIN": String(localized: "Administrator")
+        case "QC_REVIEWER": String(localized: "Supervisor")
+        case "ADMIN": String(localized: "Admin")
         default: String(localized: "Program participant")
         }
     }
@@ -775,8 +781,10 @@ struct SubmissionDiscussionSection: View {
     }
 
     private func startCorrection() {
-        if model.startCorrection(for: record) {
-            model.recentPath.append(.correction(record.id))
+        Task {
+            if await model.beginCorrection(for: record) {
+                model.recentPath.append(.correction(record.id))
+            }
         }
     }
 

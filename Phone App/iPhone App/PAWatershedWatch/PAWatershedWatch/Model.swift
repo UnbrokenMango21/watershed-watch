@@ -591,6 +591,8 @@ struct ObservationRecord: Identifiable, Hashable {
     var weatherCondition = "", waterColor = "", flowCondition = ""
     var waterClarity = "", precipitation = "", riparianBuffer = "", airTemperature = "", organization = ""
     var airTemperatureUnit: MeasurementUnit = .celsius
+    /// Why this record has not been received, in words for the collector; nil once it has.
+    var syncMessage: String? = nil
 
     var hasAudio: Bool { attachments.contains(where: \.isAudio) }
 }
@@ -775,10 +777,6 @@ final class ObservationDraft {
     }
 }
 
-enum FieldHandoff: Equatable {
-    case local, sending, ready, onWeb, failed
-}
-
 @MainActor
 @Observable
 final class AppModel {
@@ -808,6 +806,13 @@ final class AppModel {
     var userDisplayName = ""
     var userEmail = ""
     var userEmailVerified = false
+    /// Set when a new account was created but its first verification email did not send. Home shows
+    /// the message with a way to send it again until an email goes out or the address is verified.
+    var verificationEmailFailed = false
+    /// Set after a verification email was sent again from Home, so the banner can confirm it.
+    var verificationEmailResent = false
+    /// Home shows the verification email panel (the failure with its retry, or the resend confirmation).
+    var showsVerificationEmailPanel: Bool { !userEmailVerified && (verificationEmailFailed || verificationEmailResent) }
     var signInProviders: [SignInProvider] = []
     /// Set once the person has confirmed the name that will identify their observations on this device.
     var identityConfirmed = false
@@ -823,12 +828,35 @@ final class AppModel {
     var draft: ObservationDraft? {
         didSet {
             if oldValue?.revisionID != draft?.revisionID {
-                fieldHandoff = .local
+                siteChangeProblem = nil
+                refreshHandoff()
             }
         }
     }
+    /// Where the open visit stands with the server.
     private(set) var fieldHandoff: FieldHandoff = .local
+    /// Why the open visit has not been sent, or what to do next.
+    private(set) var fieldMessage: String?
     private(set) var webWorkflow: WorkflowState = .draft
+    /// Every unsubmitted visit on this phone, newest first, including the open one.
+    private(set) var visits: [SavedVisit] = []
+    /// Where each unsubmitted visit stands with the server, kept on the phone across restarts.
+    private(set) var deliveries: [UUID: DraftDelivery] = [:]
+    /// Visits and submissions the server has not confirmed yet.
+    private(set) var unsentCount = 0
+    /// Why the site of the open visit could not change.
+    private(set) var siteChangeProblem: String?
+    let reminders: VisitReminders
+    private(set) var remindersEnabled = false
+    /// Set when the server refuses a write because the lab paused this account. Automatic sending stops
+    /// until the collector sends by hand, signs in again or the app restarts, so the phone does not keep
+    /// knocking on a closed door.
+    private(set) var accountPaused = false
+    /// Pause after the last edit before a saved field visit is sent again.
+    var draftSendPause: Duration = .seconds(5)
+    @ObservationIgnored private var draftSendTasks: [UUID: Task<Void, Never>] = [:]
+    @ObservationIgnored private var retryTask: Task<Void, Never>?
+    @ObservationIgnored private var retryFailures = 0
     var records: [ObservationRecord] = []
     var sites: [Site] = []
     var sitesLoading = false
@@ -844,12 +872,31 @@ final class AppModel {
     init(context: ModelContext, startServices: Bool = true) {
         store = LocalMobileStore(context: context)
         remote = startServices ? FirebaseMobileService() : nil
+        reminders = VisitReminders()
+        remindersEnabled = reminders.enabled
         sites = (try? store.cachedSites()) ?? []
         guard startServices else { authResolved = true; return }
         startConnectivity()
         authHandle = Auth.auth().addStateDidChangeListener { [weak self] _, user in
             Task { @MainActor in self?.applySession(user) }
         }
+    }
+
+    /// A signed-in model with a substitute remote, for unit tests. No Firebase listeners start.
+    init(context: ModelContext, remote: any RemoteMobileRepository, signedInUID uid: String, reminders: VisitReminders? = nil) {
+        store = LocalMobileStore(context: context)
+        self.remote = remote
+        self.reminders = reminders ?? VisitReminders(center: SilentReminderCenter(), defaults: UserDefaults(suiteName: "tests.\(UUID().uuidString)") ?? .standard)
+        remindersEnabled = self.reminders.enabled
+        authResolved = true
+        ownerUID = uid
+        isSignedIn = true
+        signInProviders = [.password]
+        userDisplayName = "Test Collector"
+        identityConfirmed = true
+        sites = (try? store.cachedSites()) ?? []
+        sitesVerified = true
+        loadLocalWork(for: uid)
     }
 
     var needsIdentity: Bool { isSignedIn && (!identityConfirmed || userDisplayName.isEmpty) }
@@ -879,12 +926,14 @@ final class AppModel {
         authError = nil; authNotice = nil; isAuthenticating = true
         Task {
             do {
-                let user = try await remote.createAccount(fullName: name, email: cleanEmail, password: password)
+                let created = try await remote.createAccount(fullName: name, email: cleanEmail, password: password)
+                let user = created.user
                 Self.authLog.info("Account created")
                 password = ""
                 applySession(user, displayNameOverride: name)
                 identityConfirmed = true
                 storeIdentityConfirmation(uid: user.uid)
+                noteFirstVerificationEmail(sent: created.verificationEmailSent)
             } catch { authError = Self.authMessage(error) }
             isAuthenticating = false
         }
@@ -912,15 +961,28 @@ final class AppModel {
         }
     }
 
-    func resendEmailVerification() {
-        guard !isAuthenticating, let uid = ownerUID, let remote else { return }
-        guard connection == .online else { authError = "Reconnect to send a verification email."; return }
+    static let verificationEmailNotSent = "Your account was created, but the verification email did not send."
+
+    /// Records how the first verification email went. The account exists either way, so a failed email
+    /// is a notice with a retry on Home, never a failed sign-up.
+    func noteFirstVerificationEmail(sent: Bool) {
+        verificationEmailFailed = !sent
+        verificationEmailResent = false
+        if !sent { Self.authLog.error("Verification email after account creation did not send") }
+    }
+
+    @discardableResult
+    func resendEmailVerification() -> Task<Void, Never>? {
+        guard !isAuthenticating, let uid = ownerUID, let remote else { return nil }
+        guard connection == .online else { authError = "Reconnect to send a verification email."; return nil }
         authError = nil; authNotice = nil; isAuthenticating = true
-        Task {
+        return Task {
             defer { isAuthenticating = false }
             do {
                 try await remote.resendEmailVerification()
                 guard ownerUID == uid else { return }
+                if verificationEmailFailed { verificationEmailResent = true }
+                verificationEmailFailed = false
                 authNotice = "Verification email sent. Open the link, then return here and tap I've Verified."
             } catch {
                 guard ownerUID == uid else { return }
@@ -1061,6 +1123,8 @@ final class AppModel {
                 try await remote.deleteAccount()
                 try? store.purge(ownerUID: uid)
                 draft = nil
+                visits = []; deliveries = [:]
+                reminders.update(unsentCount: 0)
                 showAccount = false
                 authNotice = "Your account was deleted. Observations you submitted stay in the research record without your name."
             } catch {
@@ -1080,7 +1144,8 @@ final class AppModel {
     func startNewObservation() {
         guard let ownerUID else { authError = "Sign in before starting an observation."; return }
         guard !userDisplayName.isEmpty else { identityConfirmed = false; return }
-        if let draft { try? store.deleteDraft(ownerUID: ownerUID, submissionID: draft.id) }
+        // The earlier visit stays on the phone. Only one that was opened and left empty is dropped.
+        if let draft, draft.isUntouched { try? store.deleteDraft(ownerUID: ownerUID, submissionID: draft.id) }
         let value = ObservationDraft(ownerUID: ownerUID)
         value.collector = userDisplayName
         draft = value
@@ -1089,47 +1154,261 @@ final class AppModel {
         workflowState = .draft
         syncState = .savedLocally
         workflowError = nil
+        reloadVisits()
         homePath = [.selectSite]
     }
 
+    /// Switches to another unsubmitted visit. The open one is already saved and keeps its place.
+    func openVisit(_ id: UUID) {
+        guard let ownerUID else { return }
+        if draft?.id != id {
+            if let current = draft, current.isUntouched { try? store.deleteDraft(ownerUID: ownerUID, submissionID: current.id) }
+            guard let opened = try? store.loadDraft(ownerUID: ownerUID, submissionID: id, sites: sites) else {
+                workflowError = "This visit could not be opened on this phone."
+                reloadVisits()
+                return
+            }
+            draft = opened
+            attachAutosave(to: opened)
+            workflowState = .draft
+            workflowError = nil
+            reloadVisits()
+        }
+        resumeObservation()
+    }
+
+    /// What removing a visit does to its copies, for the question the screen asks first.
+    func removal(for id: UUID) -> VisitRemoval {
+        guard let delivery = deliveries[id] else { return .onlyCopy }
+        if delivery.state == .sending { return .sending }
+        if delivery.state == .onWeb || delivery.receivedSavedAt != nil { return .serverHasCopy }
+        // A write that left the phone can still land: Firestore keeps it until it is delivered, and the
+        // 60 second limit only stops waiting for it. If it lands it stays in Collector as a draft.
+        if delivery.triedSavedAt != nil { return .mayHaveArrived }
+        return .onlyCopy
+    }
+
+    /// Removes one unsubmitted visit from this phone, after the screen has asked. A visit being sent right
+    /// now is kept: removing it mid-send could leave a server copy the phone no longer knows about.
+    @discardableResult
+    func deleteVisit(_ id: UUID) -> Bool {
+        guard let ownerUID else { return false }
+        guard removal(for: id) != .sending else { workflowError = SyncText.sendingNow; return false }
+        draftSendTasks[id]?.cancel(); draftSendTasks[id] = nil
+        if draft?.id == id { draft = nil; homePath = [] }
+        do { try store.deleteDraft(ownerUID: ownerUID, submissionID: id) }
+        catch { workflowError = "This visit could not be removed from this phone." }
+        deliveries[id] = nil
+        if draft == nil, let next = try? store.loadDraft(ownerUID: ownerUID, sites: sites), !next.isCorrection {
+            draft = next
+            attachAutosave(to: next)
+        }
+        reloadVisits()
+        refreshUnsent()
+        return true
+    }
+
+    /// Chooses the open visit's site. Once its web copy exists the rules fix the site, so it can't change.
+    @discardableResult
+    func selectSite(_ site: Site) -> Bool {
+        guard let draft else { return false }
+        if let online = deliveries[draft.id]?.remoteSiteID, online != site.id {
+            siteChangeProblem = SyncText.siteFixed(sites.first { $0.id == online }?.name)
+            return false
+        }
+        siteChangeProblem = nil
+        draft.site = site
+        return true
+    }
+
     func saveFieldCollection() {
-        guard let draft, fieldHandoff != .onWeb, fieldHandoff != .sending else { return }
+        guard let draft, fieldHandoff != .onWeb else { return }
         draft.fieldCollectedAt = .now
         draft.collectionStage = draft.labResultsPending ? .labPending : .fieldCollected
         draft.currentStep = 4
         saveDraft(draft)
         homePath = []
+        reloadVisits()
         synchronizeFieldDraft()
     }
 
-    /// Queued behind any pending submission sync. Whether the draft still needs a cloud copy is decided
-    /// when the work runs, because the collector may have submitted it while earlier work was in flight.
+    /// Sends the open visit now instead of waiting for the pause after an edit, including a version the
+    /// server refused before.
     func synchronizeFieldDraft() {
-        guard draft?.fieldCollectedAt != nil, fieldHandoff != .onWeb, fieldHandoff != .sending,
-              remote != nil, connection == .online else { return }
-        syncQueue.enqueue { [weak self] in await self?.synchronizeFieldDraftNow() }
+        guard let draft, draft.fieldCollectedAt != nil else { return }
+        accountPaused = false
+        sendFieldDraft(draft.id, now: true)
     }
 
-    private func synchronizeFieldDraftNow() async {
-        guard let draft, let remote, ownerUID == draft.ownerUID, fieldHandoff != .onWeb, connection == .online else { return }
-        let persisted = try? store.snapshot(ownerUID: draft.ownerUID, submissionID: draft.id)
-        guard Self.fieldDraftNeedsCloudSync(draft, persisted: persisted) else { return }
-        let savedAt = draft.lastSaved
-        fieldHandoff = .sending
-        do {
-            let snapshot = try draft.canonicalSnapshot(forDraft: true)
-            try await remote.saveFieldDraft(snapshot)
-            guard self.draft === draft, ownerUID == draft.ownerUID, fieldHandoff != .onWeb else { return }
-            guard savedAt == draft.lastSaved else { fieldHandoff = .local; return }
-            fieldHandoff = .ready
-            syncState = .synced
-            workflowError = nil
-        } catch {
-            guard self.draft === draft, ownerUID == draft.ownerUID, fieldHandoff != .onWeb else { return }
-            fieldHandoff = .failed
-            syncState = .failed
-            workflowError = (error as? CanonicalizationError)?.localizedDescription ?? "Your visit stays on this phone. Reconnect and retry the save."
+    /// Queued behind any pending submission sync. Whether the visit still needs a web copy is decided
+    /// when the work runs, because the collector may have submitted it while earlier work was in flight.
+    private func sendFieldDraft(_ id: UUID, now: Bool) {
+        draftSendTasks[id]?.cancel(); draftSendTasks[id] = nil
+        guard remote != nil, ownerUID != nil else { return }
+        syncQueue.enqueue { [weak self] in await self?.sendFieldDraftNow(id, now: now) }
+    }
+
+    /// Sends a saved field visit again once typing pauses, so the web copy follows without a button.
+    private func scheduleDraftSend(_ id: UUID) {
+        draftSendTasks[id]?.cancel()
+        let pause = draftSendPause
+        draftSendTasks[id] = Task { [weak self] in
+            try? await Task.sleep(for: pause)
+            guard !Task.isCancelled, let self else { return }
+            self.draftSendTasks[id] = nil
+            self.sendFieldDraft(id, now: false)
         }
+    }
+
+    private func sendFieldDraftNow(_ id: UUID, now: Bool) async {
+        guard let ownerUID, remote != nil else { return }
+        if accountPaused && !now { return }
+        let value: ObservationDraft
+        if let current = draft, current.id == id { value = current }
+        else if let stored = try? store.loadDraft(ownerUID: ownerUID, submissionID: id, sites: sites) { value = stored }
+        else { return }
+        guard value.ownerUID == ownerUID, value.fieldCollectedAt != nil else { return }
+        let before = deliveries[id]
+        // Taken over by the lab: the phone never writes it again.
+        if before?.state == .onWeb { return }
+        // Submitted while this waited: the submission queue owns it now.
+        guard Self.fieldDraftNeedsCloudSync(value, persisted: try? store.snapshot(ownerUID: ownerUID, submissionID: id)) else { return }
+        let base = before ?? DraftDelivery(submissionID: id, state: .local)
+        if let blocker = value.sendBlocker {
+            var next = base
+            next.state = .local; next.message = blocker; next.triedSavedAt = nil
+            recordDelivery(next, ownerUID: ownerUID)
+            return
+        }
+        let savedAt = value.lastSaved
+        guard DeliveryRules.needsSending(fieldCollected: true, blocked: false, lastSaved: savedAt, delivery: before, now: now) else { return }
+        guard connection == .online else {
+            var next = base
+            next.state = .waiting; next.message = nil
+            recordDelivery(next, ownerUID: ownerUID)
+            return
+        }
+        var sending = base
+        sending.state = .sending; sending.message = nil; sending.triedSavedAt = savedAt
+        recordDelivery(sending, ownerUID: ownerUID)
+        do {
+            let snapshot = try value.canonicalSnapshot(forDraft: true)
+            try await SyncDeadline.run { [weak self] in
+                guard let remote = self?.remote else { throw SyncFailure.connection }
+                try await remote.saveFieldDraft(snapshot)
+            }
+            recordDelivery(DraftDelivery(submissionID: id, state: .ready, receivedSavedAt: savedAt, triedSavedAt: savedAt, remoteSiteID: snapshot.siteID), ownerUID: ownerUID)
+            retryFailures = 0
+            if draft?.id == id { syncState = .synced }
+        } catch {
+            let failure = SyncClassifier.failure(for: error)
+            var next = base
+            next.triedSavedAt = savedAt
+            switch failure.problem {
+            case .connection, .signIn: next.state = .waiting; next.message = failure.message
+            case .labEdited: next.state = .onWeb; next.message = nil
+            case .refused: next.state = .failed; next.message = failure.message
+            case .paused: next.state = .failed; next.message = failure.message; accountPaused = true
+            }
+            recordDelivery(next, ownerUID: ownerUID)
+            if failure.problem == .connection { scheduleRetry() }
+        }
+    }
+
+    /// Stores one visit's delivery and shows it. A visit removed meanwhile is not brought back.
+    private func recordDelivery(_ value: DraftDelivery, ownerUID: String) {
+        guard self.ownerUID == ownerUID, visits.contains(where: { $0.id == value.submissionID }) || draft?.id == value.submissionID else { return }
+        // The listener can report a web save while a send is still finishing. That answer is final.
+        if deliveries[value.submissionID]?.state == .onWeb && value.state != .onWeb { return }
+        deliveries[value.submissionID] = value
+        do { try store.putDelivery(ownerUID: ownerUID, value) }
+        catch { workflowError = "The send status could not be saved on this phone." }
+        if draft?.id == value.submissionID { refreshHandoff() }
+        refreshUnsent()
+    }
+
+    private func refreshHandoff() {
+        guard let draft else { fieldHandoff = .local; fieldMessage = nil; webWorkflow = .draft; return }
+        let delivery = deliveries[draft.id]
+        let shown = DeliveryRules.shown(fieldCollected: draft.fieldCollectedAt != nil, lastSaved: draft.lastSaved, delivery: delivery)
+        fieldHandoff = shown
+        fieldMessage = shown == delivery?.state ? delivery?.message : nil
+        webWorkflow = delivery?.webWorkflow ?? .draft
+    }
+
+    /// Restarts everything waiting. Called after sign-in, on reconnecting, when the app comes to the
+    /// front, and on the retry timer.
+    func resumeSending() {
+        guard ownerUID != nil, remote != nil, !accountPaused else { return }
+        retrySync()
+        for visit in visits where visit.fieldCollected { sendFieldDraft(visit.id, now: false) }
+    }
+
+    /// Tries a dropped send again while the app stays open, waiting longer after each failure.
+    private func scheduleRetry() {
+        guard retryTask == nil else { return }
+        let delay = SyncRetrySchedule.delay(afterFailures: retryFailures)
+        retryFailures += 1
+        retryTask = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(delay))
+            guard let self, !Task.isCancelled else { return }
+            self.retryTask = nil
+            if self.connection == .online { self.resumeSending() }
+        }
+    }
+
+    /// The state shown for one saved visit, given its newest saved version.
+    func handoff(for visit: SavedVisit) -> FieldHandoff {
+        DeliveryRules.shown(fieldCollected: visit.fieldCollected, lastSaved: visit.lastSaved, delivery: deliveries[visit.id])
+    }
+
+    /// Why a visit has not been sent, or what to do next.
+    func deliveryMessage(for id: UUID) -> String? {
+        guard let delivery = deliveries[id], delivery.state != .onWeb else { return nil }
+        if draft?.id == id { return fieldMessage }
+        guard let visit = visits.first(where: { $0.id == id }) else { return nil }
+        return handoff(for: visit) == delivery.state ? delivery.message : nil
+    }
+
+    func siteName(for visit: SavedVisit) -> String {
+        sites.first { $0.id == visit.siteID }?.name ?? visit.siteName
+            ?? (visit.siteID == nil ? String(localized: "Site not chosen") : String(localized: "Site not in the catalog"))
+    }
+
+    /// Turns on the reminder for unsent visits, asking for notification permission first.
+    func enableReminders() async {
+        remindersEnabled = await reminders.enable()
+        refreshUnsent()
+    }
+
+    /// Rechecks notification permission when the app comes to the front. Turning notifications off in
+    /// Settings turns the reminder off here too, so Home offers it again instead of claiming it is on.
+    func refreshReminderPermission() async {
+        remindersEnabled = await reminders.refreshAuthorization()
+        refreshUnsent()
+    }
+
+    private func refreshUnsent() {
+        guard let ownerUID else { return }
+        unsentCount = (try? store.unsentCount(ownerUID: ownerUID)) ?? unsentCount
+        reminders.update(unsentCount: unsentCount)
+    }
+
+    private func reloadVisits() {
+        guard let ownerUID else { visits = []; return }
+        visits = (try? store.savedVisits(ownerUID: ownerUID)) ?? visits
+    }
+
+    /// Everything this phone holds for one account, shown before anything waits for the network.
+    private func loadLocalWork(for uid: String) {
+        try? store.resetInterruptedSends(ownerUID: uid)
+        deliveries = (try? store.deliveries(ownerUID: uid)) ?? [:]
+        draft = try? store.loadDraft(ownerUID: uid, sites: sites)
+        if let draft { attachAutosave(to: draft) }
+        reloadVisits()
+        reloadRecords()
+        refreshHandoff()
+        refreshUnsent()
     }
 
     /// A saved field collection gets a cloud draft only until its revision is submitted. Once that revision
@@ -1181,10 +1460,14 @@ final class AppModel {
             let workflow: WorkflowState = draft.isCorrection ? .resubmitted : .submitted
             let note = draft.isCorrection ? draft.revisionNote.trimmingCharacters(in: .whitespacesAndNewlines) : "Field observation submitted."
             if draft.isCorrection && note.isEmpty { throw CanonicalizationError.invalid("Document what you checked before resubmitting") }
+            draftSendTasks[draft.id]?.cancel(); draftSendTasks[draft.id] = nil
             try store.persist(snapshot, workflow: workflow, sync: .waiting, note: note)
             workflowState = workflow; syncState = .waiting; workflowError = nil
             lastSubmittedID = snapshot.submissionID
+            deliveries[draft.id] = nil
+            reloadVisits()
             reloadRecords()
+            refreshUnsent()
             if !homePath.contains(.status) { homePath.append(.status) }
             if connection == .online { retrySync(recordID: snapshot.submissionID) }
         } catch let error as CanonicalizationError {
@@ -1192,9 +1475,12 @@ final class AppModel {
         } catch { workflowError = error.localizedDescription }
     }
 
-    func retrySync(recordID: UUID? = nil) {
+    /// Sends submitted visits that the server has not confirmed. `now` is the collector asking, which also
+    /// tries again one the server refused; the automatic sender leaves those until something changes.
+    func retrySync(recordID: UUID? = nil, now: Bool = false) {
         guard connection == .online else { syncState = .waiting; return }
-        syncQueue.enqueue { [weak self] in await self?.syncPending(only: recordID) }
+        if now { accountPaused = false }
+        syncQueue.enqueue { [weak self] in await self?.syncPending(only: recordID, now: now) }
     }
 
     func finishStatus() {
@@ -1202,32 +1488,77 @@ final class AppModel {
         homePath = []
     }
 
-    @discardableResult
-    func startCorrection(for record: ObservationRecord) -> Bool {
+    /// Why a correction cannot be started for this record now, or nil when it can.
+    private func correctionBlocker(for record: ObservationRecord) -> String? {
         guard record.workflow == .needsCorrection, record.ownerUID == ownerUID else {
-            workflowError = "This record cannot be corrected from the current account."
-            return false
+            return "This record cannot be corrected from the current account."
         }
         guard record.sync == .synced else {
-            workflowError = "A correction revision is already saved on this phone but has not been confirmed by the archive. Retry that sync before creating another revision."
-            if connection == .online { retrySync(recordID: record.id) }
+            return "A correction revision is already saved on this phone but has not been confirmed by the archive. Retry that sync before creating another revision."
+        }
+        return nil
+    }
+
+    /// The correction already begun on this phone for revision N+1, if any.
+    private func localCorrection(for record: ObservationRecord) -> ObservationDraft? {
+        let begun = try? store.loadDraft(ownerUID: record.ownerUID, submissionID: record.id, sites: sites)
+        return begun.flatMap { $0.isCorrection && $0.revisionNumber == record.revision + 1 ? $0 : nil }
+    }
+
+    /// True while the phone asks the server for a correction draft this account already started.
+    private(set) var isCheckingCorrection = false
+
+    /// Opens the correction for a record. With no copy on this phone it first asks the server for the
+    /// collector's own open N+1 draft (started before a reinstall or on another phone) and continues that
+    /// one, so the visit never gains a second correction draft. Offline, or when the server cannot be
+    /// reached in time, a new draft is started as before.
+    func beginCorrection(for record: ObservationRecord) async -> Bool {
+        if correctionBlocker(for: record) != nil { return startCorrection(for: record) }
+        guard localCorrection(for: record) == nil, connection == .online, remote != nil, !isCheckingCorrection else {
+            return startCorrection(for: record)
+        }
+        isCheckingCorrection = true
+        defer { isCheckingCorrection = false }
+        let submissionID = record.id, owner = record.ownerUID, number = record.revision + 1
+        let server = try? await SyncDeadline.run(seconds: 10) { [weak self] in
+            guard let remote = self?.remote else { throw SyncFailure.connection }
+            return try await remote.openCorrectionDraft(submissionID: submissionID, ownerUID: owner, revisionNumber: number)
+        }
+        // The collector may have opened another visit or signed out while the phone waited.
+        guard ownerUID == owner else { return false }
+        return startCorrection(for: record, server: server)
+    }
+
+    @discardableResult
+    func startCorrection(for record: ObservationRecord, server: RemoteCorrectionDraft? = nil) -> Bool {
+        if let problem = correctionBlocker(for: record) {
+            workflowError = problem
+            if record.workflow == .needsCorrection, record.ownerUID == ownerUID, connection == .online { retrySync(recordID: record.id) }
             return false
         }
-        let correction = Self.correctionDraft(from: record)
+        // Reopen a correction already begun on this phone instead of starting over and losing it. Its own
+        // revision ID is kept: it never replaces a draft another phone sent.
+        let begun = localCorrection(for: record)
+        let fromServer = begun == nil ? server.flatMap { Self.correctionDraft(from: record, server: $0) } : nil
+        let correction = begun ?? fromServer ?? Self.correctionDraft(from: record)
         draft = correction
         attachAutosave(to: correction)
         saveDraft(correction)
+        if let fromServer, let ownerUID {
+            // The phone's copy is the server's copy: nothing to send until the collector edits it.
+            recordDelivery(DraftDelivery(submissionID: fromServer.id, state: .ready, receivedSavedAt: fromServer.lastSaved, triedSavedAt: fromServer.lastSaved, remoteSiteID: fromServer.site?.id), ownerUID: ownerUID)
+        }
         workflowState = .needsCorrection
-        syncState = .savedLocally
+        syncState = fromServer == nil ? .savedLocally : .synced
         return true
     }
 
     /// Revision N+1 of a record, starting from everything the collector recorded in revision N, including
     /// laboratory analysis details. Revision N itself is never changed.
-    static func correctionDraft(from record: ObservationRecord) -> ObservationDraft {
+    static func correctionDraft(from record: ObservationRecord, revisionID: UUID = UUID(), createdAt: Date = .now) -> ObservationDraft {
         let correction = ObservationDraft(
-            id: record.id, eventID: record.eventID, revisionID: UUID(), revisionNumber: record.revision + 1,
-            ownerUID: record.ownerUID
+            id: record.id, eventID: record.eventID, revisionID: revisionID, revisionNumber: record.revision + 1,
+            ownerUID: record.ownerUID, createdAt: createdAt
         )
         correction.site = record.site
         correction.date = record.date
@@ -1252,6 +1583,63 @@ final class AppModel {
         correction.isCorrection = true
         correction.baseRevision = record.revision
         correction.correctionReason = record.correctionReason
+        return correction
+    }
+
+    /// The collector's own N+1 draft from the server, opened with its revision ID and creation time so
+    /// later saves update that draft. Values come from the server copy, not from revision N, so an edit
+    /// made on another phone or before a reinstall is never replaced by the older submitted values.
+    /// Returns nil when the server draft is not this record's next revision.
+    static func correctionDraft(from record: ObservationRecord, server: RemoteCorrectionDraft) -> ObservationDraft? {
+        guard server.revisionNumber == record.revision + 1 else { return nil }
+        let correction = correctionDraft(from: record, revisionID: server.revisionID, createdAt: server.createdAt)
+        correction.date = server.collectedAt
+        correction.collector = server.collector.isEmpty ? record.collector : server.collector
+        correction.weatherCondition = server.weatherCondition ?? ""
+        correction.flowCondition = server.flowCondition ?? ""
+        correction.waterClarity = server.waterClarity ?? ""
+        correction.precipitation = server.precipitation ?? ""
+        correction.riparianBuffer = server.riparianBuffer ?? ""
+        correction.airTemperature = server.airTemperatureEnteredValue.map(LocalMobileStore.entry) ?? ""
+        correction.airTemperatureUnit = server.airTemperatureEnteredUnit == "F" ? .fahrenheit : .celsius
+        correction.organization = server.organization ?? ""
+        correction.latitude = server.latitude
+        correction.longitude = server.longitude
+        correction.accuracyMeters = server.accuracyMeters
+        correction.gpsState = (server.accuracyMeters ?? .infinity) <= 20 ? .good : .poor
+        correction.testType = TestType.contract(server.testType) ?? record.testType
+        correction.testTypeOther = server.testTypeOther ?? ""
+        correction.method = correction.testType == .other ? "" : server.method
+        correction.instrument = correction.testType == .other ? "" : (server.instrument ?? "")
+        correction.notes = server.notes ?? ""
+        var values: [MeasurementKind: String] = [:]
+        var units: [MeasurementKind: MeasurementUnit] = [:]
+        var analysis: [MeasurementKind: AnalysisProvenance] = [:]
+        if let temperature = server.temperatureEnteredValue {
+            values[.temperature] = LocalMobileStore.entry(temperature)
+            units[.temperature] = server.temperatureEnteredUnit == "F" ? .fahrenheit : .celsius
+        }
+        for reading in server.readings {
+            guard let kind = MeasurementKind.allCases.first(where: { $0.productionSpec.code == reading.parameterCode }) else { continue }
+            values[kind] = LocalMobileStore.entry(reading.enteredValue)
+            units[kind] = kind.unitOptions.first { $0.id == reading.enteredUnitID } ?? kind.defaultUnit
+            if kind.needsAnalysisProvenance, let stage = reading.analysisStage {
+                analysis[kind] = AnalysisProvenance(
+                    stage: stage, method: reading.analysisMethod ?? "", instrument: reading.analysisInstrument ?? "",
+                    analyzedAt: reading.analyzedAt, fieldExceptionReason: reading.fieldExceptionReason ?? ""
+                )
+            }
+        }
+        correction.values = values
+        correction.selectedUnits = units
+        correction.analysisDetails = analysis
+        let stage = server.collectionStage.flatMap(CollectionStage.init(rawValue:)) ?? .fieldCollected
+        correction.collectionStage = stage
+        // The server holds it because the field collection was saved; a lab-completed copy says so too.
+        let saved = server.serverSavedAt ?? server.createdAt
+        correction.fieldCollectedAt = saved
+        correction.labCompletedAt = stage == .labCompleted ? saved : nil
+        correction.lastSaved = saved
         return correction
     }
 
@@ -1289,9 +1677,13 @@ final class AppModel {
             Self.authLog.info("Session ended")
             remoteListener?.remove(); remoteListener = nil
             ownerUID = nil; isSignedIn = false; userDisplayName = ""; userEmail = ""; userEmailVerified = false
+            verificationEmailFailed = false; verificationEmailResent = false
             sitesVerified = false
             signInProviders = []; identityConfirmed = false; showAccount = false
             draft = nil; records = []; homePath = []; recentPath = []; selectedTab = .home
+            visits = []; deliveries = [:]; unsentCount = 0; accountPaused = false
+            draftSendTasks.values.forEach { $0.cancel() }; draftSendTasks = [:]
+            retryTask?.cancel(); retryTask = nil; retryFailures = 0
             return
         }
         let sameSession = ownerUID == user.uid && isSignedIn
@@ -1306,22 +1698,14 @@ final class AppModel {
         // A repeat callback for the same account (for example after its profile name is set) keeps the
         // existing listener and draft; only a new account resets them.
         guard !sameSession else { return }
+        verificationEmailFailed = false; verificationEmailResent = false; accountPaused = false
         remoteListener?.remove(); remoteListener = nil
         sites = (try? store.cachedSites()) ?? []
-        fieldHandoff = .local
         workflowState = .draft
         workflowError = nil
-        draft = try? store.loadDraft(ownerUID: user.uid, sites: sites)
-        if let draft { attachAutosave(to: draft) }
-        reloadRecords()
+        loadLocalWork(for: user.uid)
         remoteListener = remote?.listen(ownerUID: user.uid, onWeb: { [weak self] id, number, state in
-            guard let self, self.ownerUID == user.uid, let draft = self.draft,
-                  draft.id == id, draft.revisionNumber <= number, self.workflowState == .draft else { return }
-            self.webWorkflow = state
-            if self.fieldHandoff != .onWeb {
-                self.fieldHandoff = .onWeb
-                self.homePath = []
-            }
+            self?.noteWebSave(id: id, webRevision: number, state: state, ownerUID: user.uid)
         }) { [weak self] id, workflow, comment, validation, flags in
             guard let self, self.ownerUID == user.uid else { return }
             do {
@@ -1335,7 +1719,18 @@ final class AppModel {
             } catch { self.workflowError = error.localizedDescription }
         }
         refreshSites()
-        if connection == .online { retrySync(); synchronizeFieldDraft() }
+        resumeSending()
+    }
+
+    /// The web saved a visit that is still unsubmitted on this phone. From now on the phone only reads it.
+    func noteWebSave(id: UUID, webRevision: Int, state: WorkflowState, ownerUID uid: String) {
+        guard ownerUID == uid, let visit = visits.first(where: { $0.id == id }), visit.revisionNumber <= webRevision else { return }
+        var next = deliveries[id] ?? DraftDelivery(submissionID: id, state: .onWeb)
+        if next.state == .onWeb && next.webWorkflow == state { return }
+        next.state = .onWeb; next.message = nil; next.webWorkflow = state
+        draftSendTasks[id]?.cancel(); draftSendTasks[id] = nil
+        recordDelivery(next, ownerUID: uid)
+        if draft?.id == id { homePath = [] }
     }
 
     private static let identityKeyPrefix = "identityConfirmed."
@@ -1356,10 +1751,11 @@ final class AppModel {
     }
 
     private func saveDraft(_ value: ObservationDraft) {
-        guard fieldHandoff != .onWeb else { return }
-        if fieldHandoff == .ready || fieldHandoff == .failed { fieldHandoff = .local }
+        guard deliveries[value.id]?.state != .onWeb else { return }
         do { try store.save(value); syncState = .savedLocally }
         catch { workflowError = "This draft could not be saved on this phone." }
+        if draft === value { refreshHandoff() }
+        if value.fieldCollectedAt != nil { scheduleDraftSend(value.id) }
     }
 
     private func reloadRecords() {
@@ -1368,30 +1764,49 @@ final class AppModel {
         catch { workflowError = "Saved observations could not be loaded." }
     }
 
-    private func syncPending(only recordID: UUID?) async {
-        guard let ownerUID, let remote, connection == .online else { return }
+    private func syncPending(only recordID: UUID?, now: Bool) async {
+        guard let ownerUID, remote != nil, connection == .online, now || !accountPaused else { return }
         do {
-            let items = try store.queue(ownerUID: ownerUID).filter { recordID == nil || $0.submissionID == recordID?.uuidString.lowercased() }
-            for item in items {
+            let items = try store.queue(ownerUID: ownerUID).filter { item in
+                (recordID == nil || item.submissionID == recordID?.uuidString.lowercased()) && (now || !QueueState.stopped.contains(item.state))
+            }
+            pending: for item in items {
+                guard self.ownerUID == ownerUID else { return }
                 guard let id = UUID(uuidString: item.submissionID), let snapshot = try store.snapshot(ownerUID: ownerUID, submissionID: id) else { continue }
+                let currentWorkflow = records.first(where: { $0.id == id })?.workflow ?? (snapshot.correction ? .resubmitted : .submitted)
                 do {
-                    try store.markQueue(item, state: "SYNCING", error: nil)
-                    let currentWorkflow = records.first(where: { $0.id == id })?.workflow ?? (snapshot.correction ? .resubmitted : .submitted)
+                    try store.markQueue(item, state: QueueState.syncing, error: nil)
                     try store.updateRemoteState(ownerUID: ownerUID, submissionID: id, workflow: currentWorkflow, sync: .syncing, correctionReason: nil, validation: nil, flags: [])
                     syncState = .syncing; reloadRecords()
-                    let acknowledged = try await remote.sync(snapshot)
-                    try store.markQueue(item, state: "CONFIRMED", error: nil)
+                    let acknowledged = try await SyncDeadline.run { [weak self] in
+                        guard let remote = self?.remote else { throw SyncFailure.connection }
+                        return try await remote.sync(snapshot)
+                    }
+                    try store.markQueue(item, state: QueueState.confirmed, error: nil)
                     try store.updateRemoteState(ownerUID: ownerUID, submissionID: id, workflow: acknowledged, sync: .synced, correctionReason: nil, validation: nil, flags: [])
                     syncState = .synced
+                    retryFailures = 0
                     if draft?.id == id, fieldHandoff != .onWeb { workflowState = acknowledged }
                 } catch {
-                    try? store.markQueue(item, state: "RETRYABLE_FAILURE", error: error.localizedDescription)
-                    try? store.updateRemoteState(ownerUID: ownerUID, submissionID: id, workflow: records.first(where: { $0.id == id })?.workflow ?? .submitted, sync: .failed, correctionReason: nil, validation: nil, flags: [])
-                    syncState = .failed; workflowError = "Sync failed. The record remains saved on this phone."
+                    let failure = SyncClassifier.failure(for: error)
+                    let state = QueueState.after(failure.problem)
+                    let stopped = QueueState.stopped.contains(state)
+                    try? store.markQueue(item, state: state, error: failure.message)
+                    try? store.updateRemoteState(ownerUID: ownerUID, submissionID: id, workflow: currentWorkflow, sync: stopped ? .failed : .waiting, correctionReason: nil, validation: nil, flags: [])
+                    syncState = stopped ? .failed : .waiting
+                    if stopped { workflowError = failure.message }
+                    if failure.problem == .connection { scheduleRetry() }
+                    if failure.problem == .paused {
+                        // Every other write would be refused the same way. They wait for the collector.
+                        accountPaused = true
+                        reloadRecords()
+                        break pending
+                    }
                 }
                 reloadRecords()
             }
         } catch { workflowError = "The on-device sync queue is unavailable." }
+        refreshUnsent()
     }
 
     private func startConnectivity() {
@@ -1401,7 +1816,7 @@ final class AppModel {
                 guard let self else { return }
                 let wasOffline = self.connection != .online
                 self.connection = online ? .online : .offline
-                if online && wasOffline { self.refreshSites(); self.retrySync(); self.synchronizeFieldDraft() }
+                if online && wasOffline { self.refreshSites(); self.resumeSending() }
             }
         }
         monitor.start(queue: monitorQueue)

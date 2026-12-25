@@ -4,14 +4,15 @@
 //   inspect: read the file, report the columns and the distinct workbook sites (writes nothing)
 //   check:   with the reviewer's confirmed site mapping, check every row (writes nothing)
 //   apply:   the same check again on the server, then write only if every row passes
-// Only an active QC_REVIEWER or ADMIN may call it. Rows are attributed to the import itself
-// ('import:supervisor-workbook'), never to the reviewer, so the reviewer can still review them.
+// Only an active QC_REVIEWER or ADMIN may call it. Rows are collected by the import itself
+// ('import:supervisor-workbook'). The importing reviewer is recorded as a science editor, so another
+// reviewer must decide the imported visits.
 
 import { createHash } from 'node:crypto';
 import { AccessError, currentAccount } from './access.mjs';
 import { buildImportPlan, mapColumns } from '../workbook/engine.mjs';
 import { indexVisits } from '../workbook/visits.mjs';
-import { applyImportPlan, batchIdFor, belowDetectionFromBuffer, rowsFromBuffer } from '../workbook/io.mjs';
+import { applyImportPlan, batchIdFor, companionBelowDetection, countBelowDetection, rowsFromBuffer } from '../workbook/io.mjs';
 
 const fail = (code, message) => { throw new AccessError(code, message); };
 const REVIEWERS = new Set(['QC_REVIEWER', 'ADMIN']);
@@ -129,7 +130,7 @@ export async function runWorkbookImport({ db, auth, uid, data, Timestamp, GeoPoi
   const siteMap = data.siteMap && typeof data.siteMap === 'object' && !Array.isArray(data.siteMap) ? data.siteMap : {};
   const engineSites = mappedSites(entries, sites, siteMap);
   const bdlBuffer = decode(data.bdlBase64, 'The below-detection workbook', false);
-  const belowDetection = bdlBuffer ? await belowDetectionFromBuffer(bdlBuffer, engineSites) : new Map();
+  const belowDetection = await companionBelowDetection({ buffer, fileName, companion: bdlBuffer, sites: engineSites });
   const plan = buildImportPlan({
     rows, sheetName: sheet, fileName, fileSha256, sites: engineSites, basis, belowDetection, importerUid: IMPORT_COLLECTOR_ID, now,
   });
@@ -138,8 +139,9 @@ export async function runWorkbookImport({ db, auth, uid, data, Timestamp, GeoPoi
     ...base,
     summary: plan.summary ? { ...plan.summary, perSite: Object.entries(plan.summary.perSite).map(([siteId, count]) => ({ siteId, name: names.get(siteId) ?? siteId, count })) } : null,
     errors: plan.errors.slice(0, 300), errorCount: plan.errors.length,
-    warnings: plan.warnings.slice(0, 300), warningCount: plan.warnings.length,
-    belowDetectionCount: [...belowDetection.values()].reduce((n, s) => n + s.size, 0),
+    // Companion sheet cells that could not be read come first, so no mark is dropped without a word.
+    warnings: [...belowDetection.warnings, ...plan.warnings].slice(0, 300), warningCount: belowDetection.warnings.length + plan.warnings.length,
+    belowDetectionCount: countBelowDetection(belowDetection),
     preview: plan.records.slice(0, 8).map((r) => ({
       site: names.get(r.siteId) ?? r.siteId, day: r.day,
       readings: r.measurements.map((m) => `${m.display_name ?? m.parameter_code} ${m.entered_value ?? m.value} ${m.entered_unit_code ?? m.unit_code ?? ''}`.trim()),

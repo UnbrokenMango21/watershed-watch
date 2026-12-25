@@ -1,5 +1,7 @@
 # iOS 1.0 human release checklist
 
+> **Dated record, kept for history.** It describes the project on its own date, not today. Current status: [ROADMAP](ROADMAP.md).
+
 **Status at 2026-09-28 16:41 UTC:** PR #46 merged as exact integration and draft PR #34 head `5efd92699bb71199e7bbcdd887bc89497ecb4034`. Its 14 reported non-Android PR #34 checks succeeded. [TestFlight release run 36444283202](https://github.com/UnbrokenMango21/watershed-water-quality-dashboard/actions/runs/36444283202) checked out that exact SHA, passed iOS unit tests, verified the signed archive identity, and uploaded `1.0.0 (17)` for `org.centralpawatershed.mobile`. The [16:07 UTC App Store Connect readback](https://github.com/UnbrokenMango21/watershed-water-quality-dashboard/actions/runs/36448724894) reports `VALID` processing and `IN_BETA_TESTING` internally. **Live Firebase readiness for the iPhone test: NO.** PR #34/main promotion and public submission remain blocked. The five UltraReview findings remain unavailable, and GitHub's managed AI scan previously failed before analysis with an unsupported model; do not claim a clean review.
 
 ## Signed internal TestFlight candidate — completed

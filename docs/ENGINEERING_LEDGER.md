@@ -1,5 +1,9 @@
 # Engineering ledger
 
+## December 25, 2026
+
+Claude, branch `integration/rc-2026-12-25`, worktree from `main` `6a1917a`. Merged #94, #101 and #96 locally and added four fix commits and the runbook correction. Tested code `06465a5`. Open as draft #103 with the owner's approval. One writer. [Report](RELEASE_CANDIDATE_2026-12-25.md).
+
 ## December 16, 2026
 
 The application release includes #82–#88 on `main` through `907ace9`. Documentation continues on `main` after it. Check [release status](ROADMAP.md), [verification](DELIVERY.md), Git and serving builds before subsequent work. The local Collector Portal checkout is linked to the engineering repository. Preserve local changes in earlier checkouts.

@@ -1,5 +1,7 @@
 # Identity and account safety — October 15, 2026
 
+> **Dated record, kept for history.** It describes the project on its own date, not today. Current status: [ROADMAP](ROADMAP.md).
+
 ## Verified read-only inventory
 
 **COMPLETE & VERIFIED** — The development project `central-pa-watershed-dev` was read using the existing authenticated Firebase CLI operator session. No sign-in, role grant, account deletion, session revocation, scientific edit, or cloud configuration change was performed.
@@ -8,8 +10,8 @@ The inventory found 2 Firebase Authentication accounts and recursively scanned 2
 
 | Designated identity | Intended role | Verified email | Linked provider | Current custom role | Current UID profile |
 | --- | --- | --- | --- | --- | --- |
-| `pzc5420@psu.edu` | ADMIN | No | Email/password | Absent | Absent |
-| `fpp5057@psu.edu` | QC_REVIEWER | No | Email/password | Absent | Absent |
+| Project admin account | ADMIN | No | Email/password | Absent | Absent |
+| Lab PI account | QC_REVIEWER | No | Email/password | Absent | Absent |
 
 Neither current UID matched a historical scientific/review attribution reference. Separately, 12 `users/{uid}` profiles have no current Authentication account, and 72 attribution fields refer to IDs absent from Authentication. Some actor IDs may represent automated services; these counts are not a classification of people or a deletion recommendation. Historical accounts cannot be reconstructed or linked by email/name inference. Existing UIDs, profiles, submissions, revisions, decisions and audit records must remain unchanged.
 

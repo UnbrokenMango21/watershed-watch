@@ -15,10 +15,13 @@ import { fileURLToPath } from 'node:url';
 const root = new URL('../../', import.meta.url);
 const TIMEOUT_MS = 25_000;
 
+// `expect` is one text or a list of accepted texts. The Collector's page title changes from
+// "Field observations" to "Data" with the research workspace, and this check must hold both before and
+// after that deployment. Drop the old title once the new web app is live.
 export const PAGES = [
   { name: 'Website', url: 'https://watershedwatch.app/', expect: 'Watershed Watch' },
   { name: 'Dashboard', url: 'https://watershedwatch.app/dashboard', expect: 'Watershed Watch' },
-  { name: 'Collector', url: 'https://watershedwatch.app/collect', expect: 'Field observations' },
+  { name: 'Collector', url: 'https://watershedwatch.app/collect', expect: ['<title>Data | Watershed Watch', '<title>Field observations | Watershed Watch'] },
   { name: 'Review console', url: 'https://review.watershedwatch.app/review', expect: 'Watershed Watch' },
 ];
 
@@ -90,6 +93,8 @@ async function checkView({ kind, url, dataset }, neverPublic) {
   return { name: `Public ${kind} view`, ok: problems.length === 0, detail: problems.length ? problems.join(' ') : `${count} records, fields match the allowlist` };
 }
 
+export const pageMatches = (body, expect) => [expect].flat().some(text => body.includes(text));
+
 async function checkPage({ name, url, expect }) {
   const started = Date.now();
   try {
@@ -97,7 +102,7 @@ async function checkPage({ name, url, expect }) {
     const body = await response.text();
     const ms = Date.now() - started;
     if (!response.ok) return { name, ok: false, detail: `HTTP ${response.status} from ${url}` };
-    if (!body.includes(expect)) return { name, ok: false, detail: `${url} answered but the page looks wrong` };
+    if (!pageMatches(body, expect)) return { name, ok: false, detail: `${url} answered but the page looks wrong` };
     return { name, ok: true, detail: `HTTP ${response.status} in ${ms} ms` };
   } catch (error) {
     return { name, ok: false, detail: `${url} did not answer: ${error?.message ?? error}` };

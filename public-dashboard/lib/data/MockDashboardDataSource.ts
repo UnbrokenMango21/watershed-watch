@@ -82,6 +82,10 @@ const offsets: Partial<Record<DashboardParameter, number[]>> = {
   discharge: [0.4, 0.1, -0.2, 0.8, 0.3, 0],
 };
 
+// One invented below-detection flag, so demo charts and downloads show how a qualified reading is handled.
+// Production never reaches this path: the ArcGIS adapter refuses qualified readings until a reporting rule is agreed.
+const demoQualified = { siteId: "demo-kish", parameter: "phosphate" as DashboardParameter, index: 1, qualifier: "<" };
+
 // Discharge varies with stream size, so the demo pattern scales with each site's base flow.
 const dischargeFactors = [1.7, 1.25, 0.8, 2.1, 1.35, 1];
 
@@ -113,6 +117,7 @@ for (const site of demoSites) {
         : measurement.value + parameterOffsets[index]),
       unit: measurement.unit,
       observedAt,
+      ...(site.id === demoQualified.siteId && measurement.parameter === demoQualified.parameter && index === demoQualified.index ? { qualifier: demoQualified.qualifier } : {}),
     }));
     allPoints.push(...points);
     previousMeasurements[measurement.parameter] = points.at(-2);
@@ -150,7 +155,7 @@ export class MockDashboardDataSource implements DashboardDataSource {
       observationDates.forEach((observedAt, index) => {
         const measurements: DashboardObservationRecord["measurements"] = {};
         for (const point of points) {
-          if (point.observedAt === observedAt) measurements[point.parameter] = { parameter: point.parameter, value: point.value, unit: point.unit, observedAt };
+          if (point.observedAt === observedAt) measurements[point.parameter] = { parameter: point.parameter, value: point.value, unit: point.unit, observedAt, ...(point.qualifier ? { qualifier: point.qualifier } : {}) };
         }
         if (Object.keys(measurements).length) records.push({ observationId: `${siteId}-observation-${index + 1}`, siteId, observedAt, measurements });
       });

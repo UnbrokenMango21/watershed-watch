@@ -1,5 +1,7 @@
 # Supervisor implementation and verification ledger
 
+> **Dated record, kept for history.** It describes the project on its own date, not today. Current status: [ROADMAP](ROADMAP.md).
+
 This ledger distinguishes source implementation, isolated workflow evidence, and live release evidence. Dates and SHAs are snapshots, not continuing assurances.
 
 ## Repository and environment audit
@@ -39,7 +41,7 @@ Status vocabulary: **COMPLETE & VERIFIED** (implemented and proven by automated 
 | Preserve worktree, reconcile history, preserve Codex work | COMPLETE & VERIFIED | Fast-forward only; Codex changes committed as attributed baselines; no history rewritten |
 | Account inventory and safe maintenance tooling | COMPLETE & VERIFIED | Read-only inventory (Codex); identity tooling tests 10/10; no deletion path; bootstrap records a settled request so the designated reviewer can be revoked from the console, and refuses to run over a suspended, declined or revoked account unless a specific reinstatement is approved (`--lift-suspension`, audited) |
 | Verified membership, reviewer requests and decisions | COMPLETE & VERIFIED (emulators + local browser) | Membership emulator tests; browser workflow: registration, verification gate, pending, approval reaching the queue without manual refresh, revocation, re-request, decline with reason |
-| Live designated role provisioning (`pzc5420@psu.edu` ADMIN, `fpp5057@psu.edu` QC_REVIEWER) | BLOCKED — USER INPUT REQUIRED | Each person must verify email ownership; then a trusted operator runs `scripts/ensure_dev_admin.mjs` with `--uid`, `--confirm-grant` and a private verification reference |
+| Live designated role provisioning (project admin as ADMIN, lab PI as QC_REVIEWER) | BLOCKED — USER INPUT REQUIRED | Each person must verify email ownership; then a trusted operator runs `scripts/ensure_dev_admin.mjs` with `--uid`, `--confirm-grant` and a private verification reference |
 | Email/password sign-in, reset, sign-out, verification | COMPLETE & VERIFIED (local browser) | QC registration/sign-in/reset/verification gate browser-tested; mobile flows unchanged from the release candidate |
 | Google, Microsoft, Apple, phone, passwordless providers and in-app account linking | BLOCKED — USER INPUT REQUIRED | Read-only configuration refreshed in the continuation below: email/password and Google enabled; other providers unconfigured. iOS bindings match; Android OAuth client and web authorized domains need setup. In-app linking and external-provider workflow verification remain unfinished; see AUTH_PROVIDER_READINESS_2026-10-16.md |
 | Onboarding, single Method / Instrument field, visual observations, optional numeric values, water depth (iOS + Android) | COMPLETE & VERIFIED (unit + Android emulator); iOS simulator journey verified | iOS 53 unit tests (local and CI); Android 38 unit tests (local) and 7 instrumented tests (CI emulator). Full emulator-backed iOS UI suite passed in the continuation; physical-device and additional lab/collaboration screen verification remain separate |

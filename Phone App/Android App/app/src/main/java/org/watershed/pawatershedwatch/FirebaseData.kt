@@ -34,6 +34,7 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
+import java.util.Optional
 import java.util.concurrent.TimeUnit
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
@@ -181,7 +182,9 @@ class FirebaseSyncRepository(
         if (existing.exists()) {
             require(existing.getString("collector_user_id") == snapshot.ownerUid &&
                 existing.getString("event_id") == snapshot.eventId.value) { "This visit belongs to another account or event." }
-            if (existing.getString("desktop_revision_id") != null) throw VisitSyncException(SyncProblem.LabEdited, SyncText.LAB_EDITED)
+            // The desktop lock: once the lab saves, imports or edits the visit on the web, the phone never
+            // writes it again. The rules refuse it too (deskOwned in firestore.rules).
+            if (deskOwned(existing.data)) throw VisitSyncException(SyncProblem.LabEdited, SyncText.LAB_EDITED)
             if (existing.getString("status") != if (snapshot.correction) "NEEDS_CORRECTION" else "DRAFT") {
                 throw VisitSyncException(SyncProblem.LabEdited, SyncText.LAB_EDITED)
             }
@@ -303,7 +306,7 @@ class FirebaseSyncRepository(
                 when (failure.problem) {
                     SyncProblem.Connection, SyncProblem.SignIn -> Delivery.Waiting
                     SyncProblem.LabEdited -> Delivery.OnWeb
-                    SyncProblem.Refused -> Delivery.Attention
+                    SyncProblem.Refused, SyncProblem.Paused -> Delivery.Attention
                 },
                 failure.message.takeIf { failure.problem != SyncProblem.LabEdited },
             )
@@ -353,7 +356,7 @@ class FirebaseSyncRepository(
         val remote = timed { firestore.collection("submissions").document(submissionId.value).get(Source.SERVER).awaitResult() }
         check(!remote.metadata.hasPendingWrites()) { "This visit is still being sent. Try again in a minute." }
         if (remote.exists()) {
-            check(remote.getString("desktop_revision_id") == null) { SyncText.LAB_EDITED }
+            check(!deskOwned(remote.data)) { SyncText.LAB_EDITED }
             val local = requireNotNull(dao.observation(ownerUid, submissionId.value))
             check(remote.getString("current_revision_id") != local.currentRevisionId || remote.getString("status") == "DRAFT") {
                 "The server already has this visit. Try sending again to confirm it."
@@ -406,21 +409,46 @@ class FirebaseSyncRepository(
     private suspend fun <T : Any> timed(block: suspend () -> T): T =
         withTimeoutOrNull(ATTEMPT_LIMIT_MS) { block() } ?: throw VisitSyncException(SyncProblem.Connection, SyncText.CONNECTION)
 
-    /** A refusal is explained by reading what the server has now; the rules give no reason themselves. */
+    /**
+     * A refusal is explained by reading what the server has now; the rules give no reason themselves. A visit
+     * the lab owns on the web is final, and a paused account stops sending until it is restored.
+     */
     private suspend fun explain(error: Exception, submissionId: SubmissionId, siteId: String?): SyncFailure {
         val failure = classifySyncFailure(error)
         if (error !is FirebaseFirestoreException || failure.problem != SyncProblem.Refused) return failure
         return runCatching {
             timed {
                 val parent = firestore.collection("submissions").document(submissionId.value).get(Source.SERVER).awaitResult()
+                val profile = auth.currentUser?.uid?.let { firestore.collection("users").document(it).get(Source.SERVER).awaitResult() }
                 val site = siteId?.let { firestore.collection("siteCatalog").document(it).get(Source.SERVER).awaitResult() }
-                when {
-                    parent.getString("desktop_revision_id") != null -> SyncFailure(SyncProblem.LabEdited, SyncText.LAB_EDITED)
-                    !parent.exists() && site != null && site.getBoolean("active") != true -> SyncFailure(SyncProblem.Refused, SyncText.SITE_INACTIVE)
-                    else -> failure
-                }
+                explainRefusal(
+                    failure, parentExists = parent.exists(), parent = parent.data, profile = profile?.data,
+                    siteInactive = site != null && site.getBoolean("active") != true,
+                )
             }
         }.getOrElse { if (it is CancellationException) throw it else failure }
+    }
+
+    override suspend fun openCorrectionDraft(ownerUid: String, submissionId: SubmissionId, revisionNo: Int): RemoteCorrectionDraft? {
+        if (auth.currentUser?.uid != ownerUid) throw VisitSyncException(SyncProblem.SignIn, SyncText.SIGN_IN)
+        return timed<Optional<RemoteCorrectionDraft>> {
+            val parentRef = firestore.collection("submissions").document(submissionId.value)
+            val parent = parentRef.get(Source.SERVER).awaitResult()
+            if (!parent.exists() || parent.getString("collector_user_id") != ownerUid || parent.getString("status") != "NEEDS_CORRECTION" ||
+                parent.getLong("current_revision_no")?.plus(1) != revisionNo.toLong() || deskOwned(parent.data)) {
+                return@timed Optional.empty<RemoteCorrectionDraft>()
+            }
+            // Equality filters only, so no composite index is needed; the newest is chosen here.
+            val drafts = parentRef.collection("revisions")
+                .whereEqualTo("collector_user_id", ownerUid)
+                .whereEqualTo("revision_status", "DRAFT")
+                .whereEqualTo("revision_no", revisionNo)
+                .get(Source.SERVER).awaitResult().documents
+            val newestId = RemoteCorrectionDraft.newest(drafts.map { it.id to it.getTimestamp("created_at")?.toDate()?.time })
+            val newest = drafts.firstOrNull { it.id == newestId } ?: return@timed Optional.empty<RemoteCorrectionDraft>()
+            val measurements = newest.reference.collection("measurements").get(Source.SERVER).awaitResult().documents.map { it.data.orEmpty() }
+            Optional.ofNullable(RemoteCorrectionDraft.parse(newest.id, newest.data.orEmpty(), measurements, parent.getTimestamp("updated_at")?.toDate()?.time))
+        }.orElse(null)
     }
 
     override fun observe(ownerUid: String, onWeb: (SubmissionId, Int, WorkflowState) -> Unit, onLost: () -> Unit, onChange: (RemoteSubmissionState) -> Unit): AutoCloseable {
@@ -437,10 +465,12 @@ class FirebaseSyncRepository(
                     pending[document.id] = token
                     if (document.metadata.hasPendingWrites()) return@forEach
                     val rawStatus = document.getString("status").orEmpty()
-                    val locked = document.getString("desktop_revision_id") != null
+                    // Desk-owned visits (desktop lock, web edit or import) are read-only on the phone.
+                    val locked = deskOwned(document.data)
+                    val deskDraft = document.getString("desktop_revision_id") != null
                     if (locked || document.getString("mobile_app_version")?.startsWith("collector-web-") == true) {
                         val number = document.getLong("current_revision_no")?.toInt() ?: 0
-                        val state = if (locked) WorkflowState.Draft else WorkflowState.fromBackend(rawStatus) ?: WorkflowState.Draft
+                        val state = if (deskDraft) WorkflowState.Draft else WorkflowState.fromBackend(rawStatus) ?: WorkflowState.Draft
                         onWeb(SubmissionId(document.id), number + (if (locked && rawStatus != "DRAFT") 1 else 0), state)
                     }
                     if (rawStatus !in SERVER_ACK_STATES) return@forEach

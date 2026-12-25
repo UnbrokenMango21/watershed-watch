@@ -1,0 +1,42 @@
+name: Journey rehearsal
+
+# Field draft to lab spreadsheet, validation, independent review, isolated publisher (stub client) and
+# dashboard data checks, on local emulators with invented data. No secrets, no production project.
+on:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: journey-rehearsal-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  rehearsal:
+    name: Journey rehearsal (emulators)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      REHEARSAL_OUT: ${{ github.workspace }}/../watershed-rehearsal
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '24.x'
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            web/package-lock.json
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '21'
+      - run: npm ci
+      - run: npm ci --prefix web
+      - name: Rehearse the journey through the review route
+        run: bash scripts/rehearsal/run.sh --with-web
+      - name: Results table
+        if: always()
+        run: cat "$REHEARSAL_OUT/table.md" >> "$GITHUB_STEP_SUMMARY" || true

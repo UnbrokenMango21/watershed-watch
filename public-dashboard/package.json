@@ -11,7 +11,7 @@
     "build": "next build --webpack",
     "start": "next start",
     "typecheck": "tsc --noEmit",
-    "test": "node --experimental-strip-types --test scripts/adapter.test.mjs scripts/home-readings.test.mjs"
+    "test": "node --experimental-strip-types --test scripts/adapter.test.mjs scripts/home-readings.test.mjs scripts/charts.test.mjs scripts/dataset.test.mjs scripts/review-science.test.mjs"
   },
   "dependencies": {
     "@arcgis/core": "5.2.9",

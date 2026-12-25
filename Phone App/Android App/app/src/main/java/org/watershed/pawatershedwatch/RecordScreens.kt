@@ -161,9 +161,11 @@ fun ObservationDetailScreen(model: AppViewModel, recordId: String, onBack: () ->
             if (record.workflow == WorkflowState.NeedsCorrection && record.sync == SyncState.Synced && !record.newerOnWeb) {
                 Surface(shadowElevation = 10.dp) {
                     Column(modifier = Modifier.fillMaxWidth().padding(16.dp)) {
-                        PrimaryAction("Create Correction Revision", onClick = {
-                            model.startCorrection(record.id) { ready -> if (ready) onCorrection() }
-                        })
+                        PrimaryAction(
+                            if (model.preparingCorrection) "Checking for a started correction" else "Create Correction Revision",
+                            onClick = { model.startCorrection(record.id) { ready -> if (ready) onCorrection() } },
+                            enabled = !model.preparingCorrection,
+                        )
                         Row(modifier = Modifier.fillMaxWidth().padding(top = 8.dp), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
                             Icon(Icons.Rounded.Lock, contentDescription = null, modifier = Modifier.size(16.dp))
                             Spacer(Modifier.width(6.dp))

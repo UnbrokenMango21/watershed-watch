@@ -15,6 +15,12 @@ function identifier(value) {
   if (typeof value !== 'string' || !value || value.length > 128 || /[\/\u0000-\u001f]/.test(value)) fail('invalid-argument', 'Invalid account or request ID.');
   return value;
 }
+// Accounts this path never changes, in addition to every account holding the ADMIN claim and profile.
+// Configured as a comma-separated list in the functions environment, never committed to Git.
+function protectedEmails() {
+  return new Set(String(process.env.PROTECTED_ADMIN_EMAILS ?? '').split(',').map((e) => e.trim().toLowerCase()).filter(Boolean));
+}
+
 export async function currentAccount(auth, uid, { verified = true, allowDisabled = false } = {}) {
   if (!uid) fail('unauthenticated', 'Sign in to continue.');
   let account;
@@ -32,7 +38,9 @@ export async function currentAccount(auth, uid, { verified = true, allowDisabled
 export async function initializeMembership({ db, auth, uid, data, serverTimestamp }) {
   object(data, ['displayName']);
   const displayName = normalizeDisplayName(data.displayName);
-  const account = await currentAccount(auth, uid);
+  // Anyone signed in may finish a profile and work as a volunteer. Shared lab access still needs a confirmed address.
+  const account = await currentAccount(auth, uid, { verified: false });
+  const confirmed = Boolean((account.emailVerified && account.email) || account.phoneNumber);
   const ref = db.collection('users').doc(uid);
   await db.runTransaction(async tx => {
     const snapshot = await tx.get(ref);
@@ -48,7 +56,7 @@ export async function initializeMembership({ db, auth, uid, data, serverTimestam
       ...(ordinary ? { role: 'COLLECTOR', active: profile.active !== false } : {}),
     }, { merge: true });
     tx.set(db.collection('reviewerDisplayProfiles').doc(uid), {
-      uid, display_name: displayName, identity_verified: true, updated_at: serverTimestamp(),
+      uid, display_name: displayName, identity_verified: confirmed, updated_at: serverTimestamp(),
     });
   });
   await auth.updateUser(uid, { displayName });
@@ -62,13 +70,13 @@ export async function requestReviewerAccess({ db, auth, uid, data, serverTimesta
   if (typeof data.reason !== 'string' || data.reason.trim().length < 5 || data.reason.length > 1000) {
     fail('invalid-argument', 'Explain your reviewer access request in 5 to 1000 characters.');
   }
-  const account = await currentAccount(auth, uid);
+  const account = await currentAccount(auth, uid, { verified: false });
   const requestRef = db.collection('reviewerAccessRequests').doc(uid);
   const profileRef = db.collection('users').doc(uid);
   return db.runTransaction(async tx => {
     const [existing, profileSnapshot] = await Promise.all([tx.get(requestRef), tx.get(profileRef)]);
     const profile = profileSnapshot.data();
-    if (!profile || profile.active !== true || !profile.display_name) fail('failed-precondition', 'Complete your verified account profile first.');
+    if (!profile || profile.active !== true || !profile.display_name) fail('failed-precondition', 'Add your name first.');
     const previous = existing.data();
     // A rejected or revoked applicant may ask again once that decision has fully settled; the new
     // request gets a new ID so a stale decision can never apply to it. Pending and suspended
@@ -108,7 +116,7 @@ export async function decideReviewerAccess({ db, auth, uid, data, serverTimestam
   if (actor.customClaims?.role !== 'ADMIN') fail('permission-denied', 'Administrator authorization is required.');
   // Suspending or revoking must also work on a disabled account; only approval needs a usable one.
   const target = await currentAccount(auth, targetUid, { verified: data.status === 'APPROVED', allowDisabled: data.status !== 'APPROVED' });
-  if (targetUid === uid || target.customClaims?.role === 'ADMIN' || target.email?.toLowerCase() === 'pzc5420@psu.edu') {
+  if (targetUid === uid || target.customClaims?.role === 'ADMIN' || protectedEmails().has(target.email?.toLowerCase())) {
     fail('permission-denied', 'Administrator membership cannot be changed here.');
   }
   const actorRef = db.collection('users').doc(uid), targetRef = db.collection('users').doc(targetUid);

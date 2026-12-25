@@ -1,5 +1,7 @@
 # Stream photos during a visit: design and gates (supervisor request 7, 2026-10-20)
 
+> **Dated record, kept for history.** It describes the project on its own date, not today. Current status: [ROADMAP](ROADMAP.md).
+
 Status: **MISSING in the field apps, by decision in this pass.** The server-side storage boundary already exists and is tested; the collection, upload and review pieces do not. This document is the precise plan so the work can be done as one coherent, testable change instead of a half-wired camera button. Nothing in this pass adds capture UI, a Storage dependency or upload code to either app, and the CI media hygiene check in `.github/workflows/mobile-ci.yml` is unchanged.
 
 ## What already exists (evidence)

@@ -10,11 +10,10 @@ export default function NotFound() {
         <Photo id="winter-meander" sizes="100vw" priority className="ww-hero-photo" decorative />
         <div className="ww-hero-shade" aria-hidden="true" />
         <div className="ww-wrap ww-hero-copy">
-          <p className="ww-hero-kicker">Page not found</p>
-          <h1 id="not-found-title">This stream doesn’t go anywhere.</h1>
-          <p className="ww-hero-lead">The link may be out of date. Try the dashboard or start from the home page.</p>
+          <h1 id="not-found-title">Page not found</h1>
+          <p className="ww-hero-lead">The link may be out of date.</p>
           <div className="ww-actions">
-            <DashboardLink className="ww-button ww-button-large ww-button-light">Explore the Dashboard</DashboardLink>
+            <DashboardLink className="ww-button ww-button-large ww-button-light">Open the dashboard</DashboardLink>
             <Link href="/" className="ww-button ww-button-large ww-button-ghost">Home</Link>
           </div>
         </div>

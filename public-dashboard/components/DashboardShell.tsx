@@ -7,13 +7,13 @@ import { ArcgisDashboardDataSource } from "@/lib/data/ArcgisDashboardDataSource"
 import { productionArcgisViews } from "@/lib/data/productionResources";
 import { mockDashboardDataSource } from "@/lib/data/MockDashboardDataSource";
 import { ChartPanel } from "./dashboard/ChartPanel";
-import { exportSeriesCsv } from "./dashboard/exportCsv";
+import { siteSlots } from "@/lib/charts/siteStyle";
 import { MapSurface } from "./dashboard/MapSurface";
 import { NetworkCharts, type NetworkChartsStatus } from "./dashboard/NetworkCharts";
 import type { RecordsPhase } from "./dashboard/MapLoadVeil";
 import { SiteBrowser } from "./dashboard/SiteBrowser";
 import { SiteDetail } from "./dashboard/SiteDetail";
-import { CalciteIcon, formatShortDate, parameterDefinitions, rangeStart, type MobileView, type RangeName } from "./dashboard/dashboard-utils";
+import { CalciteIcon, formatShortDate, rangeStart, type MobileView, type RangeName } from "./dashboard/dashboard-utils";
 
 type DataSubview = "readings" | "series" | "charts";
 type CenterView = "map" | "charts";
@@ -179,14 +179,15 @@ export function DashboardShell({ embedded = false }: { embedded?: boolean } = {}
   }, [selectSite]);
 
   const handleHover = useCallback((siteId: string | null) => setHoveredSiteId(siteId), []);
-  const handleExport = useCallback(() => {
-    if (!selectedSite || visibleSeries.length === 0) return;
-    const definition = parameterDefinitions.find((parameter) => parameter.key === activeParameter)!;
-    exportSeriesCsv(selectedSite, definition.label, `${selectedSite.code}-${activeParameter}-${activeRange.replaceAll(" ", "-").toLowerCase()}`, visibleSeries);
-  }, [activeParameter, activeRange, selectedSite, visibleSeries]);
+  const slots = useMemo(() => siteSlots(sites), [sites]);
+  const loadDataset = useCallback(async () => {
+    if (!source) throw new Error("The public source is unavailable.");
+    return { sites, records: await source.listObservations() };
+  }, [source, sites]);
 
   const latestSample = Object.values(conditions).flatMap((condition) => condition ? [condition.observedAt] : []).sort().at(-1);
-  const watershedCount = new Set(sites.map((site) => site.watershed).filter(Boolean)).size;
+  // Counted only when every public site names its watershed. Otherwise the number would be too low.
+  const watershedCount = sites.every((site) => site.watershed?.trim()) ? new Set(sites.map((site) => site.watershed)).size : 0;
   const noPublicSites = sourceConnected && sites.length === 0;
   const recordsPhase: RecordsPhase = loadingSites ? "loading" : dataError || !source ? "error" : sites.length === 0 ? "empty" : "ready";
 
@@ -218,7 +219,7 @@ export function DashboardShell({ embedded = false }: { embedded?: boolean } = {}
           <div className="kpi-strip" aria-label="Network summary">
             <div className="kpi"><span>Monitoring sites</span><strong>{sites.length}</strong></div>
             <div className="kpi"><span>Latest sample</span><strong>{latestSample ? formatShortDate(latestSample) : "None yet"}</strong></div>
-            <div className="kpi"><span>Watersheds</span><strong>{watershedCount}</strong></div>
+            {watershedCount > 0 ? <div className="kpi"><span>Watersheds</span><strong>{watershedCount}</strong></div> : null}
           </div>
         ) : (
           <span className="dashboard-availability-note">Records unavailable</span>
@@ -281,6 +282,7 @@ export function DashboardShell({ embedded = false }: { embedded?: boolean } = {}
           />
           <ChartPanel
             site={selectedSite}
+            slot={selectedSite ? slots.get(selectedSite.id) ?? 0 : 0}
             loading={loadingSeries}
             error={seriesError}
             onRetry={() => setRetry((value) => value + 1)}
@@ -292,7 +294,7 @@ export function DashboardShell({ embedded = false }: { embedded?: boolean } = {}
             allPoints={series}
             onParameter={setActiveParameter}
             onRange={setActiveRange}
-            onExport={handleExport}
+            loadDataset={loadDataset}
           />
           {networkRequested && (
             <NetworkCharts status={networkView} records={networkRecords} sites={sites} onRetry={() => setRetry((value) => value + 1)} />
@@ -304,7 +306,7 @@ export function DashboardShell({ embedded = false }: { embedded?: boolean } = {}
             <h2>No readings published yet</h2>
             <p>The map shows USGS watershed boundaries, streams and terrain. These are reference layers, not water quality measurements.</p>
             <p>Monitoring sites and their readings will appear here after a reviewer approves the first authorized samples. Test submissions are never published.</p>
-            <Link href="/how-it-works" className="public-explainer-link">How a reading becomes public</Link>
+            <Link href="/research#method" className="public-explainer-link">How a reading is made</Link>
           </aside>
         ) : <SiteDetail site={selectedSite} condition={selectedCondition} />}
       </section>

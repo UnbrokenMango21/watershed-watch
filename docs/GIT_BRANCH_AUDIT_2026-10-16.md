@@ -1,5 +1,7 @@
 # Branch reconciliation audit — 2026-10-16
 
+> **Dated record, kept for history.** It describes the project on its own date, not today. Current status: [ROADMAP](ROADMAP.md).
+
 Audit baseline: candidate `02a5b24416129d93626fa04124fe1e74a0920507`; refreshed main `741b415114089ee8736e2ad9065d913b1acdf6bf`. All remote heads were fetched explicitly. The existing remote fetch configuration tracks only the integration branch, so an ordinary fetch is insufficient for release comparisons. No branch or worktree was deleted or rewritten.
 
 ## Integration decision

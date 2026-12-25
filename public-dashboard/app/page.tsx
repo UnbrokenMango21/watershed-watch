@@ -16,10 +16,10 @@ export default function HomePage() {
           <Photo id="wading-measurement" sizes="(max-width: 600px) 80vw, 100vw" className="ww-home-hero-photo" priority />
           <div className="ww-home-hero-copy">
             <h1 id="hero-title">How much water flows by in a second?</h1>
-            <p className="ww-home-lead">Depth and speed change from bank to bank. Penn State researchers measure both across a stream to work out its flow.</p>
+            <p className="ww-home-lead">Depth and speed change from bank to bank. Penn State researchers measure both across a stream to work out its flow. Each reading is a periodic sample from one site visit, published after independent review.</p>
             <div className="ww-actions">
-              <a href="#flow" className="ww-button ww-button-large ww-button-light">See what they measured</a>
-              <DashboardLink className="ww-text-link ww-text-link-light">Open the dashboard</DashboardLink>
+              <DashboardLink className="ww-button ww-button-large ww-button-light">Explore approved data</DashboardLink>
+              <a href="#flow" className="ww-text-link ww-text-link-light">See the flow samples</a>
             </div>
           </div>
           <p className="ww-home-hero-caption">Measuring across a stream in Central Pennsylvania</p>
@@ -63,16 +63,11 @@ export default function HomePage() {
           <div className="ww-wrap">
             <div className="ww-home-lab-copy">
               <h2 id="lab-title">Back from the stream?</h2>
-              <p className="ww-home-lead">When your phone says “Ready on the web,” open the same visit on your computer. Your field readings are already there.</p>
+              <p className="ww-home-lead">When the phone says “Ready on the web,” a lab member can open the same visit on a computer. The field readings are already there.</p>
               <div className="ww-actions">
                 <a href="/collect" className="ww-button ww-button-large">Open Collector</a>
-                <Link href="/get-the-app" className="ww-text-link">Get the field app</Link>
+                <Link href="/support#app" className="ww-text-link">Get the field app</Link>
               </div>
-              <dl className="ww-home-steps">
-                <div><dt>At the stream</dt><dd>Save the visit on your phone, with or without a signal.</dd></div>
-                <div><dt>In the lab</dt><dd>Add results with their units, method and analysis time. Leave pending readings blank.</dd></div>
-                <div><dt>Before the map</dt><dd>A second researcher checks the visit and decides whether to publish it.</dd></div>
-              </dl>
             </div>
             <div className="ww-home-lab-media">
               <Photo id="sample-bottle" sizes="(max-width: 900px) 100vw, 60vw" className="ww-home-lab-photo" />

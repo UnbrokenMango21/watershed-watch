@@ -4,7 +4,7 @@ import { randomUUID } from 'node:crypto';
 import { initializeApp } from 'firebase-admin/app';
 import { getAuth } from 'firebase-admin/auth';
 import { getFirestore, FieldValue } from 'firebase-admin/firestore';
-import { bootstrapBlockers, DESIGNATED_IDENTITIES, PROJECT_ID, verifiedDesignatedIdentity } from './lib/identity_safety.mjs';
+import { bootstrapBlockers, designatedIdentities, PROJECT_ID, verifiedDesignatedIdentity } from './lib/identity_safety.mjs';
 
 async function main() {
   const args = process.argv.slice(2);
@@ -12,10 +12,11 @@ async function main() {
   if (args.some((arg) => arg !== '--apply' && !['--email=', '--uid=', '--confirm-grant=', '--verification-reference=', '--lift-suspension='].some((key) => arg.startsWith(key)))) {
     throw new Error('Unsupported flag. Use --email, --uid, --verification-reference, --confirm-grant (and only if approved, --lift-suspension) with = values.');
   }
-  const email = (value('--email') ?? 'pzc5420@psu.edu').toLowerCase();
+  const email = (value('--email') ?? '').trim().toLowerCase();
+  if (!email) throw new Error('Name the designated account with --email.');
   const expectedUid = value('--uid');
-  const role = DESIGNATED_IDENTITIES[email];
-  if (!role) throw new Error('Only the two designated privileged identities are supported.');
+  const role = designatedIdentities()[email];
+  if (!role) throw new Error('Only identities listed in PROTECTED_ADMIN_EMAILS or PROTECTED_REVIEWER_EMAILS are supported.');
   if (process.env.FIREBASE_AUTH_EMULATOR_HOST || process.env.FIRESTORE_EMULATOR_HOST) throw new Error('This bootstrap targets live development only; emulator fixture tools are separate.');
   const app = initializeApp({ projectId: PROJECT_ID });
   const auth = getAuth(app);

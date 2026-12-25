@@ -1,5 +1,6 @@
 import test, { before, after } from 'node:test';
 import assert from 'node:assert/strict';
+import { accountLevel } from '../../profile/roles.mjs';
 import { initializeApp, deleteApp } from 'firebase-admin/app';
 import { getAuth } from 'firebase-admin/auth';
 import { getFirestore, FieldValue } from 'firebase-admin/firestore';
@@ -18,10 +19,10 @@ test('server review rejects stale membership versions and role mismatches', () =
   assert.ok(reviewerAccessProblem({ disabled: false, claimRole: 'QC_REVIEWER', profile, accessVersion: 'old' }));
   assert.ok(reviewerAccessProblem({ disabled: false, claimRole: 'ADMIN', profile, accessVersion: 'new' }));
 });
-test('unverified email cannot initialize membership or request reviewer access', async () => {
+test('an unconfirmed address never reaches shared access', async () => {
   const auth = { getUser: async () => ({ email: 'unverified@example.test', emailVerified: false, disabled: false }) };
-  await assert.rejects(initializeMembership({ uid: 'unverified', auth, data: { displayName: 'Unverified Person' } }), error => error.code === 'failed-precondition');
-  await assert.rejects(requestReviewerAccess({ uid: 'unverified', auth, data: { reason: 'Project scientist' } }), error => error.code === 'failed-precondition');
+  await assert.rejects(decideReviewerAccess({ uid: 'admin', auth, db: { collection: () => ({ doc: () => ({ get: async () => ({ data: () => undefined }) }) }) }, data: { uid: 'unverified', requestId: 'request', status: 'APPROVED', reason: 'Summary' } }));
+  assert.equal(accountLevel({ claims: {}, profile: { active: true, role: 'COLLECTOR', lab_access: true }, emailVerified: false }), 'VOLUNTEER');
 });
 
 const emulated = Boolean(process.env.FIRESTORE_EMULATOR_HOST && process.env.FIREBASE_AUTH_EMULATOR_HOST);

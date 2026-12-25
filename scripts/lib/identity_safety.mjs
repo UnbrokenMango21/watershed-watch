@@ -1,10 +1,16 @@
 import { createHash } from 'node:crypto';
 
 export const PROJECT_ID = 'central-pa-watershed-dev';
-export const DESIGNATED_IDENTITIES = Object.freeze({
-  'pzc5420@psu.edu': 'ADMIN',
-  'fpp5057@psu.edu': 'QC_REVIEWER',
-});
+// The designated privileged identities come from configuration, never from the source tree:
+// PROTECTED_ADMIN_EMAILS (ADMIN) and PROTECTED_REVIEWER_EMAILS (QC_REVIEWER), comma separated.
+// PROTECTED_ADMIN_EMAILS is the same setting profile/access.mjs reads.
+export function designatedIdentities(env = process.env) {
+  const list = (value) => String(value ?? '').split(',').map((e) => normalizeEmail(e)).filter(Boolean);
+  const identities = {};
+  for (const email of list(env.PROTECTED_REVIEWER_EMAILS)) identities[email] = 'QC_REVIEWER';
+  for (const email of list(env.PROTECTED_ADMIN_EMAILS)) identities[email] = 'ADMIN';
+  return Object.freeze(identities);
+}
 const VERIFIED_EMAIL_PROVIDERS = new Set(['password', 'google.com', 'microsoft.com', 'apple.com']);
 
 export function normalizeEmail(email) {
@@ -14,7 +20,8 @@ export function normalizeEmail(email) {
 /** Admin-owned emailVerified plus a matching linked email identity; a typed address is no evidence. */
 export function verifiedDesignatedIdentity(user, expectedEmail, expectedUid) {
   const email = normalizeEmail(expectedEmail);
-  if (!Object.hasOwn(DESIGNATED_IDENTITIES, email)) throw new Error('Not a designated privileged identity.');
+  const designated = designatedIdentities();
+  if (!Object.hasOwn(designated, email)) throw new Error('Not a designated privileged identity.');
   if (!expectedUid || user.uid !== expectedUid) throw new Error('The independently verified UID must match the existing identity.');
   if (normalizeEmail(user.email) !== email || user.emailVerified !== true) throw new Error('The designated email must be verified by Firebase Authentication.');
   if (user.disabled) throw new Error('Refusing to reactivate a disabled identity; resolve its suspension separately.');
@@ -23,7 +30,7 @@ export function verifiedDesignatedIdentity(user, expectedEmail, expectedUid) {
     && normalizeEmail(provider.email) === email && (provider.uid || provider.provider_uid))) {
     throw new Error('A supported linked provider with the same verified email is required.');
   }
-  return DESIGNATED_IDENTITIES[email];
+  return designated[email];
 }
 
 /** Explicit allowlist: never serialize Admin UserRecord, password hashes, salts or tokens. */
@@ -84,7 +91,7 @@ export function attributionReferences(value, prefix = '') {
 }
 
 export function classifyIdentity(account) {
-  if (Object.hasOwn(DESIGNATED_IDENTITIES, normalizeEmail(account.email))) return 'DESIGNATED_IDENTITY_PRESERVE';
+  if (Object.hasOwn(designatedIdentities(), normalizeEmail(account.email))) return 'DESIGNATED_IDENTITY_PRESERVE';
   if ((account.references ?? []).some((ref) => !ref.profile_only)) return 'HISTORY_REFERENCED_PRESERVE';
   if (account.profile?.is_test === true || account.custom_claims?.fixture === true) return 'FIXTURE_MARKER_REQUIRES_REVIEW';
   return 'UNCLASSIFIED_REQUIRES_OWNER_REVIEW';
@@ -110,8 +117,9 @@ export function validateCleanupPlan({ report, reportSha256, approval, uids, curr
     const account = report.accounts?.find((entry) => entry.uid === uid);
     const current = currentUsers.find((entry) => entry.uid === uid);
     if (!account || !current || identityFingerprint(current) !== account.identity_fingerprint) throw new Error('Identity changed or is absent; repeat inventory and review.');
-    if (Object.hasOwn(DESIGNATED_IDENTITIES, normalizeEmail(account.email))
-      || Object.hasOwn(DESIGNATED_IDENTITIES, normalizeEmail(current.email))) throw new Error('Both designated privileged identities are always preserved.');
+    const designated = designatedIdentities();
+    if (Object.hasOwn(designated, normalizeEmail(account.email))
+      || Object.hasOwn(designated, normalizeEmail(current.email))) throw new Error('Both designated privileged identities are always preserved.');
     if (classifyIdentity(account) !== 'FIXTURE_MARKER_REQUIRES_REVIEW') throw new Error('Only explicitly marked fixtures without historical references are eligible.');
     return { uid, action: 'DISABLE_TEST_ACCESS', preserve_profile_and_history: true };
   });

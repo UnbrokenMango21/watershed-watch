@@ -1,5 +1,7 @@
 # Repository audit, 2026-11-28
 
+> **Dated record, kept for history.** It describes the project on its own date, not today. Current status: [ROADMAP](ROADMAP.md).
+
 Scope: commit `6d353f0` (branch `website/flagship-2026-11-28`), read in a Linux container. Read-only except for the documentation changes on branch `docs/final-presentation-2026-11-28`. Nothing was deleted or deployed, and no GitHub or cloud setting was touched. No secret values are reproduced here.
 
 Method: read the agent instructions, README, project map, `docs/`, `project-control/` and the code layout; ran a relative-link check over all 98 tracked Markdown files; searched tracked files for secret-shaped strings, build outputs and large binaries; parsed the WebP chunks of the field photographs; and listed remote branches with `git branch -r`, `git log -1 --format=%ci` and containment checks against `origin/main` and `HEAD`.

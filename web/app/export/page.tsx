@@ -54,7 +54,7 @@ function ExportWorkspace() {
   }, [reviewer]);
 
   if (!reviewer) {
-    return <main className="record-inner"><h1>Reviewer access required</h1><p>Only an active QC reviewer or administrator can download research records.</p><a href="/review">Return to review</a></main>;
+    return <main className="record-inner"><h1>Supervisor access needed</h1><p>Only a supervisor or admin can download research records. Ask an admin to change your role on the People page.</p><a href="/">Back to the workspace</a></main>;
   }
 
   async function prepare(event: FormEvent) {
@@ -72,7 +72,7 @@ function ExportWorkspace() {
       const submissions = new Set(rows.map(row => row.submission_id)).size;
       setMessage(`Downloaded ${fileName} with ${rows.length} rows from ${submissions} submission${submissions === 1 ? '' : 's'}.`);
     } catch {
-      setError('The export could not be completed. No partial file was downloaded. Your reviewer access may have changed, or the connection dropped. Try again in a moment.');
+      setError('The export did not finish and no partial file was downloaded. Check your connection and try again. If it fails again, ask an admin to check your role.');
     } finally {
       setBusy(false); setProgress(null);
     }
@@ -80,7 +80,7 @@ function ExportWorkspace() {
 
   return (
     <main className="record-inner" style={{ maxWidth: 1000, margin: '0 auto', overflow: 'auto' }}>
-      <p><a href="/review">Back to the review workspace</a></p>
+      <p><a href="/review">Back to review</a></p>
       <h1>Data export</h1>
       <p className="muted" style={{ maxWidth: '68ch' }}>
         Download observation records as a CSV file for analysis. This file is private research data for the project team.
@@ -136,5 +136,5 @@ function ExportWorkspace() {
 }
 
 export default function ExportPage() {
-  return <AuthGate><ExportWorkspace /></AuthGate>;
+  return <AuthGate area="review"><ExportWorkspace /></AuthGate>;
 }

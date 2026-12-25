@@ -1,9 +1,11 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { GeoPoint } from 'firebase-admin/firestore';
-import { currentAccount } from './access.mjs';
+import { AccessError, currentAccount } from './access.mjs';
+import { accountLevel, canOpen } from './roles.mjs';
 import { editScience, editable, eastern, formConfig, fail, only, text } from './collector_science.mjs';
 import { checkDay, visitDay } from '../workbook/visits.mjs';
 import { collectorImport } from './collector_import.mjs';
+import { sheetWorkbook } from './sheet_workbook.mjs';
 
 const allowedStates = new Set(['DRAFT', 'NEEDS_CORRECTION', 'PUBLISHED']);
 const denied = () => fail('This observation is unavailable to this account.', 'permission-denied');
@@ -21,16 +23,12 @@ function id(value) {
 }
 async function permissions(tx, db, account) {
   const p = (await tx.get(db.collection('users').doc(account.uid))).data();
-  if (!p || p.active !== true || !p.role)
+  const level = accountLevel({ claims: account.customClaims, profile: p, emailVerified: account.emailVerified });
+  if (!level)
     fail('Complete your verified collector profile or contact your administrator.', 'permission-denied');
-  const admin =
-    p.role === 'ADMIN' &&
-    account.customClaims?.role === 'ADMIN' &&
-    (!p.access_version || p.access_version === account.customClaims?.access_version);
-  return { admin, lab: admin || (p.lab_access === true && account.emailVerified === true) };
-}
-function authorize(parent, uid, access) {
-  if (!parent || (!access.lab && parent.collector_user_id !== uid)) denied();
+  if (!canOpen(level, 'collector'))
+    fail('The Collector is for lab members. Ask an administrator for lab access.', 'permission-denied');
+  return { admin: level === 'ADMIN', level };
 }
 async function siteFor(tx, db, siteId) {
   const site = (await tx.get(db.collection('siteCatalog').doc(id(siteId)))).data();
@@ -43,19 +41,28 @@ async function siteFor(tx, db, siteId) {
   return { ...site, site_id: siteId };
 }
 
-async function readVisit(tx, ref, uid, access) {
+// The open drafts of a visit, the current one first. A collector may leave more than one N+1
+// correction draft on the server (a reinstall, a second phone, iOS "New observation"); the newest
+// one is current and the others stay on record. Ties fall back to the revision id, so every reader
+// picks the same draft.
+export function openDrafts(parent, docs) {
+  return docs
+    .filter(
+      (d) =>
+        d.get('revision_status') === 'DRAFT' &&
+        !d.get('superseded_by') &&
+        (d.id === parent.current_revision_id || d.get('revision_no') === parent.current_revision_no + 1),
+    )
+    .sort((a, b) => b.createTime.toMillis() - a.createTime.toMillis() || (a.id < b.id ? 1 : a.id > b.id ? -1 : 0));
+}
+
+async function readVisit(tx, ref) {
   const snap = await tx.get(ref);
   const parent = snap.data();
-  authorize(parent, uid, access);
+  if (!parent) denied();
   const revisions = await tx.get(ref.collection('revisions'));
-  const draft = revisions.docs.filter(
-    (d) =>
-      d.get('revision_status') === 'DRAFT' &&
-      (d.id === parent.current_revision_id || d.get('revision_no') === parent.current_revision_no + 1),
-  );
-  if (draft.length > 1)
-    fail('Multiple draft revisions need a curator to reconcile them.', 'failed-precondition');
-  const selected = parent.desktop_revision_id ?? draft[0]?.id ?? parent.current_revision_id;
+  const drafts = openDrafts(parent, revisions.docs);
+  const selected = parent.desktop_revision_id ?? drafts[0]?.id ?? parent.current_revision_id;
   const current = revisions.docs.find((r) => r.id === selected);
   if (!current) fail('The field device is still syncing. Refresh when it finishes.', 'unavailable');
   const rows = await tx.get(current.ref.collection('measurements'));
@@ -79,6 +86,7 @@ async function readVisit(tx, ref, uid, access) {
     current,
     rows,
     revisions,
+    drafts,
     version: hash.digest('hex'),
   };
 }
@@ -120,6 +128,7 @@ function createDraft(tx, db, uid, rev, readings, now, source) {
     mobile_app_version: rev.mobile_app_version,
     schema_version: rev.schema_version,
     science_editors: [uid],
+    web_owned: true,
     collector_stage: rev.collection_stage,
     ...(source ? { import_source: source } : {}),
   });
@@ -128,6 +137,22 @@ function createDraft(tx, db, uid, rev, readings, now, source) {
     tx.create(r.collection('measurements').doc(m.measurement_id), { ...m, entered_at: now });
   audit(tx, ref, uid, rev, null, 'DRAFT', now, source ? 'WORKBOOK_DRAFT' : 'DESKTOP_DRAFT', []);
   return ref.id;
+}
+
+function sheetRow({ parent, rev, readings, version }) {
+  return {
+    id: parent.submission_id,
+    siteId: parent.site_id,
+    status: parent.status,
+    number: rev.revision_no,
+    schema: rev.schema_version,
+    draft: rev.revision_status === 'DRAFT',
+    locked: Boolean(parent.desktop_revision_id),
+    canEdit: allowedStates.has(parent.status) && ['0.2.0', '0.3.0'].includes(rev.schema_version),
+    version,
+    data: editable(rev, readings),
+    feedback: parent.review_comment ?? '',
+  };
 }
 
 async function openVisit(tx, record) {
@@ -169,10 +194,10 @@ async function openVisit(tx, record) {
   };
 }
 
-async function saveVisit({ tx, db, account, data, access, now }) {
+async function saveVisit({ tx, db, account, data, now }) {
   const uid = account.uid;
   const ref = db.collection('submissions').doc(id(data.id));
-  const old = await readVisit(tx, ref, uid, access);
+  const old = await readVisit(tx, ref);
   const { parent, rev, readings, current, rows } = old;
   if (old.version !== data.version) conflict();
   if (!allowedStates.has(parent.status))
@@ -231,6 +256,10 @@ async function saveVisit({ tx, db, account, data, access, now }) {
   }
   if (!submitting)
     for (const m of measurements) tx.set(r.collection('measurements').doc(id(m.measurement_id)), m);
+  // The lab now owns the visit, so the phone can no longer write it. Older open N+1 drafts the
+  // collector left on the server stay on record, marked as replaced by the draft the lab works in.
+  for (const other of old.drafts)
+    if (other.id !== r.id) tx.update(other.ref, { superseded_by: r.id, superseded_at: now });
   const status = submitting ? (revision.revision_no === 1 ? 'SUBMITTED' : 'RESUBMITTED') : parent.status;
   const patch = {
     desktop_collected_at: submitting ? null : revision.collected_at,
@@ -238,6 +267,9 @@ async function saveVisit({ tx, db, account, data, access, now }) {
     updated_at: now,
     collector_stage: revision.collection_stage,
     desktop_revision_id: submitting ? null : r.id,
+    // Server-owned and never cleared: the phone rules refuse any later write to this visit, also
+    // after submit clears the temporary desktop lock and a reviewer returns it for correction.
+    web_owned: true,
     science_editors: [...new Set([...(parent.science_editors ?? []), uid])],
     ...(submitting || parent.status === 'DRAFT' ? { latest_collected_at: revision.collected_at } : {}),
   };
@@ -282,30 +314,30 @@ export async function collectorWorkspace({ db, auth, uid, data, now = new Date()
   if (!data || typeof data.action !== 'string') fail('Choose an action.');
   const accessFor = (tx) => permissions(tx, db, account);
   if (data.action === 'import') {
-    if (!(await db.runTransaction(accessFor)).lab) denied();
+    await db.runTransaction(accessFor);
     return collectorImport({ db, uid, data, now, accessFor, createDraft, siteFor });
   }
-  if (data.action === 'membership') {
-    only(data, ['action', 'target', 'grant']);
-    if (typeof data.grant !== 'boolean' || data.target === uid) denied();
-    if (!(await db.runTransaction(accessFor)).admin) denied();
-    const target = id(data.target);
-    if (data.grant && !(await currentAccount(auth, target)).emailVerified)
-      fail('Verify the account email first.');
-    return db.runTransaction(async (tx) => {
-      if (!(await accessFor(tx)).admin) denied();
-      const ref = db.collection('users').doc(target);
-      const profile = (await tx.get(ref)).data();
-      if (!profile || profile.role === 'ADMIN' || (data.grant && !profile.active)) denied();
-      tx.update(ref, { lab_access: data.grant, updated_at: now });
-      tx.create(db.collection('identityAudit').doc(), {
-        event: data.grant ? 'LAB_GRANTED' : 'LAB_REVOKED',
-        actor_uid: uid,
-        target_uid: target,
-        occurred_at: now,
-      });
-      return { granted: data.grant };
-    });
+  if (data.action === 'rows') {
+    // The spreadsheet's compact read. One unreadable visit never hides the others.
+    only(data, ['action', 'ids']);
+    if (!Array.isArray(data.ids) || !data.ids.length || data.ids.length > 40) fail('Open up to 40 visits at a time.');
+    const refs = [...new Set(data.ids)].map((value) => db.collection('submissions').doc(id(value)));
+    await db.runTransaction(accessFor, { readOnly: true });
+    return {
+      rows: await Promise.all(
+        refs.map((ref) =>
+          db.runTransaction(async (tx) => sheetRow(await readVisit(tx, ref)), { readOnly: true }).catch((error) => {
+            if (!(error instanceof AccessError)) throw error;
+            return { id: ref.id, error: error.message };
+          }),
+        ),
+      ),
+    };
+  }
+  if (data.action === 'workbook') {
+    only(data, ['action', 'columns', 'rows']);
+    await db.runTransaction(accessFor, { readOnly: true });
+    return { fileBase64: await sheetWorkbook(data, now) };
   }
   return db.runTransaction(async (tx) => {
     const access = await accessFor(tx);
@@ -314,9 +346,28 @@ export async function collectorWorkspace({ db, auth, uid, data, now = new Date()
         return { ...formConfig, ...access };
       case 'open':
         only(data, ['action', 'id']);
-        return openVisit(tx, await readVisit(tx, db.collection('submissions').doc(id(data.id)), uid, access));
+        return openVisit(tx, await readVisit(tx, db.collection('submissions').doc(id(data.id))));
       case 'create': {
-        only(data, ['action', 'siteId', 'changes']);
+        only(data, ['action', 'siteId', 'changes', 'requestId']);
+        // Old clients may omit the key; a sheet row retains its key across retries.
+        // A receipt and its visit commit together, under the same authorization and day guard.
+        let receipt, fingerprint;
+        if (data.requestId !== undefined) {
+          if (typeof data.requestId !== 'string' || !/^new-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(data.requestId))
+            fail('Invalid creation request identifier.');
+          const digest = createHash('sha256').update(JSON.stringify([uid, data.requestId])).digest('hex');
+          receipt = db.collection('collectorCreateRequests').doc(digest);
+          const canonical = JSON.stringify([data.siteId, data.changes], (_key, value) =>
+            value && typeof value === 'object' && !Array.isArray(value)
+              ? Object.fromEntries(Object.keys(value).sort().map((key) => [key, value[key]]))
+              : value);
+          fingerprint = createHash('sha256').update(canonical).digest('hex');
+          const prior = (await tx.get(receipt)).data();
+          if (prior) {
+            if (prior.fingerprint !== fingerprint) fail('This creation request already saved a different visit. Refresh and open the saved visit before making changes.', 'already-exists');
+            return { id: prior.submission_id };
+          }
+        }
         const site = await siteFor(tx, db, data.siteId);
         const base = {
           submission_id: randomUUID(),
@@ -344,7 +395,9 @@ export async function collectorWorkspace({ db, auth, uid, data, now = new Date()
             'already-exists',
           );
         reserve(now);
-        return { id: createDraft(tx, db, uid, revision, measurements, now) };
+        const createdId = createDraft(tx, db, uid, revision, measurements, now);
+        if (receipt) tx.create(receipt, { submission_id: createdId, fingerprint, created_at: now });
+        return { id: createdId };
       }
       case 'save':
       case 'submit':
@@ -352,7 +405,7 @@ export async function collectorWorkspace({ db, auth, uid, data, now = new Date()
           data,
           data.action === 'save' ? ['action', 'id', 'version', 'changes'] : ['action', 'id', 'version'],
         );
-        return saveVisit({ tx, db, data, access, now, account });
+        return saveVisit({ tx, db, data, now, account });
       default:
         fail('Unknown collector action.');
     }

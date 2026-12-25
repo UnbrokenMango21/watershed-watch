@@ -1,106 +1,128 @@
 'use client';
 
-import { useEffect, useState } from 'react';
-import { collection, onSnapshot } from 'firebase/firestore';
+import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react';
 import AuthGate, { useSession } from '@/components/AuthGate';
 import { Notice } from '@/components/ui';
-import { accountAction, clientDb, collectorAction } from '@/lib/firebase-client';
+import { accountAction } from '@/lib/firebase-client';
+import { explainError } from '@/lib/errors';
+import { LEVEL_LABELS, type Level } from '@/lib/roles.mjs';
+import './people.css';
 
-interface AccessRequest {
-  uid: string; request_id: string; display_name: string; verified_email: string | null;
-  status: string; reason: string; decision_reason?: string; provisioning_state?: string;
+type Person = {
+  uid: string; email: string; name: string; verified: boolean; disabled: boolean; profile: boolean; paused: boolean;
+  level: Level | null; providers: string[]; lastSeen: number | null; request: { reason: string } | null;
+};
+type Directory = { people: Person[]; invites: { email: string; level: Level; status?: 'PENDING' | 'APPLYING' | 'FAILED'; stuck?: boolean }[]; more: boolean };
+const CHOICES: Level[] = ['VOLUNTEER', 'LAB', 'SUPERVISOR'];
+const MEANING: Record<Level, string> = {
+  VOLUNTEER: 'Records visits in the phone app and sees only their own.',
+  LAB: 'Also opens the shared Data workspace: edits drafts, adds lab results, imports and exports.',
+  SUPERVISOR: 'Also reviews visits, except any they collected or edited.',
+  ADMIN: 'Also manages people. Set outside this page.',
+};
+const day = (value: number | null) => (value ? new Date(value).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' }) : 'Never');
+const problem = (cause: unknown) => explainError(cause, 'That change was not saved. Reload the page to see current access, then try again.');
+
+function state(person: Person) {
+  if (person.disabled) return 'Sign-in disabled';
+  if (person.paused) return 'Paused';
+  if (!person.verified) return 'Email not confirmed';
+  if (!person.profile) return 'Has not added a name yet';
+  return '';
 }
 
-type Member = { uid:string; name:string; verified:string; active:boolean; shared:boolean };
-function LabAccess() {
-  const [members,setMembers]=useState<Member[]>();
-  const [saving,setSaving]=useState(false);
-  const [error,setError]=useState('');
-  const [status,setStatus]=useState('');
-  useEffect(()=>onSnapshot(collection(clientDb(),'users'),snap=>{
-    setMembers(snap.docs.filter(row=>['COLLECTOR','QC_REVIEWER'].includes(row.get('role'))||row.get('lab_access')).map(row=>({
-      uid:row.id, name:row.get('display_name')||'Collector', verified:row.get('verified_email')||'',
-      active:row.get('active')===true, shared:row.get('lab_access')===true,
-    })).sort((a,b)=>a.name.localeCompare(b.name)));
-  },()=>setError('Could not load lab membership. Check your administrator permissions.')),[]);
-  async function change(member:Member){
-    const grant=!member.shared;
-    const identity=member.verified || member.uid;
-    if(!confirm(grant?'Allow '+identity+' to read, edit and submit observations across the lab?':'Remove shared lab access for '+identity+'? They will retain their own visits and any separate review permissions.'))return;
-    setError('');setStatus('');setSaving(true);
-    try{
-      await collectorAction({action:'membership',target:member.uid,grant});
-      setStatus((grant?'Shared lab access granted to ':'Shared lab access removed for ')+member.name+'.');
-    }catch(e){setError(e instanceof Error?e.message:'Could not update membership.');}
-    finally{setSaving(false);}
-  }
-  return <section aria-labelledby="lab-access" style={{margin:'30px 0'}}>
-    <h2 id="lab-access">Shared lab access</h2>
-    <p className="muted">Confirm the person’s identity and lab membership before granting access. This lets a verified account read private observations across the lab, edit drafts, import workbooks and submit corrections. Review decisions require a separate role. Administrators already have access.</p>
-    {error&&<Notice kind="error" role="alert">{error}</Notice>}
-    {status&&<p role="status">{status}</p>}
-    {!members&&!error&&<p role="status">Loading collectors…</p>}
-    {members?.length===0&&<p>No collector profiles available yet.</p>}
-    {members?.map(member=><div key={member.uid} style={{display:'flex',alignItems:'center',gap:16,flexWrap:'wrap',justifyContent:'space-between',borderBottom:'1px solid var(--pww-line)',padding:'16px 0'}}>
-      <div style={{overflowWrap:'anywhere'}}><strong>{member.name}</strong><br/>{member.verified||member.uid}{!member.active?' · Inactive':''}</div>
-      <button className="btn" disabled={saving||(!member.active&&!member.shared)} onClick={()=>void change(member)}>{member.shared?'Remove lab access':'Grant lab access'}</button>
-    </div>)}
-  </section>;
-}
-
-function AccessWorkspace() {
-  const session = useSession();
-  const [requests, setRequests] = useState<AccessRequest[] | null>(null);
+function People() {
+  const { user } = useSession();
+  const [data, setData] = useState<Directory>();
+  const [email, setEmail] = useState('');
+  const [level, setLevel] = useState<Level>('LAB');
+  const [busy, setBusy] = useState('');
   const [error, setError] = useState('');
   const [message, setMessage] = useState('');
-  const [selected, setSelected] = useState('');
-  const [reason, setReason] = useState('');
-  const [busy, setBusy] = useState(false);
-  useEffect(() => {
-    if (session.role !== 'ADMIN') return;
-    return onSnapshot(collection(clientDb(), 'reviewerAccessRequests'), snapshot => {
-      setRequests(snapshot.docs.map(document => ({ ...document.data(), uid: document.id }) as AccessRequest));
-    }, () => setError('Access requests could not be loaded. Your administrator authorization may have changed.'));
-  }, [session.role]);
-  if (session.role !== 'ADMIN') return <main className="record-inner"><h1>Administrator access required</h1><p>Only an active administrator can decide membership requests.</p><a href="/review">Return to review</a></main>;
-  async function decide(request: AccessRequest, status: string) {
-    setBusy(true); setError(''); setMessage('');
-    try {
-      await accountAction('decideReviewerMembership', { uid: request.uid, requestId: request.request_id, status, reason });
-      setMessage(`Access decision saved for ${request.display_name}.`); setSelected(''); setReason('');
-    } catch (cause) { setError(cause instanceof Error ? cause.message : 'The access decision could not be saved.'); }
-    finally { setBusy(false); }
+  const load = useCallback(async () => {
+    try { setData(await accountAction<Directory>('managePeopleAccess', { action: 'list' })); }
+    catch (cause) { setError(problem(cause)); }
+  }, []);
+  useEffect(() => { void load(); }, [load]);
+  const people = useMemo(
+    () => [...(data?.people ?? [])].sort((a, b) => Number(Boolean(b.request)) - Number(Boolean(a.request)) || (a.name || a.email).localeCompare(b.name || b.email)),
+    [data],
+  );
+  async function run(key: string, request: object, done: string) {
+    setBusy(key); setError(''); setMessage('');
+    try { await accountAction('managePeopleAccess', request); setMessage(done); await load(); return true; }
+    catch (cause) { setError(problem(cause)); return false; }
+    finally { setBusy(''); }
   }
-  return <main className="record-inner" style={{ maxWidth: 1000, margin: '0 auto', overflow: 'auto' }}>
-    <p><a href="/review">← Review workspace</a></p>
-    <h1>Manage access</h1>
-    <LabAccess/>
-    <h2>Supervisor access requests</h2>
-    <p className="muted">Confirm project membership before granting private scientific review access. Approval grants reviewer permissions. Administrator privileges require a separate trusted operation.</p>
-    {error && <Notice kind="error" role="alert">{error}</Notice>}
-    {message && <p role="status">{message}</p>}
-    {requests === null && !error && <p role="status">Loading access requests…</p>}
-    {requests?.length === 0 && <p>No supervisor requests have been submitted.</p>}
-    {requests?.map(request => <section className="panel" key={request.uid} style={{ marginBottom: 16 }}>
-      <div className="panel-body">
-        <h2>{request.display_name}</h2>
-        <p>{request.verified_email ?? 'Verified phone account'} · {request.status.toLowerCase().replaceAll('_', ' ')}</p>
-        <p>{request.reason}</p>
-        <details><summary>Account provenance</summary><p>UID: <code>{request.uid}</code></p><p>Request: <code>{request.request_id}</code></p></details>
-        {request.decision_reason && <p>Previous decision: {request.decision_reason}</p>}
-        {selected !== request.uid ? <button type="button" className="btn" onClick={() => { setSelected(request.uid); setReason(''); }}>Review access</button> : <div aria-busy={busy}>
-          <label className="field"><span className="field-label">Decision reason</span><textarea minLength={5} maxLength={1000} value={reason} onChange={event => setReason(event.target.value)} /></label>
-          <div className="filter-row">
-            {request.status !== 'REJECTED' && <button type="button" className="btn btn-primary" disabled={busy || reason.trim().length < 5} onClick={() => void decide(request, 'APPROVED')}>Approve reviewer access</button>}
-            {request.status === 'PENDING' && <button type="button" className="btn" disabled={busy || reason.trim().length < 5} onClick={() => void decide(request, 'REJECTED')}>Decline request</button>}
-            {request.status === 'APPROVED' && <button type="button" className="btn" disabled={busy || reason.trim().length < 5} onClick={() => void decide(request, 'SUSPENDED')}>Suspend review access</button>}
-            {['APPROVED', 'SUSPENDED'].includes(request.status) && <button type="button" className="btn" disabled={busy || reason.trim().length < 5} onClick={() => void decide(request, 'REVOKED')}>Revoke review access</button>}
-            <button type="button" className="btn" disabled={busy} onClick={() => setSelected('')}>Cancel</button>
+  async function invite(event: FormEvent) {
+    event.preventDefault();
+    const address = email.trim();
+    if (await run('invite', { action: 'invite', email: address, level }, `${address} will be a ${LEVEL_LABELS[level].toLowerCase()} once they sign in and confirm that address. Let them know yourself; no email is sent.`)) setEmail('');
+  }
+  return (
+    <main className="people">
+      <h1>People</h1>
+      <p className="muted">Check that you know the person before opening the workspace to them.</p>
+      {error && <Notice kind="error" role="alert">{error}</Notice>}
+      <p role="status" className="people-done">{message}</p>
+      <form className="people-invite" onSubmit={invite}>
+        <label className="field"><span className="field-label">Add someone by email</span>
+          <input type="email" required value={email} onChange={(e) => setEmail(e.target.value)} placeholder="name@psu.edu" /></label>
+        <label className="field"><span className="field-label">Role</span>
+          <select value={level} onChange={(e) => setLevel(e.target.value as Level)}>{CHOICES.map((c) => <option key={c} value={c}>{LEVEL_LABELS[c]}</option>)}</select></label>
+        <button className="btn btn-primary" disabled={Boolean(busy) || !email.trim()}>{busy === 'invite' ? 'Adding…' : 'Add'}</button>
+      </form>
+      {!data && !error && <p role="status">Loading people…</p>}
+      {data && data.invites.length > 0 && <section aria-labelledby="waiting">
+        <h2 id="waiting">Not signed in yet</h2>
+        <ul className="people-list">{data.invites.map((i) => <li key={i.email}>
+          <div><strong>{i.email}</strong><span>{LEVEL_LABELS[i.level]}</span>
+            {i.status === 'APPLYING' && !i.stuck && <span>Applying access. Reload in a few minutes.</span>}
+            {i.status === 'APPLYING' && i.stuck && <span>Stuck while applying access for over 10 minutes. Mark it failed, then check the account’s actual role.</span>}
+            {i.status === 'FAILED' && <span>Access update failed or could not be confirmed. Check the actual account role before dismissing.</span>}
           </div>
-        </div>}
-      </div>
-    </section>)}
-  </main>;
+          {i.status === 'APPLYING'
+            ? <button type="button" className="btn" disabled={Boolean(busy) || !i.stuck} onClick={() => {
+                if (!confirm('Mark this invitation failed? Account access is not changed. Check the account’s actual role next.')) return;
+                void run(i.email, { action: 'release', email: i.email }, `Invitation for ${i.email} marked failed. Check the account’s role before dismissing it.`);
+              }}>Mark failed</button>
+            : <button type="button" className="btn" disabled={Boolean(busy)} onClick={() => {
+                if (i.status === 'FAILED' && !confirm('Have you checked this account’s actual role? Dismissing this invitation does not change access.')) return;
+                void run(i.email, { action: 'cancel', email: i.email }, `Invitation for ${i.email} dismissed. Account access was not changed.`);
+              }}>{i.status === 'FAILED' ? 'Dismiss' : 'Cancel'}</button>}
+        </li>)}</ul>
+      </section>}
+      {data && <section aria-labelledby="accounts">
+        <h2 id="accounts">Accounts</h2>
+        <ul className="people-list">{people.map((p) => {
+          const note = state(p), fixed = p.level === 'ADMIN' || p.uid === user.uid;
+          return <li key={p.uid} data-asking={p.request ? 'true' : undefined}>
+            <div>
+              <strong>{p.name || p.email || 'No name'}</strong>
+              <span>{p.name ? p.email : ''}</span>
+              {p.request && <span className="people-ask">Asked for access: “{p.request.reason}”</span>}
+              <span>{note || `Last signed in ${day(p.lastSeen)}`}</span>
+            </div>
+            {fixed ? <b>{LEVEL_LABELS[p.level ?? 'VOLUNTEER']}</b>
+              : note && !p.verified && !p.disabled ? <button type="button" className="btn" disabled={Boolean(busy)} onClick={() => {
+                  if (!confirm(`Do you know ${p.name || p.email}, and is ${p.email} their address? Confirm only people you recognize.`)) return;
+                  void run(p.uid, { action: 'confirm', uid: p.uid }, `${p.name || p.email} is confirmed.`);
+                }}>Confirm person</button>
+              : note ? <span className="muted">{note}</span>
+              : <select aria-label={`Role for ${p.name || p.email}`} disabled={Boolean(busy)} value={p.level ?? 'VOLUNTEER'}
+                  onChange={(e) => { const next = e.target.value as Level; void run(p.uid, { action: 'level', uid: p.uid, level: next }, `${p.name || p.email} is now a ${LEVEL_LABELS[next].toLowerCase()}.`); }}>
+                  {CHOICES.map((c) => <option key={c} value={c}>{LEVEL_LABELS[c]}</option>)}
+                </select>}
+            {p.request && !note && <button type="button" className="btn" disabled={Boolean(busy)} onClick={() => void run(p.uid, { action: 'level', uid: p.uid, level: 'VOLUNTEER' }, `Request from ${p.name || p.email} declined.`)}>Decline</button>}
+          </li>;
+        })}</ul>
+        {data.more && <p className="muted">Showing the first 1,000 accounts.</p>}
+      </section>}
+      <section aria-labelledby="roles"><h2 id="roles">What each role can do</h2>
+        <dl className="people-roles">{(Object.keys(MEANING) as Level[]).map((l) => <div key={l}><dt>{LEVEL_LABELS[l]}</dt><dd>{MEANING[l]}</dd></div>)}</dl>
+      </section>
+    </main>
+  );
 }
 
-export default function AccessPage() { return <AuthGate><AccessWorkspace /></AuthGate>; }
+export default function AccessPage() { return <AuthGate area="people"><People /></AuthGate>; }

@@ -1,5 +1,7 @@
 # Phase 11 release evidence
 
+> **Dated record, kept for history.** It describes the project on its own date, not today. Current status: [ROADMAP](ROADMAP.md).
+
 Updated September 25, 2026. Release closure is still pending physical-device verification, real-reviewer sign-in/readback, and an authorized decision on a provenance-cleared non-test observation.
 
 ## Tested release source

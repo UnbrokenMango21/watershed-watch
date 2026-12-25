@@ -1,21 +1,14 @@
 name: Deploy website, dashboard and review console
 
-# Merging to main deploys the same things the Mac script deploys today (App Hosting backends and
-# the importWorkbook function), after the checks pass. It stays switched off until the repository
-# variables GCP_WORKLOAD_IDENTITY_PROVIDER and GCP_DEPLOY_SERVICE_ACCOUNT exist. Setting those up is
-# a Google Cloud permission change that needs the owner's approval; docs/RUNBOOK.md has the steps.
+# Runs only when the owner starts it by hand. A merge to main must never deploy: this job rebuilds both
+# App Hosting backends and three functions, but not collectorWorkspace, initializeMyAccount,
+# managePeopleAccess, deleteMyAccount, the Firestore rules or the indexes that the web app now needs.
+# Run on merge, it would put the new web app in front of old functions. Follow docs/RELEASE_RUNBOOK.md.
+# It also stays switched off until the repository variables GCP_WORKLOAD_IDENTITY_PROVIDER and
+# GCP_DEPLOY_SERVICE_ACCOUNT exist. Setting those up is a Google Cloud permission change that needs the
+# owner's approval; docs/RUNBOOK.md has the steps. App Hosting's own automatic rollouts are a separate
+# setting in the Firebase console and are not controlled here.
 on:
-  push:
-    branches: [main]
-    paths:
-      - 'public-dashboard/**'
-      - 'web/**'
-      - 'functions/**'
-      - 'workbook/**'
-      - 'profile/**'
-      - 'firebase.json'
-      - 'apphosting*.yaml'
-      - '.github/workflows/deploy-web.yml'
   workflow_dispatch:
 
 permissions:

@@ -1,5 +1,7 @@
 # Real site and historical observation import plan
 
+> **Dated record, kept for history.** It describes the project on its own date, not today. Current status: [ROADMAP](ROADMAP.md).
+
 Status: **waiting for the workbook.** Nothing has been imported and no site has been invented. This
 plan describes how the program's Excel workbook (about five sites with existing observations) will
 be reconciled into `siteCatalog` and, separately, reviewed before any observation is published.

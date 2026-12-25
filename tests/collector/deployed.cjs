@@ -22,8 +22,8 @@ async function main() {
       [320, 680, 'light'],
     ]) {
       for (const [route, title] of [
-        ['collect', 'Field observations'],
-        ['review', 'Quality review'],
+        ['collect', 'Data | Watershed Watch'],
+        ['review', 'Watershed Watch | Research workspace'],
       ]) {
         const page = await browser.newPage({
           viewport: { width, height },
@@ -46,11 +46,11 @@ async function main() {
         assert(headers['strict-transport-security'].includes('max-age='));
         assert.equal(headers['x-content-type-options'], 'nosniff');
         assert.equal(headers['x-frame-options'], 'SAMEORIGIN');
-        await page.getByRole('heading', { name: title, exact: true }).waitFor();
+        // One sign-in screen serves every area of the workspace; the page title tells them apart.
+        await page.getByRole('heading', { name: 'Sign in', exact: true }).waitFor();
+        assert.equal(await page.title(), title);
         assert(await page.getByRole('button', { name: 'Sign in', exact: true }).isDisabled());
         assert.equal(await page.locator('[name=email]').inputValue(), '');
-        const destination = route === 'collect' ? '/review' : '/collect';
-        assert(await page.locator('a[href="' + destination + '"]').isVisible());
         await page.evaluate(() => document.fonts.ready);
         await page.waitForFunction(() =>
           Array.from(document.images).every((img) => img.complete && img.naturalWidth > 0),

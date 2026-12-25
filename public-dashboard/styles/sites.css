@@ -58,7 +58,9 @@
 .info-button { width: 32px; height: 32px; border: 1px solid transparent; border-radius: var(--radius-sm); display: grid; place-items: center; background: transparent; color: var(--muted); cursor: pointer; }
 .info-button:hover, .info-button[aria-expanded="true"] { background: var(--surface-soft); color: var(--accent); border-color: var(--line); }
 .info-popover { position: absolute; z-index: 40; top: 38px; right: 0; width: 264px; padding: 10px 12px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface); box-shadow: var(--float-shadow); color: var(--ink); font-size: 12.5px; line-height: 1.5; }
-.metric-list { min-height: 0; overflow-y: auto; border-top: 1px solid var(--line-soft); scrollbar-width: thin; }
+/* Positioned so the screen-reader-only text in each row scrolls and clips with the list instead of
+   escaping to the page and making the whole dashboard taller than the window. */
+.metric-list { position: relative; min-height: 0; overflow-y: auto; border-top: 1px solid var(--line-soft); scrollbar-width: thin; }
 .metric-row { min-height: 52px; display: grid; grid-template-columns: 34px minmax(0, 1fr) auto 58px; gap: 8px; align-items: center; padding: 7px 0; border-bottom: 1px solid var(--line-soft); }
 .metric-row.missing { color: var(--muted); }
 .metric-glyph { width: 32px; height: 30px; display: grid; place-items: center; border-radius: var(--radius-sm); background: var(--accent-soft); color: var(--accent); font-size: 11px; line-height: 1; font-weight: 600; }
