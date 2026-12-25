@@ -48,11 +48,8 @@ async function step(id, title, fn, { needsPublication = false } = {}) {
 const mod = (p) => import(pathToFileURL(join(dash, p)).href);
 const { mockDashboardDataSource, demoSites } = await mod('lib/data/MockDashboardDataSource.ts');
 const { ArcgisDashboardDataSource } = await mod('lib/data/ArcgisDashboardDataSource.ts');
-const { toCsv, isoDay } = await mod('components/dashboard/network-data.ts');
-
-// Same columns as components/dashboard/exportCsv.ts (which needs a DOM to trigger the download).
-const seriesCsv = (site, label, points) => toCsv(['site_id', 'site_name', 'parameter', 'observed_at', 'value', 'unit'],
-  points.map((p) => [site.code, site.name, label, isoDay(p.observedAt), p.value, p.unit]));
+// The files the Download menu really writes, not a copy of their format.
+const { longCsv, wideCsv, LONG_HEADERS } = await mod('lib/downloads/dataset.ts');
 
 await step('6.1', 'Demo mode is explicit and visibly labeled', async () => {
   const shell = readFileSync(join(dash, 'components/DashboardShell.tsx'), 'utf8');
@@ -75,8 +72,9 @@ await step('6.2', 'Demo mode: a latest reading and a chart series for one site',
 await step('6.3', 'Demo mode: the chart CSV download has a header and one row per point', async () => {
   const site = (await mockDashboardDataSource.listSites())[0];
   const series = await mockDashboardDataSource.getObservationSeries(site.id, 'ph');
-  const lines = seriesCsv(site, 'pH', series).trim().split('\r\n');
-  assert.equal(lines[0], 'site_id,site_name,parameter,observed_at,value,unit');
+  const records = (await mockDashboardDataSource.listObservations()).filter((r) => r.siteId === site.id);
+  const lines = longCsv({ sites: [site], records }, ['ph']).trim().split('\r\n');
+  assert.equal(lines[0], LONG_HEADERS.join(','));
   assert.equal(lines.length, series.length + 1);
   return `${lines.length - 1} rows, first: ${lines[1]}`;
 });
@@ -131,10 +129,15 @@ await step('6.5', 'Rehearsed reading appears in the site chart series, zero kept
 }, { needsPublication: true });
 
 await step('6.6', 'Rehearsed reading in the CSV download', async () => {
-  const site = (await source.listSites())[0];
-  const csv = seriesCsv(site, 'pH', chartPoints);
-  assert.match(csv, /,7\.2,pH\r\n$/);
-  return csv.trim().split('\r\n')[1];
+  const dataset = { sites: await source.listSites(), records: await source.listObservations() };
+  const long = longCsv(dataset).trim().split('\r\n'), wide = wideCsv(dataset).trim().split('\r\n');
+  assert.equal(long[0], LONG_HEADERS.join(','));
+  const ph = long.filter((line) => line.includes(',ph,'));
+  assert.equal(ph.length, 1, 'only the latest approved revision');
+  assert.match(ph[0], /,ph,7\.2,pH,/);
+  assert.equal(long.filter((line) => /,sediment,0,mg\/L,/.test(line)).length, 1, 'a measured zero stays in the file');
+  assert.equal(wide.length, 2, 'one visit row');
+  return ph[0];
 }, { needsPublication: true });
 
 const file = join(out, 'journey-results.json');
