@@ -189,3 +189,9 @@ Use the checkout prerequisites and browser dependencies above. Keep local public
 - BLOCKED here: every emulator suite, the 39-case journey, the 16-case drill, the signed-in Chrome journey, dashboard visual QA, Android and iOS. Earlier CI passes on the separate pull requests are not evidence for the combined tree.
 - Read-only observations: older public and private sites still live, public monitor passed at 06:22 UTC, null MX present, all 9 deploy-web runs skipped, no public store listing.
 - Afternoon: opened as draft #103. GitHub ran the blocked checks on `b6da8c8`: journey 39 of 39, drill 16 of 16, backend 389 passed, signed-in Chrome, Android and iPhone on Xcode 27.0. Then corrected volunteer wording on the site and both apps, aligned the Support page, took compatible security patches and labelled dated documents as history.
+
+## December 25 release
+
+Merge `8e65a24` (#103), released in this order from a clean checkout on the owner's Mac: Firestore index, seven named functions, Firestore rules, private workspace, public site. The release checkout passed 133 contract and 33 publication tests first. The first rules command stopped before changing anything, because it included storage rules and the project has no bucket. It was repeated for Firestore only.
+
+Afterwards the public monitor passed all eight checks with 5 sites, 103 visits and 968 readings. The function logs showed no errors. The publisher function was still present. Not checked: signed-in use with a real account, delivery of a real email, phones.

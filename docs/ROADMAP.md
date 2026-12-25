@@ -4,7 +4,7 @@ December 25, 2026 · [Evidence](DELIVERY.md) · [Runbook](RUNBOOK.md) · [People
 
 ## Next release
 
-Draft pull request [#103](https://github.com/UnbrokenMango21/watershed-watch/pull/103) combines the four open pull requests. It is not on `main` or in production. [Candidate report, December 25](RELEASE_CANDIDATE_2026-12-25.md) and [release steps](RELEASE_RUNBOOK.md).
+[#103](https://github.com/UnbrokenMango21/watershed-watch/pull/103) was merged and released on December 25. [#104](https://github.com/UnbrokenMango21/watershed-watch/pull/104) follows with chosen downloads, web locations, overdue sites and alerts. [Ledger](ENGINEERING_LEDGER.md).
 
 ## What the team can use
 
@@ -26,7 +26,7 @@ The application release combines [#82](https://github.com/UnbrokenMango21/waters
 | Human gate | Lab access | Confirm each account and grant only the intended lab membership. Keep an independent reviewer available. Confirm the shared visit under separate authorized accounts. |
 | Closed | Dedicated collector address | `collect.watershedwatch.app` resolves, serves HTTPS and redirects to the private collector. Checked December 16. |
 | Human gate | Workbook | Check the flagged published reading against the field notebook first. Resolve station identity, nutrient basis, below-detection handling, questionable values, missing times and corrections. Stage only confirmed drafts. Require independent review. |
-| Human gate | Older phone builds | Testers must be on iPhone 21 or later and Android 10002 or later before the new Firestore rules go out. |
+| Human gate | Older phone builds | The new Firestore rules are live. Corrections from iPhone builds before 21 and Android builds before 10002 are refused, so testers need to update. |
 | Human gate | Physical devices | Install the intended test builds through the authorized channels. Check location, offline recovery and handoff with an approved protocol. |
 | Human gate | [Recovery drill](https://github.com/UnbrokenMango21/watershed-watch/issues/37) | Authorize and verify a restricted restore to a separate target. Keep the live database untouched. |
 | Deferred | Media capture and public store release | Each needs a privacy review and its own acceptance evidence. Field photography on the website is curated separately. |
