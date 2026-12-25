@@ -1,5 +1,7 @@
 # Website, loading and motion handoff (2026-10-17)
 
+> **Dated record, kept for history.** It describes the project on its own date, not today. Current status: [ROADMAP](ROADMAP.md).
+
 Branch `design/watershed-watch-web-prototype`, from `081a36e`. Nothing is merged, pushed or deployed.
 No private data, schema, security rule, function, publisher or native app source was changed.
 Direction and storyboard: [WEBSITE_DESIGN_DIRECTION_2026-10-17.md](WEBSITE_DESIGN_DIRECTION_2026-10-17.md).

@@ -1,5 +1,7 @@
 # December 17 independent release checkpoint
 
+> **Dated record, kept for history.** It describes the project on its own date, not today. Current status: [ROADMAP](ROADMAP.md).
+
 Owner direction summarized from the December 16 discussion and subsequent owner messages. This is an engineering interpretation, not verified meeting minutes or a record of laboratory sign-off. Source notes with private identities stay outside Git. Original handoff: [HANDOFF.md](HANDOFF.md). Base of this independent branch: f93d2fdb8a1d5dbd2f85c4cde72920a72cd047d4 (draft #93). Do not deploy or merge merely because CI passes.
 
 ## Requirements and acceptance

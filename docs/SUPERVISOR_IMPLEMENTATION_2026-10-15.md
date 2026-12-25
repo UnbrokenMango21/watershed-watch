@@ -1,5 +1,7 @@
 # Supervisor implementation and verification ledger
 
+> **Dated record, kept for history.** It describes the project on its own date, not today. Current status: [ROADMAP](ROADMAP.md).
+
 This ledger distinguishes source implementation, isolated workflow evidence, and live release evidence. Dates and SHAs are snapshots, not continuing assurances.
 
 ## Repository and environment audit

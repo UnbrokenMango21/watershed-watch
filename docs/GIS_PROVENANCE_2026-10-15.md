@@ -1,5 +1,7 @@
 # Public GIS provenance and integration — 2026-10-15
 
+> **Dated record, kept for history.** It describes the project on its own date, not today. Current status: [ROADMAP](ROADMAP.md).
+
 Status: **IMPLEMENTED — AWAITING VERIFICATION** for the geographic UI. Automated checks and live anonymous source queries passed; browser/viewport evidence is still required. This change does not publish measurements, alter sites, or modify private ArcGIS staging.
 
 ## Source selection

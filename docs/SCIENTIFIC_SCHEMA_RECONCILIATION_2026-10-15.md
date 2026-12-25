@@ -1,5 +1,7 @@
 # Scientific collection contract reconciliation — 2026-10-15
 
+> **Dated record, kept for history.** It describes the project on its own date, not today. Current status: [ROADMAP](ROADMAP.md).
+
 The supervisor directive changes the current collection protocol: all numerical measurements, including Water Temperature, are optional. Weather Conditions, Water Color and Flow Condition are required before final submission; each permits an explicit Unknown. The source workbook has **not** been supplied: `git ls-files '*.xlsx' '*.xls' '*.xlsm' '*.ods'` returned no workbook. No workbook values were imported or inferred.
 
 The current native unit authority is `config/production_measurement_catalog.json`, with conversion factors in the native unit catalogs and `validation/engine.mjs`. `config/parameter_catalog.json` also documents legacy ingestion aliases; its historical nitrate/phosphate labels do not override the current explicit elemental basis.

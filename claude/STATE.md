@@ -4,9 +4,9 @@ Updated December 25, 2026. Live GitHub and CI are the truth; recheck before acti
 
 ## Now: integrated candidate, December 25
 
-- Branch `integration/rc-2026-12-25`, tested code `06465a5`: `main` `6a1917a` + #94 (with #93) + #101 + #96, no conflicts, plus four small fixes. Local only. Report: [docs/RELEASE_CANDIDATE_2026-12-25.md](../docs/RELEASE_CANDIDATE_2026-12-25.md).
-- Not yet run on this tree: all emulator suites, the 39-case journey, the 16-case drill, the signed-in Chrome journey, Android, iOS. The cloud session could not download the emulators or the Android SDK.
-- **Next, needs Parth's yes:** push the branch and open one draft pull request to `main` so CI runs all of them.
+- Draft pull request [#103](https://github.com/UnbrokenMango21/watershed-watch/pull/103), branch `integration/rc-2026-12-25`: `main` `6a1917a` + #94 (with #93) + #101 + #96, plus fixes. Not merged, not deployed. Report: [docs/RELEASE_CANDIDATE_2026-12-25.md](../docs/RELEASE_CANDIDATE_2026-12-25.md).
+- On `b6da8c8` GitHub passed the 39-case journey, the 16-case drill, 389 backend tests, the signed-in Chrome journey, Android and iPhone on Xcode 27.0. Check the pull request for the newest commit.
+- **Next, needs Parth's yes:** merge #103, then the runbook steps one at a time.
 - **New gate:** iPhone build 20 and earlier and Android 10000 and 10001 cannot send corrections under the new rules. Testers move first (runbook F).
 - The runbook's deploy step was incomplete and is corrected: index, seven functions, rules, then the web app. The order below is replaced by it.
 - Seen today: older sites live, null MX present, monitor green, no store listing.

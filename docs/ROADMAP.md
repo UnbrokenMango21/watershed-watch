@@ -4,7 +4,7 @@ December 25, 2026 · [Evidence](DELIVERY.md) · [Runbook](RUNBOOK.md) · [People
 
 ## Next release
 
-One local candidate combines the open pull requests. It is not on GitHub, `main` or production. It still needs full CI on the combined tree. [Candidate report, December 25](RELEASE_CANDIDATE_2026-12-25.md) and [release steps](RELEASE_RUNBOOK.md).
+Draft pull request [#103](https://github.com/UnbrokenMango21/watershed-watch/pull/103) combines the four open pull requests. It is not on `main` or in production. [Candidate report, December 25](RELEASE_CANDIDATE_2026-12-25.md) and [release steps](RELEASE_RUNBOOK.md).
 
 ## What the team can use
 

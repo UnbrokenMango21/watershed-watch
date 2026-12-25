@@ -1,5 +1,7 @@
 # Identity and account safety — October 15, 2026
 
+> **Dated record, kept for history.** It describes the project on its own date, not today. Current status: [ROADMAP](ROADMAP.md).
+
 ## Verified read-only inventory
 
 **COMPLETE & VERIFIED** — The development project `central-pa-watershed-dev` was read using the existing authenticated Firebase CLI operator session. No sign-in, role grant, account deletion, session revocation, scientific edit, or cloud configuration change was performed.

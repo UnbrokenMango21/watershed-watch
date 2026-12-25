@@ -1,5 +1,7 @@
 # Authentication provider readiness — 2026-10-16
 
+> **Dated record, kept for history.** It describes the project on its own date, not today. Current status: [ROADMAP](ROADMAP.md).
+
 Read-only live configuration was retrieved with the Identity Platform Admin `getConfig` and `defaultSupportedIdpConfigs.list` APIs, using the operator's existing Firebase CLI session in memory. Only allowlisted readiness fields were displayed. No token, OAuth secret, raw authenticated configuration or account inventory belongs in Git. No provider or authorized domain was changed.
 
 ## Verified configuration

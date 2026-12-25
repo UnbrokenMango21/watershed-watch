@@ -1,5 +1,7 @@
 # Supervisor-feedback release plan — 2026-10-16
 
+> **Dated record, kept for history.** It describes the project on its own date, not today. Current status: [ROADMAP](ROADMAP.md).
+
 Every step below changes shared cloud state and needs explicit approval from the project owner. Nothing here has been run. Merging into `main` does not deploy anything.
 
 ## Current live state (read-only check, 2026-10-15)

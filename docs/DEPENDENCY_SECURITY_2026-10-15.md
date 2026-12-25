@@ -1,5 +1,7 @@
 # Dependency security audit — 2026-10-15
 
+> **Dated record, kept for history.** It describes the project on its own date, not today. Current status: [ROADMAP](ROADMAP.md).
+
 Status: **IMPLEMENTED — AWAITING VERIFICATION**. Compatible dependency fixes are installed and lockfiles updated. Remaining upstream advisories are explicitly retained below. This report does not establish deployment or complete workflow verification.
 
 ## Scope and method

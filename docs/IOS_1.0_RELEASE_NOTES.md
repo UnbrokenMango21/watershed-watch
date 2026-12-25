@@ -1,5 +1,7 @@
 # iOS 1.0 release notes (draft)
 
+> **Dated record, kept for history.** It describes the project on its own date, not today. Current status: [ROADMAP](ROADMAP.md).
+
 **Version:** 1.0.0 (17), uploaded to App Store Connect on 2026-09-28 from tag `ios-1.0.0-b17` (`5efd926`); Apple reports it `VALID` and in internal TestFlight testing. This copy is not submitted store metadata; verify every statement against the uploaded binary before using it in App Store Connect.
 
 ## TestFlight: what to test

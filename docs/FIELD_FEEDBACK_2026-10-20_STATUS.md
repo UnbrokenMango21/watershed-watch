@@ -1,5 +1,7 @@
 # Supervisor field-app feedback (email of 2026-10-20): status
 
+> **Dated record, kept for history.** It describes the project on its own date, not today. Current status: [ROADMAP](ROADMAP.md).
+
 Branch `feat/field-feedback-2026-11-28`, based on `9a0ecb8`. Commits: `9240834` (iOS brand name), `694163d` (shared contracts, schema 0.3.0), `963d08f` (Android), `1a1ce66` (iOS), plus the commit that adds this document. Checked 2026-11-28 in the cloud container; nothing was pushed or deployed and no live Firebase project was touched.
 
 Status words: **DONE** (already in code before this pass), **PARTIAL**, **MISSING**. "Changed" says what this pass did.

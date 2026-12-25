@@ -1,5 +1,7 @@
 # Physical iPhone Happy Path Runbook — 2026-09-28
 
+> **Dated record, kept for history.** It describes the project on its own date, not today. Current status: [ROADMAP](ROADMAP.md).
+
 This runbook guides a human operator through the complete end-to-end lifecycle of a **single real observation**: from physical iPhone collection to automated validation, QC reviewer inspection, immutable correction revision (if needed), authorized human approval, server publication, and public dashboard verification.
 
 ---

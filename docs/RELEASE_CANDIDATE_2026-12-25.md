@@ -1,6 +1,23 @@
 # Integrated release candidate, December 25, 2026
 
-Local only. Nothing was pushed, merged, deployed or changed in production. **Not release-ready yet:** the emulator, journey, backup, iOS and Android checks have not run on this combined tree.
+Open as draft pull request [#103](https://github.com/UnbrokenMango21/watershed-watch/pull/103). Nothing is merged, deployed or changed in production.
+
+**Update, December 25, afternoon.** GitHub ran the checks that were blocked below, on `b6da8c8`. Read the pull request for the newest commit.
+
+| Check | Result on `b6da8c8` |
+| --- | --- |
+| Journey rehearsal | PASS, 39 of 39 |
+| Backup and restore drill | PASS, 16 of 16 |
+| Backend job: rules, storage, validation, review, profile, phone writes, account deletion, data integrity | PASS, 389 tests, 0 failed |
+| Collector and independent review in Chrome, signed in | PASS |
+| Android build, tests and emulator | PASS |
+| iPhone, Xcode 27.0 | PASS |
+| Dashboard visual QA, demo and empty | PASS |
+| Still not run | Safari, Firefox, physical phones, real ArcGIS publishing |
+
+Fixed after that run: the home page, Support page and both phone apps sent volunteers to the web Collector, which the new access rules close to them. Support text did not line up with its heading. Security patches within the allowed versions cleared every known advisory in `web` and `public-dashboard`. The backend keeps two high advisories in `exceljs` through `unzipper`: the flaw is in extracting archives to disk, and this code never does that. The only fix offered is a breaking downgrade.
+
+Sections 4 and 10 below record the morning run, before GitHub access.
 
 ## 1. Commits
 
@@ -116,7 +133,7 @@ Each line needs its own yes. Details, checks, rollback and the exact question ar
 
 | # | Step | Production impact | Roll back |
 | --- | --- | --- | --- |
-| 1 | Push `integration/rc-2026-12-25` and open one draft pull request to `main` | None. Runs all CI on the combined tree | Close it |
+| 1 | Done: #103 is open as a draft | None | Close it |
 | 2 | B. Delete the null MX record | Verification mail may start arriving | Add it back |
 | 3 | A and C. Confirm people, grant lab access | They can see and edit lab visits | Remove access |
 | 4 | Confirm App Hosting does not deploy from `main` | None, read only | Not needed |

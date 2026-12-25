@@ -1,5 +1,7 @@
 # Website and motion design direction (2026-10-17)
 
+> **Dated record, kept for history.** It describes the project on its own date, not today. Current status: [ROADMAP](ROADMAP.md).
+
 Scope: the public Watershed Watch website in `public-dashboard/`, the shared identity reveal, and the
 motion kit in `brand/`. The QC Console and native apps are touched only through drop-in sources.
 

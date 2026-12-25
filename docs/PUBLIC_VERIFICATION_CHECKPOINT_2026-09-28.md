@@ -1,5 +1,7 @@
 # Public verification checkpoint — 2026-09-28
 
+> **Dated record, kept for history.** It describes the project on its own date, not today. Current status: [ROADMAP](ROADMAP.md).
+
 This records read-only verification and development deployment of the PA Watershed Watch public monitoring dashboard and ArcGIS publication contract on merged integration SHA `1da94e04b8a15a99aacd41210f78c8c6bd2288b3`.
 
 ## Deployment and source identity

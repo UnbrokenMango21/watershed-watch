@@ -1,18 +1,14 @@
-# Handoff, December 17, 2026
+# Handoff, December 25, 2026
 
-A save point for whoever continues, human or assistant. Read [AGENTS.md](../AGENTS.md) first. Nothing on these branches is merged or deployed. Production still runs what [ROADMAP](ROADMAP.md) lists.
+A save point for whoever continues, human or assistant. Read [AGENTS.md](../AGENTS.md) first.
 
-## Branches
+## Where things stand
 
-| Branch | State | What it holds |
-| --- | --- | --- |
-| `claude/research-workspace` | Built and tested. Ready for owner review | One private workspace with roles, invitations and the lab spreadsheet |
-| `claude/field-offline` | Unfinished. Never built or tested | Android offline sync, location and reminders. No iOS changes yet |
-| `claude/public-science` | Unfinished. Never reviewed | Scientific charts, dataset downloads and a simpler public site |
+- Everything unreleased is in one draft pull request, [#103](https://github.com/UnbrokenMango21/watershed-watch/pull/103), branch `integration/rc-2026-12-25`. It holds #93, #94, #96 and #101. Work there, one writer at a time.
+- Nothing in it is merged or deployed. Production still runs what [ROADMAP](ROADMAP.md) lists.
+- [Candidate report](RELEASE_CANDIDATE_2026-12-25.md): what was found, tested and left open. [Release runbook](RELEASE_RUNBOOK.md): every step that needs the owner's yes.
 
-Use one writer per branch. Treat the two unfinished branches as drafts to read critically.
-
-## Decisions in `claude/research-workspace`
+## Decisions in the research workspace
 
 - **Roles.** `profile/roles.mjs` is the only definition. `web/lib/roles.mjs` is an exact copy and a test compares them. Stored identifiers are unchanged.
 
@@ -37,24 +33,16 @@ On local emulators with invented records: contracts 126 passed, publication 29 p
 
 Not checked: production, real accounts, email delivery, a physical phone, or Safari and Firefox.
 
-## Release order for the workspace
+## Release order
 
-1. Give current lab members access first. After step 3 an account without it can no longer open the web Collector.
-2. Review and merge the pull request.
-3. Deploy only these functions, keeping the active publisher and its secrets as they are: `collectorWorkspace`, `initializeMyAccount`, `managePeopleAccess` (new) and `importWorkbook`, all in the `validation` codebase.
-4. Deploy App Hosting backend `qc-console-dev`. The old People page cannot change lab access between steps 3 and 4.
-5. Sign in as each level and confirm what opens. To roll back, return the backend to its previous rollout and redeploy those functions from the previous commit.
-
-See [RUNBOOK](RUNBOOK.md). No script exists yet for an owner-run private release. `scripts/Publish website.command` covers only the public site.
+Follow the [release runbook](RELEASE_RUNBOOK.md). It replaces the shorter list that was here, which left out the index, the rules and three functions.
 
 ## Next, in order
 
-1. Apply the research meeting feedback. It has not been written down in this repository.
-2. Release the workspace.
-3. Verification emails. The sender domain publishes a null MX record (`0 .`), which can make mail servers refuse its messages. Likely cause, not proven. Remove only that record, then test delivery to a university address.
-4. Finish `claude/field-offline`: build and test Android, then the same for iOS. Reliable GPS, typed location, location assigned later, and sync that cannot lose a visit.
-5. Finish `claude/public-science`: review every removed page and chart before accepting it.
-6. Notices when a visit is returned, approved or published. Push notifications need Firebase and Apple setup.
-7. Bring `/help` and the second import page at `/import` in line with the new workspace.
+1. Write down the research meeting feedback and apply it. It is not recorded anywhere in this repository.
+2. Merge and release #103, one approved step at a time.
+3. Verification emails. The null MX record (`0 .`) was still published on December 25. Remove only that record, then test delivery to a university address.
+4. New phone builds, then the checks on real phones in the candidate report.
+5. Notices when a visit is returned, approved or published. Push notifications need Firebase and Apple setup.
 
 Human decisions still open: questionable published values, one site's location, nitrate and phosphate basis, the below-detection rule, a second reviewer, Android signing and the recovery drill.
