@@ -5,6 +5,7 @@ import { collection, onSnapshot, query, where } from 'firebase/firestore';
 import AuthGate, { useSession } from '@/components/AuthGate';
 import { accountAction, clientDb } from '@/lib/firebase-client';
 import { Notice } from '@/components/ui';
+import { explainError } from '@/lib/errors';
 
 interface Site { site_id: string; site_name_display?: string; latitude: number; longitude: number; active: boolean }
 interface Proposal {
@@ -82,14 +83,14 @@ function Locations() {
   const [busy, setBusy] = useState(false);
   const attempt = useRef<{ id: string; body: string } | null>(null);
   useEffect(() => {
-    const stopSites = onSnapshot(collection(clientDb(), 'siteCatalog'), snapshot => setSites(snapshot.docs.map(document => ({ ...document.data(), site_id: document.id }) as Site)), () => setError('The approved site catalog could not be loaded.'));
+    const stopSites = onSnapshot(collection(clientDb(), 'siteCatalog'), snapshot => setSites(snapshot.docs.map(document => ({ ...document.data(), site_id: document.id }) as Site)), () => setError('The approved site catalog could not be loaded. Check your connection, then reload the page.'));
     const source = collection(clientDb(), 'siteCoordinateProposals');
-    const stopProposals = onSnapshot(reviewer ? source : query(source, where('submitted_by_uid', '==', user.uid)), snapshot => setProposals(snapshot.docs.map(document => document.data() as Proposal)), () => setError('Coordinate proposals could not be loaded.'));
+    const stopProposals = onSnapshot(reviewer ? source : query(source, where('submitted_by_uid', '==', user.uid)), snapshot => setProposals(snapshot.docs.map(document => document.data() as Proposal)), () => setError('Coordinate proposals could not be loaded. Check your connection, then reload the page.'));
     return () => { stopSites(); stopProposals(); };
   }, [user.uid, reviewer]);
   async function perform(action: () => Promise<void>) {
     setBusy(true); setError(''); setMessage('');
-    try { await action(); } catch (cause) { setError(cause instanceof Error ? cause.message : 'The coordinate action could not be completed.'); }
+    try { await action(); } catch (cause) { setError(explainError(cause, 'The coordinate change was not saved. Reload the page to see its current state, then try again.')); }
     finally { setBusy(false); }
   }
   async function submit(event: FormEvent) {
@@ -117,11 +118,10 @@ function Locations() {
   }
   const current = sites.find(site => site.site_id === siteId);
   return <main className="record-inner" style={{ maxWidth: 1000, margin: '0 auto', overflow: 'auto' }}>
-    <h1>Site location proposals</h1><p><a href="/my-observations">My observations</a> · <a href="/review">Supervisor workspace</a></p>
+    <h1>Site locations</h1>
     <p className="muted">Propose a new site or a coordinate correction. Approval updates the private authoritative catalog and preserves the original coordinates in the proposal audit.</p>
     {error && <Notice kind="error" role="alert">{error}</Notice>}{message && <p role="status">{message}</p>}
     <section className="panel"><div className="panel-body"><h2>Propose coordinates</h2>
-      <p>Use your verified collector profile. <a href="/review">Complete your account profile</a> if needed.</p>
       <form onSubmit={submit} aria-busy={busy}>
         <label className="field"><span className="field-label">Proposal type</span><select value={kind} onChange={event => setKind(event.target.value)}><option value="COORDINATE_CORRECTION">Correct an existing site</option><option value="NEW_SITE">Propose a new site</option></select></label>
         {kind === 'NEW_SITE' ? <label className="field"><span className="field-label">Proposed site name</span><input required minLength={2} value={name} onChange={event => setName(event.target.value)} /></label> : <label className="field"><span className="field-label">Approved site</span><select required value={siteId} onChange={event => setSiteId(event.target.value)}><option value="">Choose a site</option>{sites.filter(site => site.active).map(site => <option key={site.site_id} value={site.site_id}>{site.site_name_display ?? site.site_id}</option>)}</select></label>}
@@ -145,4 +145,4 @@ function Locations() {
     </div></section>)}
   </main>;
 }
-export default function SiteLocationsPage() { return <AuthGate allowCollector><Locations /></AuthGate>; }
+export default function SiteLocationsPage() { return <AuthGate><Locations /></AuthGate>; }

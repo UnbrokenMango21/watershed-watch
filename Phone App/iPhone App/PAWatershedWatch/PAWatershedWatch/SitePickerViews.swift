@@ -72,6 +72,10 @@ struct SelectSiteView: View {
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: FieldTheme.m) {
                     SiteCatalogStatus(model: model)
+                    if let problem = model.siteChangeProblem {
+                        NoticeBanner(title: "Site Can't Change", verbatimMessage: problem, systemImage: "mappin.slash", tone: .warning)
+                            .accessibilityIdentifier("site.locked")
+                    }
                     if showMap && !model.selectableSites.isEmpty {
                         SiteMap(sites: results.map(\.site), selectedID: $selectedID, camera: $camera, showsUser: locator.isAuthorized)
                     }
@@ -138,8 +142,7 @@ struct SelectSiteView: View {
             SelectedSiteFooter(site: selectedSite, distance: selectedSite.flatMap { site in locator.location.map { site.distance(from: $0) } }) {
                 guard let site = selectedSite else { return }
                 searchFocused = false
-                model.draft?.site = site
-                model.advance(to: .visitDetails, step: 2)
+                if model.selectSite(site) { model.advance(to: .visitDetails, step: 2) }
             }
         }
         .task {

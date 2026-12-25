@@ -1,0 +1,42 @@
+name: Backup and Restore Drill
+# Emulator only. Seeds invented data in a demo-* project, backs it up, wipes it,
+# restores it into fresh emulators and verifies the copy. Never touches a real project.
+on:
+  pull_request:
+    paths:
+      - 'scripts/backup/**'
+      - 'tests/backup/**'
+      - 'web/lib/reviewSubmission.mjs'
+      - 'publication/orchestrator.mjs'
+      - 'package-lock.json'
+      - '.github/workflows/backup-drill.yml'
+  workflow_dispatch:
+permissions: { contents: read }
+jobs:
+  drill:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with: { node-version: '24.x', cache: npm }
+      - uses: actions/setup-java@v6
+        with: { distribution: temurin, java-version: '21' }
+      - run: npm ci
+      - name: Verifier unit tests
+        run: node --test tests/backup/*.test.mjs
+      - name: Production plan prints only
+        run: node scripts/backup/backup.mjs --production-plan --project example-project --bucket gs://example-bucket
+      - name: Drill with the emulator hub export (same path as firebase emulators:export)
+        env: { BACKUP_EXPORT_MODE: hub }
+        run: bash scripts/backup/drill.sh "$RUNNER_TEMP/drill-hub"
+      - name: Drill with the direct emulator export
+        env: { BACKUP_EXPORT_MODE: direct }
+        run: bash scripts/backup/drill.sh "$RUNNER_TEMP/drill-direct"
+      - name: Keep drill results
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: backup-drill-results
+          path: ${{ runner.temp }}/drill-*/drill-results.json
+          if-no-files-found: warn

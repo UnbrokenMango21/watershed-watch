@@ -29,6 +29,8 @@
 		CC0000000000000000000004 /* AccountViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = CC0000000000000000000003 /* AccountViews.swift */; };
 		CC0000000000000000000006 /* SitePickerViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = CC0000000000000000000005 /* SitePickerViews.swift */; };
 		DD0000000000000000000102 /* SiteProposals.swift in Sources */ = {isa = PBXBuildFile; fileRef = DD0000000000000000000101 /* SiteProposals.swift */; };
+		EE0000000000000000000102 /* FieldSync.swift in Sources */ = {isa = PBXBuildFile; fileRef = EE0000000000000000000101 /* FieldSync.swift */; };
+		EE0000000000000000000104 /* FieldSyncTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = EE0000000000000000000103 /* FieldSyncTests.swift */; };
 		DD0000000000000000000204 /* WatershedWatchRevealGeometry.swift in Sources */ = {isa = PBXBuildFile; fileRef = DD0000000000000000000203 /* WatershedWatchRevealGeometry.swift */; };
 		DD0000000000000000000202 /* WatershedWatchReveal.swift in Sources */ = {isa = PBXBuildFile; fileRef = DD0000000000000000000201 /* WatershedWatchReveal.swift */; };
 		CC0000000000000000000008 /* ProductContractTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = CC0000000000000000000007 /* ProductContractTests.swift */; };
@@ -73,6 +75,8 @@
 		CC0000000000000000000003 /* AccountViews.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = AccountViews.swift; sourceTree = "<group>"; };
 		CC0000000000000000000005 /* SitePickerViews.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = SitePickerViews.swift; sourceTree = "<group>"; };
 		DD0000000000000000000101 /* SiteProposals.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = SiteProposals.swift; sourceTree = "<group>"; };
+		EE0000000000000000000101 /* FieldSync.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = FieldSync.swift; sourceTree = "<group>"; };
+		EE0000000000000000000103 /* FieldSyncTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = FieldSyncTests.swift; sourceTree = "<group>"; };
 		DD0000000000000000000203 /* WatershedWatchRevealGeometry.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = WatershedWatchRevealGeometry.swift; sourceTree = "<group>"; };
 		DD0000000000000000000201 /* WatershedWatchReveal.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = WatershedWatchReveal.swift; sourceTree = "<group>"; };
 		CC0000000000000000000007 /* ProductContractTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = ProductContractTests.swift; sourceTree = "<group>"; };
@@ -157,6 +161,7 @@
 				E186245AFE2848662761BFE0 /* WorkflowViews.swift */,
 				CC0000000000000000000005 /* SitePickerViews.swift */,
 				DD0000000000000000000101 /* SiteProposals.swift */,
+				EE0000000000000000000101 /* FieldSync.swift */,
 				DD0000000000000000000203 /* WatershedWatchRevealGeometry.swift */,
 				DD0000000000000000000201 /* WatershedWatchReveal.swift */,
 				CC0000000000000000000003 /* AccountViews.swift */,
@@ -171,6 +176,7 @@
 			children = (
 				3C8A23B1B29D070FD2670D87 /* ModelTests.swift */,
 				CC0000000000000000000007 /* ProductContractTests.swift */,
+				EE0000000000000000000103 /* FieldSyncTests.swift */,
 				AA0000000000000000000005 /* mobile_golden.json */,
 			);
 			name = PAWatershedWatchTests;
@@ -317,6 +323,7 @@
 			files = (
 				6F939C59FE90AFCB99067499 /* ModelTests.swift in Sources */,
 				CC0000000000000000000008 /* ProductContractTests.swift in Sources */,
+				EE0000000000000000000104 /* FieldSyncTests.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -334,6 +341,7 @@
 				69A55ED5E84FB230A53ECF02 /* WorkflowViews.swift in Sources */,
 				CC0000000000000000000006 /* SitePickerViews.swift in Sources */,
 				DD0000000000000000000102 /* SiteProposals.swift in Sources */,
+				EE0000000000000000000102 /* FieldSync.swift in Sources */,
 				DD0000000000000000000204 /* WatershedWatchRevealGeometry.swift in Sources */,
 				DD0000000000000000000202 /* WatershedWatchReveal.swift in Sources */,
 				CC0000000000000000000004 /* AccountViews.swift in Sources */,

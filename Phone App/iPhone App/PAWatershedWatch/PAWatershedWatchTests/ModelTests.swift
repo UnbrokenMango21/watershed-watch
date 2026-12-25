@@ -1,5 +1,7 @@
+@preconcurrency import FirebaseAuth
 import FirebaseFirestore
 import SwiftData
+import UIKit
 import XCTest
 @testable import PAWatershedWatch
 
@@ -741,6 +743,51 @@ final class ModelTests: XCTestCase {
         XCTAssertEqual(log.events, ["submission-start", "submission-end", "draft-start", "draft-end"])
     }
 
+    /// The account exists once Firebase creates it, so a first verification email that does not send is
+    /// a notice with a retry on Home, never a failed sign-up. The retry calls the same resend as Account.
+    @MainActor
+    func testFailedFirstVerificationEmailKeepsTheAccountAndOffersAResend() async throws {
+        let failed = await FirebaseMobileService.attemptVerificationEmail { throw UnusedRemoteCall() }
+        XCTAssertFalse(failed, "a send that throws is reported as not sent")
+        let sent = await FirebaseMobileService.attemptVerificationEmail { }
+        XCTAssertTrue(sent)
+
+        let container = try MobileModelContainer.make(inMemory: true)
+        let remote = VerificationEmailRemote()
+        remote.resendFailures = 1
+        let model = AppModel(context: container.mainContext, remote: remote, signedInUID: "collector-a")
+        model.noteFirstVerificationEmail(sent: failed)
+        XCTAssertTrue(model.isSignedIn, "the new account stays signed in")
+        XCTAssertNil(model.authError, "a failed email is not a failed sign-up")
+        XCTAssertTrue(model.verificationEmailFailed)
+        XCTAssertTrue(model.showsVerificationEmailPanel, "Home shows the message with its retry")
+        XCTAssertEqual(AppModel.verificationEmailNotSent, "Your account was created, but the verification email did not send.")
+
+        // A retry that also fails keeps the message and gives the reason.
+        await model.resendEmailVerification()?.value
+        XCTAssertEqual(remote.resendCalls, 1)
+        XCTAssertTrue(model.verificationEmailFailed)
+        XCTAssertNotNil(model.authError)
+        XCTAssertTrue(model.showsVerificationEmailPanel)
+
+        // A retry that sends replaces the warning with a confirmation.
+        await model.resendEmailVerification()?.value
+        XCTAssertEqual(remote.resendCalls, 2)
+        XCTAssertFalse(model.verificationEmailFailed)
+        XCTAssertTrue(model.verificationEmailResent)
+        XCTAssertNil(model.authError)
+        XCTAssertTrue(model.showsVerificationEmailPanel)
+
+        // Once the address is verified the panel goes away.
+        model.userEmailVerified = true
+        XCTAssertFalse(model.showsVerificationEmailPanel)
+
+        // A sent first email shows nothing.
+        model.userEmailVerified = false
+        model.noteFirstVerificationEmail(sent: true)
+        XCTAssertFalse(model.showsVerificationEmailPanel)
+    }
+
     /// Re-creates what a 0.1.0 build persisted: no schema version, collection stage, visual observations
     /// or measurement analysis provenance.
     @MainActor
@@ -790,5 +837,39 @@ final class ModelTests: XCTestCase {
         draft[valueFor: .dissolvedOxygen] = "9"
         draft[valueFor: .conductivity] = "350"
         return draft
+    }
+}
+
+private struct UnusedRemoteCall: Error {}
+
+private final class NoListener: NSObject, ListenerRegistration, @unchecked Sendable {
+    func remove() {}
+}
+
+/// Stands in for Firebase in the verification email test. Only the resend is used; it fails as many
+/// times as `resendFailures` says, then succeeds.
+@MainActor
+private final class VerificationEmailRemote: RemoteMobileRepository {
+    var resendCalls = 0
+    var resendFailures = 0
+
+    func signIn(email: String, password: String) async throws -> User { throw UnusedRemoteCall() }
+    func signInWithGoogle(presenting viewController: UIViewController) async throws -> User { throw UnusedRemoteCall() }
+    func signInWithApple(idToken: String, rawNonce: String, fullName: PersonNameComponents?) async throws -> User { throw UnusedRemoteCall() }
+    func createAccount(fullName: String, email: String, password: String) async throws -> CreatedAccount { throw UnusedRemoteCall() }
+    func sendPasswordReset(email: String) async throws { throw UnusedRemoteCall() }
+    func resendEmailVerification() async throws {
+        resendCalls += 1
+        if resendCalls <= resendFailures { throw UnusedRemoteCall() }
+    }
+    func refreshAccount() async throws -> User { throw UnusedRemoteCall() }
+    func updateDisplayName(_ name: String) async throws { throw UnusedRemoteCall() }
+    func signOut() throws {}
+    func deleteAccount() async throws { throw UnusedRemoteCall() }
+    func fetchSites() async throws -> [Site] { [] }
+    func saveFieldDraft(_ snapshot: CanonicalSnapshot) async throws { throw UnusedRemoteCall() }
+    func sync(_ snapshot: CanonicalSnapshot) async throws -> WorkflowState { throw UnusedRemoteCall() }
+    func listen(ownerUID: String, onWeb: @escaping @MainActor (UUID, Int, WorkflowState) -> Void, onChange: @escaping @MainActor (UUID, WorkflowState, String?, ValidationSummary?, [ValidationFlag]) -> Void) -> ListenerRegistration {
+        NoListener()
     }
 }

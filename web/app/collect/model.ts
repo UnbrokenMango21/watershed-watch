@@ -1,4 +1,5 @@
 import type { SubmissionDoc } from '@/lib/types';
+import { explainError } from '@/lib/errors';
 
 export type Site = { id: string; name: string; code: string; lat: number; lon: number; tolerance: number };
 export type Visit = SubmissionDoc & {
@@ -11,12 +12,12 @@ export type Param = {
   name: string;
   unit: string;
   units: string[];
+  scale?: Record<string, number>;
   lab: boolean;
   retired: boolean;
 };
 export type Settings = {
   admin: boolean;
-  lab: boolean;
   params: Param[];
   visuals: Record<string, Record<string, string[]>>;
   tests: string[];
@@ -117,7 +118,7 @@ export function problem(err: unknown): string {
   const code = (err as { code?: string })?.code;
   if (['functions/unavailable', 'functions/internal', 'functions/deadline-exceeded'].includes(code || ''))
     return 'Could not confirm the result. Check your connection and refresh before retrying.';
-  return err instanceof Error ? err.message.replace(/^Firebase:\s*/, '') : 'Something went wrong. Try again.';
+  return explainError(err);
 }
 const numeric = ['temp_entered_value', 'air_temp_entered_value', 'gps_accuracy_m', 'latitude', 'longitude'];
 function decimal(value: unknown, name: string) {

@@ -676,10 +676,30 @@ enum SiteCatalogDecoder {
 }
 
 enum MobileModelContainer {
-    static func make(inMemory: Bool = false) throws -> ModelContainer {
-        let schema = Schema([LocalDraftEntity.self, LocalObservationEntity.self, LocalRevisionEntity.self, LocalSyncQueueEntity.self, LocalSiteEntity.self, LocalValidationFlagEntity.self, LocalAttachmentEntity.self])
-        return try ModelContainer(for: schema, configurations: ModelConfiguration("PAWatershedWatch", schema: schema, isStoredInMemoryOnly: inMemory, allowsSave: true))
+    static let name = "PAWatershedWatch"
+
+    /// Every stored type. Adding a type or an optional or defaulted attribute is a lightweight change that
+    /// SwiftData migrates by itself when it opens an older store; FieldSyncTests proves it for the store
+    /// written by the previous release. Renaming or retyping a stored attribute needs a VersionedSchema
+    /// and a SchemaMigrationPlan instead.
+    static let schema = Schema([
+        LocalDraftEntity.self, LocalObservationEntity.self, LocalRevisionEntity.self, LocalSyncQueueEntity.self,
+        LocalSiteEntity.self, LocalValidationFlagEntity.self, LocalAttachmentEntity.self, LocalDraftDeliveryEntity.self,
+    ])
+
+    /// The production store keeps the location every earlier build used (Application Support). Tests pass
+    /// their own file.
+    static func configuration(inMemory: Bool = false, url: URL? = nil) -> ModelConfiguration {
+        if let url { return ModelConfiguration(name, schema: schema, url: url, allowsSave: true) }
+        return ModelConfiguration(name, schema: schema, isStoredInMemoryOnly: inMemory, allowsSave: true)
     }
+
+    static func make(inMemory: Bool = false, url: URL? = nil) throws -> ModelContainer {
+        try ModelContainer(for: schema, configurations: configuration(inMemory: inMemory, url: url))
+    }
+
+    /// Where the production store lives, for the recovery screen.
+    static var storeURL: URL { configuration().url }
 }
 
 private struct DraftPayload: Codable {
@@ -700,6 +720,15 @@ private struct DraftPayload: Codable {
 @MainActor protocol LocalMobileRepository: AnyObject {
     func save(_ draft: ObservationDraft) throws
     func loadDraft(ownerUID: String, sites: [Site]) throws -> ObservationDraft?
+    func loadDraft(ownerUID: String, submissionID: UUID, sites: [Site]) throws -> ObservationDraft?
+    /// Every unsubmitted visit on this phone for one account, newest first.
+    func savedVisits(ownerUID: String) throws -> [SavedVisit]
+    func deliveries(ownerUID: String) throws -> [UUID: DraftDelivery]
+    func putDelivery(ownerUID: String, _ value: DraftDelivery) throws
+    /// A send cut off by the app closing is waiting, not sending.
+    func resetInterruptedSends(ownerUID: String) throws
+    /// Visits meant for the server that it has not confirmed, for the reminder.
+    func unsentCount(ownerUID: String) throws -> Int
     func cachedSites() throws -> [Site]
     func replaceSites(_ sites: [Site]) throws
     func persist(_ snapshot: CanonicalSnapshot, workflow: WorkflowState, sync: SyncState, note: String) throws
@@ -733,7 +762,12 @@ private struct DraftPayload: Codable {
             waterClarity: draft.waterClarity, precipitation: draft.precipitation, riparianBuffer: draft.riparianBuffer,
             airTemperature: draft.airTemperature, airTemperatureUnitID: draft.airTemperatureUnit.id, organization: draft.organization
         )
-        for existing in try context.fetch(FetchDescriptor<LocalDraftEntity>()).filter({ $0.ownerUID == draft.ownerUID }) { context.delete(existing) }
+        // A late autosave must never bring back a visit that was already submitted.
+        let revisionKey = draft.revisionID.uuidString.lowercased()
+        if try context.fetch(FetchDescriptor<LocalRevisionEntity>()).contains(where: { $0.revisionID == revisionKey && $0.ownerUID == draft.ownerUID }) { return }
+        // Other unsubmitted visits stay on the phone; only this visit's earlier save is replaced.
+        let submissionKey = draft.id.uuidString.lowercased()
+        for existing in try context.fetch(FetchDescriptor<LocalDraftEntity>()).filter({ $0.submissionID == submissionKey }) { context.delete(existing) }
         context.insert(LocalDraftEntity(
             submissionID: draft.id.uuidString.lowercased(), eventID: draft.eventID.uuidString.lowercased(),
             revisionID: draft.revisionID.uuidString.lowercased(), ownerUID: draft.ownerUID,
@@ -745,6 +779,71 @@ private struct DraftPayload: Codable {
 
     func loadDraft(ownerUID: String, sites: [Site]) throws -> ObservationDraft? {
         guard let stored = try context.fetch(FetchDescriptor<LocalDraftEntity>()).filter({ $0.ownerUID == ownerUID }).max(by: { $0.savedAt < $1.savedAt }) else { return nil }
+        return try draft(from: stored, sites: sites)
+    }
+
+    func loadDraft(ownerUID: String, submissionID: UUID, sites: [Site]) throws -> ObservationDraft? {
+        let key = submissionID.uuidString.lowercased()
+        guard let stored = try context.fetch(FetchDescriptor<LocalDraftEntity>()).first(where: { $0.ownerUID == ownerUID && $0.submissionID == key }) else { return nil }
+        return try draft(from: stored, sites: sites)
+    }
+
+    func savedVisits(ownerUID: String) throws -> [SavedVisit] {
+        let names = Dictionary(try context.fetch(FetchDescriptor<LocalSiteEntity>()).map { ($0.siteID, $0.name) }, uniquingKeysWith: { first, _ in first })
+        return try context.fetch(FetchDescriptor<LocalDraftEntity>())
+            .filter { $0.ownerUID == ownerUID }
+            .compactMap { stored -> SavedVisit? in
+                guard let value = try? decoder.decode(DraftPayload.self, from: stored.payload) else { return nil }
+                return SavedVisit(
+                    id: value.submissionID, siteID: value.siteID, siteName: value.siteID.flatMap { names[$0] },
+                    collectedAt: value.collectedAt, revisionNumber: value.revisionNumber, currentStep: value.currentStep, isCorrection: value.isCorrection,
+                    hasPosition: value.latitude != nil && value.longitude != nil, fieldCollected: value.fieldCollectedAt != nil,
+                    lastSaved: value.savedAt
+                )
+            }
+            .sorted { $0.lastSaved > $1.lastSaved }
+    }
+
+    func deliveries(ownerUID: String) throws -> [UUID: DraftDelivery] {
+        let values = try context.fetch(FetchDescriptor<LocalDraftDeliveryEntity>()).filter { $0.ownerUID == ownerUID }.compactMap(\.value)
+        return Dictionary(values.map { ($0.submissionID, $0) }, uniquingKeysWith: { first, _ in first })
+    }
+
+    func putDelivery(ownerUID: String, _ value: DraftDelivery) throws {
+        let key = "\(ownerUID)|\(value.submissionID.uuidString.lowercased())"
+        if let existing = try context.fetch(FetchDescriptor<LocalDraftDeliveryEntity>()).first(where: { $0.storageID == key }) {
+            existing.update(value)
+        } else {
+            context.insert(LocalDraftDeliveryEntity(ownerUID: ownerUID, value: value))
+        }
+        try context.save()
+    }
+
+    func resetInterruptedSends(ownerUID: String) throws {
+        for item in try context.fetch(FetchDescriptor<LocalSyncQueueEntity>()) where item.ownerUID == ownerUID && item.state == QueueState.syncing {
+            item.state = QueueState.waiting
+        }
+        for observation in try context.fetch(FetchDescriptor<LocalObservationEntity>()) where observation.ownerUID == ownerUID && observation.sync == SyncState.syncing.rawValue {
+            observation.sync = SyncState.waiting.rawValue
+        }
+        for delivery in try context.fetch(FetchDescriptor<LocalDraftDeliveryEntity>()) where delivery.ownerUID == ownerUID && delivery.state == FieldHandoff.sending.rawValue {
+            delivery.state = FieldHandoff.waiting.rawValue
+        }
+        try context.save()
+    }
+
+    func unsentCount(ownerUID: String) throws -> Int {
+        let submitted = try queue(ownerUID: ownerUID).count { $0.state != QueueState.labEdited }
+        let known = try deliveries(ownerUID: ownerUID)
+        let saved = try context.fetch(FetchDescriptor<LocalDraftEntity>()).filter { $0.ownerUID == ownerUID }.count { stored in
+            guard let value = try? decoder.decode(DraftPayload.self, from: stored.payload), value.fieldCollectedAt != nil else { return false }
+            let delivery = UUID(uuidString: stored.submissionID).flatMap { known[$0] }
+            return delivery?.state != .onWeb && !DeliveryRules.sameVersion(delivery?.receivedSavedAt, value.savedAt)
+        }
+        return submitted + saved
+    }
+
+    private func draft(from stored: LocalDraftEntity, sites: [Site]) throws -> ObservationDraft {
         let value = try decoder.decode(DraftPayload.self, from: stored.payload)
         let draft = ObservationDraft(id: value.submissionID, eventID: value.eventID, revisionID: value.revisionID, revisionNumber: value.revisionNumber, ownerUID: value.ownerUID, createdAt: value.createdAt)
         draft.site = sites.first { $0.id == value.siteID }; draft.date = value.collectedAt; draft.collector = value.collector
@@ -821,6 +920,8 @@ private struct DraftPayload: Codable {
             context.insert(LocalSyncQueueEntity(submissionID: submission, revisionID: revision, ownerUID: snapshot.ownerUID))
         }
         try context.fetch(FetchDescriptor<LocalDraftEntity>()).filter { $0.submissionID == submission && $0.ownerUID == snapshot.ownerUID }.forEach(context.delete)
+        // The submission queue takes over from the draft's web copy.
+        try context.fetch(FetchDescriptor<LocalDraftDeliveryEntity>()).filter { $0.submissionID == submission && $0.ownerUID == snapshot.ownerUID }.forEach(context.delete)
         try context.save()
     }
 
@@ -835,6 +936,8 @@ private struct DraftPayload: Codable {
     func loadRecords(ownerUID: String) throws -> [ObservationRecord] {
         // Every cached site, including ones no longer selectable, so historical records keep their names.
         let sites = Dictionary(try context.fetch(FetchDescriptor<LocalSiteEntity>()).map { ($0.siteID, $0.site) }, uniquingKeysWith: { first, _ in first })
+        // Why a submitted visit has not been received yet, in the words the sender recorded.
+        let pending = Dictionary(try queue(ownerUID: ownerUID).compactMap { item in item.lastError.map { (item.submissionID, $0) } }, uniquingKeysWith: { first, _ in first })
         return try context.fetch(FetchDescriptor<LocalObservationEntity>())
             .filter { $0.ownerUID == ownerUID }
             .sorted { $0.updatedAt > $1.updatedAt }
@@ -889,7 +992,8 @@ private struct DraftPayload: Codable {
                     waterClarity: snapshot.waterClarity ?? "", precipitation: snapshot.precipitation ?? "", riparianBuffer: snapshot.riparianBuffer ?? "",
                     airTemperature: snapshot.airTemperatureEnteredValue.map(Self.entry) ?? "",
                     organization: snapshot.collectorOrganization ?? "",
-                    airTemperatureUnit: snapshot.airTemperatureEnteredUnit == "F" ? .fahrenheit : .celsius
+                    airTemperatureUnit: snapshot.airTemperatureEnteredUnit == "F" ? .fahrenheit : .celsius,
+                    syncMessage: pending[observation.submissionID]
                 )
             }
     }
@@ -902,6 +1006,7 @@ private struct DraftPayload: Codable {
         try context.delete(model: LocalSyncQueueEntity.self, where: #Predicate { $0.ownerUID == ownerUID })
         try context.delete(model: LocalValidationFlagEntity.self, where: #Predicate { $0.ownerUID == ownerUID })
         try context.delete(model: LocalAttachmentEntity.self, where: #Predicate { $0.ownerUID == ownerUID })
+        try context.delete(model: LocalDraftDeliveryEntity.self, where: #Predicate { $0.ownerUID == ownerUID })
         try context.save()
     }
 
@@ -915,6 +1020,7 @@ private struct DraftPayload: Codable {
             context.delete(value)
         }
         drafts.forEach(context.delete)
+        try context.fetch(FetchDescriptor<LocalDraftDeliveryEntity>()).filter { $0.ownerUID == ownerUID && $0.submissionID == key }.forEach(context.delete)
         try context.save()
     }
 
@@ -943,12 +1049,12 @@ private struct DraftPayload: Codable {
         guard incoming == .synced, let pendingQueueState, pendingQueueState != "CONFIRMED" else { return incoming }
         switch pendingQueueState {
         case "SYNCING": return .syncing
-        case "RETRYABLE_FAILURE": return .failed
+        case QueueState.refused, QueueState.labEdited, QueueState.legacyFailure: return .failed
         default: return existing == .failed ? .failed : .waiting
         }
     }
 
-    private static func entry(_ value: Double) -> String {
+    static func entry(_ value: Double) -> String {
         value.formatted(.number.locale(Locale(identifier: "en_US_POSIX")).grouping(.never).precision(.significantDigits(1...12)))
     }
 
@@ -1069,11 +1175,121 @@ enum GoogleSignInFailure: LocalizedError {
     }
 }
 
+/// A new email/password account. The account exists even when the first verification email did not
+/// send, so that failure is reported here instead of failing the sign-up.
+struct CreatedAccount {
+    let user: User
+    let verificationEmailSent: Bool
+}
+
+/// The collector's own correction draft N+1 as the server holds it. A phone that has no local copy of a
+/// correction it began (after a reinstall, on a second phone, or after the local copy was removed) opens
+/// this one and keeps its revision ID instead of starting another draft beside it.
+nonisolated struct RemoteCorrectionDraft: Equatable, Sendable {
+    nonisolated struct Reading: Equatable, Sendable {
+        let parameterCode: String
+        let enteredValue: Double
+        let enteredUnitID: String
+        var analysisStage: String? = nil
+        var analysisMethod: String? = nil
+        var analysisInstrument: String? = nil
+        var analyzedAt: Date? = nil
+        var fieldExceptionReason: String? = nil
+    }
+
+    let revisionID: UUID
+    let revisionNumber: Int
+    let createdAt: Date
+    var collectedAt: Date
+    var latitude: Double? = nil
+    var longitude: Double? = nil
+    var accuracyMeters: Double? = nil
+    var collector = ""
+    var testType = ""
+    var testTypeOther: String? = nil
+    var method = ""
+    var instrument: String? = nil
+    var notes: String? = nil
+    var weatherCondition: String? = nil
+    var flowCondition: String? = nil
+    var waterClarity: String? = nil
+    var precipitation: String? = nil
+    var riparianBuffer: String? = nil
+    var airTemperatureEnteredValue: Double? = nil
+    var airTemperatureEnteredUnit: String? = nil
+    var organization: String? = nil
+    var collectionStage: String? = nil
+    var temperatureEnteredValue: Double? = nil
+    var temperatureEnteredUnit: String? = nil
+    var readings: [Reading] = []
+    /// When the server last stored a write to the visit (the parent's updated_at).
+    var serverSavedAt: Date? = nil
+
+    /// The newest of several N+1 drafts by created_at, as the lab picks it; equal times fall back to the
+    /// revision ID so every reader picks the same one.
+    static func newest(_ candidates: [(id: String, createdAt: Date?)]) -> String? {
+        candidates.max { left, right in
+            let a = left.createdAt ?? .distantPast, b = right.createdAt ?? .distantPast
+            return a == b ? left.id < right.id : a < b
+        }?.id
+    }
+
+    /// Reads a revision document and its measurements. Returns nil when the document is not a usable
+    /// draft, so the phone starts a fresh one instead of opening something it cannot read.
+    static func parse(id: String, revision data: [String: Any], measurements: [[String: Any]], serverSavedAt: Date?) -> RemoteCorrectionDraft? {
+        guard let revisionID = UUID(uuidString: id), data["revision_status"] as? String == "DRAFT",
+              let number = data["revision_no"] as? Int,
+              let created = date(data["created_at"]), let collected = date(data["collected_at"])
+        else { return nil }
+        var value = RemoteCorrectionDraft(revisionID: revisionID, revisionNumber: number, createdAt: created, collectedAt: collected)
+        value.latitude = double(data["latitude"]); value.longitude = double(data["longitude"]); value.accuracyMeters = double(data["gps_accuracy_m"])
+        value.collector = data["data_collected_by"] as? String ?? ""
+        value.testType = data["test_type"] as? String ?? ""
+        value.testTypeOther = data["test_type_other"] as? String
+        value.method = data["method_name"] as? String ?? ""
+        value.instrument = data["instrument_name"] as? String
+        value.notes = data["field_notes_original"] as? String
+        value.weatherCondition = data["weather_condition"] as? String
+        value.flowCondition = data["flow_condition"] as? String
+        value.waterClarity = data["water_clarity"] as? String
+        value.precipitation = data["precipitation"] as? String
+        value.riparianBuffer = data["riparian_buffer"] as? String
+        value.airTemperatureEnteredValue = double(data["air_temp_entered_value"])
+        value.airTemperatureEnteredUnit = data["air_temp_entered_unit"] as? String
+        value.organization = data["collector_organization"] as? String
+        value.collectionStage = data["collection_stage"] as? String
+        value.temperatureEnteredValue = double(data["temp_entered_value"])
+        value.temperatureEnteredUnit = data["temp_entered_unit"] as? String
+        value.readings = measurements.compactMap { row in
+            guard let code = row["parameter_code"] as? String, let entered = double(row["entered_value"]) else { return nil }
+            return Reading(
+                parameterCode: code, enteredValue: entered, enteredUnitID: row["entered_unit_code"] as? String ?? "",
+                analysisStage: row["analysis_stage"] as? String, analysisMethod: row["method_name"] as? String,
+                analysisInstrument: row["instrument_name"] as? String, analyzedAt: date(row["analyzed_at"]),
+                fieldExceptionReason: row["field_exception_reason"] as? String
+            )
+        }
+        value.serverSavedAt = serverSavedAt
+        return value
+    }
+
+    private static func date(_ value: Any?) -> Date? {
+        if let timestamp = value as? Timestamp { return timestamp.dateValue() }
+        return value as? Date
+    }
+
+    private static func double(_ value: Any?) -> Double? {
+        if let number = value as? Double { return number }
+        if let number = value as? Int { return Double(number) }
+        return (value as? NSNumber)?.doubleValue
+    }
+}
+
 @MainActor protocol RemoteMobileRepository: AnyObject {
     func signIn(email: String, password: String) async throws -> User
     func signInWithGoogle(presenting viewController: UIViewController) async throws -> User
     func signInWithApple(idToken: String, rawNonce: String, fullName: PersonNameComponents?) async throws -> User
-    func createAccount(fullName: String, email: String, password: String) async throws -> User
+    func createAccount(fullName: String, email: String, password: String) async throws -> CreatedAccount
     func sendPasswordReset(email: String) async throws
     func resendEmailVerification() async throws
     func refreshAccount() async throws -> User
@@ -1084,6 +1300,13 @@ enum GoogleSignInFailure: LocalizedError {
     func saveFieldDraft(_ snapshot: CanonicalSnapshot) async throws
     func sync(_ snapshot: CanonicalSnapshot) async throws -> WorkflowState
     func listen(ownerUID: String, onWeb: @escaping @MainActor (UUID, Int, WorkflowState) -> Void, onChange: @escaping @MainActor (UUID, WorkflowState, String?, ValidationSummary?, [ValidationFlag]) -> Void) -> ListenerRegistration
+    /// The collector's own newest DRAFT revision `revisionNumber` of a visit that waits for a correction,
+    /// or nil when there is none (or the visit is no longer the phone's to write).
+    func openCorrectionDraft(submissionID: UUID, ownerUID: String, revisionNumber: Int) async throws -> RemoteCorrectionDraft?
+}
+
+extension RemoteMobileRepository {
+    func openCorrectionDraft(submissionID: UUID, ownerUID: String, revisionNumber: Int) async throws -> RemoteCorrectionDraft? { nil }
 }
 
 @MainActor final class FirebaseMobileService: RemoteMobileRepository {
@@ -1128,16 +1351,28 @@ enum GoogleSignInFailure: LocalizedError {
         return user
     }
 
-    func createAccount(fullName: String, email: String, password: String) async throws -> User {
+    func createAccount(fullName: String, email: String, password: String) async throws -> CreatedAccount {
         let user = try await Auth.auth().createUser(withEmail: email, password: password).user
         let change = user.createProfileChangeRequest()
         change.displayName = fullName
         try await change.commitChanges()
         // Local collection remains available; verified membership is initialized by the server only
-        // after the person opens the verification link and refreshes their account.
-        try? await user.sendEmailVerification()
+        // after the person opens the verification link and refreshes their account. A failed send is
+        // returned, not thrown: the account already exists and the person can ask for another email.
+        let sent = await Self.attemptVerificationEmail { try await user.sendEmailVerification() }
         try await ProfileCallable.updateDisplayName(fullName, user: user)
-        return user
+        return CreatedAccount(user: user, verificationEmailSent: sent)
+    }
+
+    /// True when the verification email was accepted for sending. Never throws, so a failed email can
+    /// never be reported as a failed sign-up.
+    static func attemptVerificationEmail(_ send: () async throws -> Void) async -> Bool {
+        do {
+            try await send()
+            return true
+        } catch {
+            return false
+        }
     }
 
     func sendPasswordReset(email: String) async throws {
@@ -1197,24 +1432,35 @@ enum GoogleSignInFailure: LocalizedError {
     /// Synchronizes a mutable field/lab draft using its original identities. It never advances the
     /// parent workflow or invokes validation; final submission is a separate explicit action.
     func saveFieldDraft(_ snapshot: CanonicalSnapshot) async throws {
-        guard Auth.auth().currentUser?.uid == snapshot.ownerUID else { throw CanonicalizationError.invalid("Authenticated account does not own this draft") }
+        do { try await writeFieldDraft(snapshot) }
+        catch { throw await explain(error, for: snapshot) }
+    }
+
+    private func writeFieldDraft(_ snapshot: CanonicalSnapshot) async throws {
+        guard Auth.auth().currentUser?.uid == snapshot.ownerUID else { throw SyncFailure.signIn }
         let submission = firestore.collection("submissions").document(snapshot.submissionID.uuidString.lowercased())
         let revision = submission.collection("revisions").document(snapshot.revisionID.uuidString.lowercased())
         let existing = try await submission.getDocument(source: .server)
         let batch = firestore.batch()
         if existing.exists {
             guard existing.get("collector_user_id") as? String == snapshot.ownerUID,
-                  existing.get("event_id") as? String == snapshot.eventID.uuidString.lowercased(),
-                  existing.get("site_id") as? String == snapshot.siteID,
-                  existing.get("desktop_revision_id") as? String == nil,
-                  existing.get("status") as? String == (snapshot.correction ? "NEEDS_CORRECTION" : "DRAFT")
-            else { throw CanonicalizationError.invalid("This record is no longer editable on the phone.") }
+                  existing.get("event_id") as? String == snapshot.eventID.uuidString.lowercased()
+            else { throw SyncFailure(problem: .refused, message: "This visit belongs to another account or event.") }
+            // The desktop lock: once the lab saves, imports or edits the visit on the web, the phone never
+            // writes it again. The rules refuse it too (deskOwned in firestore.rules).
+            if ServerOwnership.deskOwned(existing.data() ?? [:]) { throw SyncFailure.labEdited }
+            if existing.get("status") as? String != (snapshot.correction ? "NEEDS_CORRECTION" : "DRAFT") { throw SyncFailure.labEdited }
+            if existing.get("site_id") as? String != snapshot.siteID {
+                throw SyncFailure(problem: .refused, message: SyncText.siteFixed(nil))
+            }
             var changes: [String: Any] = ["updated_at": FieldValue.serverTimestamp()]
             if snapshot.correction {
-                try Self.validateCorrectionSequence(
-                    remoteRevisionNumber: existing.get("current_revision_no") as? Int,
-                    snapshotRevisionNumber: snapshot.revisionNumber
-                )
+                do {
+                    try Self.validateCorrectionSequence(
+                        remoteRevisionNumber: existing.get("current_revision_no") as? Int,
+                        snapshotRevisionNumber: snapshot.revisionNumber
+                    )
+                } catch { throw SyncFailure(problem: .labEdited, message: SyncText.laterRevision) }
             } else {
                 guard existing.get("current_revision_id") as? String == revision.documentID else {
                     throw CanonicalizationError.invalid("Another revision is current.")
@@ -1244,12 +1490,67 @@ enum GoogleSignInFailure: LocalizedError {
         try await batch.commit()
     }
 
+    func openCorrectionDraft(submissionID: UUID, ownerUID: String, revisionNumber: Int) async throws -> RemoteCorrectionDraft? {
+        guard Auth.auth().currentUser?.uid == ownerUID else { throw SyncFailure.signIn }
+        let submission = firestore.collection("submissions").document(submissionID.uuidString.lowercased())
+        let parent = try await submission.getDocument(source: .server)
+        guard parent.exists, parent.get("collector_user_id") as? String == ownerUID,
+              parent.get("status") as? String == "NEEDS_CORRECTION",
+              (parent.get("current_revision_no") as? Int).map({ $0 + 1 }) == revisionNumber,
+              !ServerOwnership.deskOwned(parent.data() ?? [:])
+        else { return nil }
+        // Equality filters only, so no composite index is needed; the newest is chosen here.
+        let drafts = try await submission.collection("revisions")
+            .whereField("collector_user_id", isEqualTo: ownerUID)
+            .whereField("revision_status", isEqualTo: "DRAFT")
+            .whereField("revision_no", isEqualTo: revisionNumber)
+            .getDocuments(source: .server)
+        let candidates = drafts.documents.map { (id: $0.documentID, createdAt: ($0.get("created_at") as? Timestamp)?.dateValue()) }
+        guard let newestID = RemoteCorrectionDraft.newest(candidates),
+              let newest = drafts.documents.first(where: { $0.documentID == newestID })
+        else { return nil }
+        let measurements = try await newest.reference.collection("measurements").getDocuments(source: .server)
+        return RemoteCorrectionDraft.parse(
+            id: newest.documentID, revision: newest.data(), measurements: measurements.documents.map { $0.data() },
+            serverSavedAt: (parent.get("updated_at") as? Timestamp)?.dateValue()
+        )
+    }
+
     /// Media capture is deferred for this release, so `snapshot.attachments` is always empty for a new
     /// submission and there is nothing here to upload to Storage — that dependency is intentionally not
     /// linked. A back-compat `attachments` subcollection may still exist from historical data, but this
     /// path never writes to it.
     func sync(_ snapshot: CanonicalSnapshot) async throws -> WorkflowState {
-        guard Auth.auth().currentUser?.uid == snapshot.ownerUID else { throw CanonicalizationError.invalid("Authenticated account does not own this record") }
+        do { return try await submit(snapshot) }
+        catch {
+            guard (error as NSError).domain == FirestoreErrorDomain, SyncClassifier.failure(for: error).problem == .refused else { throw error }
+            // A write left over from a dropped connection can land between the read and this one. The second
+            // pass reads the server again and either finds the visit received or is refused for good.
+            do { return try await submit(snapshot) }
+            catch { throw await explain(error, for: snapshot) }
+        }
+    }
+
+    /// The rules give no reason for a refusal, so it is explained by reading what the server has now:
+    /// a visit the lab owns on the web is final, a paused account stops sending until it is restored.
+    private func explain(_ error: Error, for snapshot: CanonicalSnapshot) async -> Error {
+        guard (error as NSError).domain == FirestoreErrorDomain, SyncClassifier.failure(for: error).problem == .refused else { return error }
+        let parent = try? await firestore.collection("submissions").document(snapshot.submissionID.uuidString.lowercased()).getDocument(source: .server)
+        if let parent, parent.exists, ServerOwnership.deskOwned(parent.data() ?? [:]) { return SyncFailure.labEdited }
+        if let profile = try? await firestore.collection("users").document(snapshot.ownerUID).getDocument(source: .server),
+           ServerOwnership.paused(profile.data()) {
+            return SyncFailure.paused
+        }
+        if parent?.exists == false, !snapshot.correction,
+           let site = try? await firestore.collection("siteCatalog").document(snapshot.siteID).getDocument(source: .server),
+           site.exists, site.get("active") as? Bool != true {
+            return SyncFailure(problem: .refused, message: SyncText.siteInactive)
+        }
+        return error
+    }
+
+    private func submit(_ snapshot: CanonicalSnapshot) async throws -> WorkflowState {
+        guard Auth.auth().currentUser?.uid == snapshot.ownerUID else { throw SyncFailure.signIn }
         let submission = firestore.collection("submissions").document(snapshot.submissionID.uuidString.lowercased())
         let revision = submission.collection("revisions").document(snapshot.revisionID.uuidString.lowercased())
         let existing = try await submission.getDocument(source: .server)
@@ -1278,7 +1579,7 @@ enum GoogleSignInFailure: LocalizedError {
         let existingRevision = existing.exists ? try await revision.getDocument(source: .server) : nil
         let final = firestore.batch()
         if existingRevision?.get("revision_status") as? String != "SUBMITTED" {
-            try await saveFieldDraft(snapshot)
+            try await writeFieldDraft(snapshot)
             final.updateData(["revision_status": "SUBMITTED", "submitted_at": FieldValue.serverTimestamp()], forDocument: revision)
         }
         let target = snapshot.correction ? "RESUBMITTED" : "SUBMITTED"
@@ -1293,7 +1594,7 @@ enum GoogleSignInFailure: LocalizedError {
               acknowledgement.get("current_revision_id") as? String == revision.documentID,
               let status = acknowledgement.get("status") as? String, Self.acknowledged.contains(status),
               let workflow = WorkflowState.backend(status) else {
-            throw CanonicalizationError.invalid("Server did not acknowledge submission")
+            throw SyncFailure.connection
         }
         return workflow
     }
@@ -1304,12 +1605,14 @@ enum GoogleSignInFailure: LocalizedError {
             for document in snapshot.documents {
                 guard !document.metadata.hasPendingWrites, let id = UUID(uuidString: document.documentID),
                       let status = document.get("status") as? String else { continue }
-                let locked = document.get("desktop_revision_id") as? String != nil
+                // Desk-owned visits (desktop lock, web edit or import) are read-only on the phone.
+                let locked = ServerOwnership.deskOwned(document.data())
+                let deskDraft = document.get("desktop_revision_id") as? String != nil
                 let webSubmission = (document.get("mobile_app_version") as? String)?.hasPrefix("collector-web-") == true
                 if locked || webSubmission {
                     let revision = document.get("current_revision_no") as? Int ?? 0
                     let lastWebRevision = revision + (locked && status != "DRAFT" ? 1 : 0)
-                    let state: WorkflowState = locked ? .draft : WorkflowState.backend(status) ?? .draft
+                    let state: WorkflowState = deskDraft ? .draft : WorkflowState.backend(status) ?? .draft
                     Task { @MainActor in onWeb(id, lastWebRevision, state) }
                 }
                 guard Self.acknowledged.contains(status), let workflow = WorkflowState.backend(status) else { continue }

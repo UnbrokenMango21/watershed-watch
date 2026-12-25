@@ -51,6 +51,18 @@ export function recordHash(value) {
   return createHash('sha256').update(JSON.stringify(normalizedForHash(value))).digest('hex');
 }
 
+// Defence in depth for the separation of duties that the review API enforces: whatever wrote the
+// approval, the recorded reviewer must exist and be someone other than the collector and every
+// person who edited the visit's science (desk editors and spreadsheet importers). Fails closed.
+export function assertIndependentReviewer(submission, revision = null) {
+  const reviewer = submission?.reviewer_user_id;
+  if (typeof reviewer !== 'string' || !reviewer.trim()) throw new PublicationEligibilityError('The approval does not record a reviewer');
+  const editors = Array.isArray(submission.science_editors) ? submission.science_editors : [];
+  if (reviewer === submission.collector_user_id || (revision && reviewer === revision.collector_user_id))
+    throw new PublicationEligibilityError('The reviewer collected this observation; another reviewer must approve it');
+  if (editors.includes(reviewer)) throw new PublicationEligibilityError('The reviewer edited this observation; another reviewer must approve it');
+}
+
 export function assertPublicationEligibility(submission, approvedRevisionId) {
   if (!submission) throw new PublicationEligibilityError('Submission does not exist');
   const revisionId = requiredString(approvedRevisionId, 'approved revision id');
@@ -58,6 +70,7 @@ export function assertPublicationEligibility(submission, approvedRevisionId) {
   if (submission.current_revision_id !== revisionId) throw new PublicationEligibilityError('Approved revision is no longer the current revision');
   if (submission.reviewed_revision_id !== revisionId) throw new PublicationEligibilityError('reviewed_revision_id does not match the current approved revision');
   if (!new Set(['APPROVED', 'PUBLISHING', 'PUBLISH_FAILED', 'PUBLISHED']).has(submission.status)) throw new PublicationEligibilityError(`Submission status '${submission.status}' is not publication eligible`);
+  assertIndependentReviewer(submission);
   return revisionId;
 }
 
@@ -111,6 +124,7 @@ function immutableAttributesHash(attributes) {
 
 export function buildPublicationBundle({ submission, revision, measurements, site, publishedAt = Date.now() }) {
   const revisionId = assertPublicationEligibility(submission, revision?.revision_id);
+  assertIndependentReviewer(submission, revision);
   if (revision.revision_status !== 'SUBMITTED') throw new PublicationEligibilityError('Approved revision must be immutable/revision_status=SUBMITTED');
   if (revision.submission_id !== submission.submission_id) throw new PublicationEligibilityError('Revision submission_id does not match its parent submission');
   if (revision.event_id !== submission.event_id) throw new PublicationEligibilityError('Revision event_id does not match its parent submission');

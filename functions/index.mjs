@@ -1,6 +1,7 @@
 import { initializeApp } from 'firebase-admin/app';
 import { getAuth } from 'firebase-admin/auth';
 import { FieldValue, GeoPoint, getFirestore, Timestamp } from 'firebase-admin/firestore';
+import { getStorage } from 'firebase-admin/storage';
 import { logger } from 'firebase-functions';
 import { defineBoolean, defineSecret, defineString } from 'firebase-functions/params';
 import { onDocumentUpdated } from 'firebase-functions/v2/firestore';
@@ -8,6 +9,7 @@ import { HttpsError, onCall } from 'firebase-functions/v2/https';
 import { DisplayNameError, updateOwnDisplayName } from '../profile/display_name.mjs';
 import { proposeCoordinates, decideCoordinates, lookupGeography } from '../profile/coordinate_proposals.mjs';
 import { AccessError, initializeMembership, requestReviewerAccess, decideReviewerAccess } from '../profile/access.mjs';
+import { managePeople, redeemInvite } from '../profile/people.mjs';
 import { postSubmissionMessage } from '../profile/discussion.mjs';
 import { collectorWorkspace as workspace } from '../profile/collector.mjs';
 import { runWorkbookImport } from '../profile/workbook_import.mjs';
@@ -125,7 +127,17 @@ function membershipCallable(operation, options = {}) {
 }
 
 export const collectorWorkspace = membershipCallable(workspace, { timeoutSeconds: 180, memory: '1GiB', maxInstances: 3 });
-export const initializeMyAccount = membershipCallable(initializeMembership);
+// Saving a verified profile also accepts a waiting invitation. A failed invitation never blocks the profile.
+export const initializeMyAccount = membershipCallable(async function initializeMyAccount(input) {
+  const profile = await initializeMembership(input);
+  try {
+    return { ...profile, level: await redeemInvite(input) };
+  } catch (error) {
+    logger.warn('Invitation not applied', { code: error.code ?? 'unknown' });
+    return { ...profile, level: null };
+  }
+});
+export const managePeopleAccess = membershipCallable(managePeople);
 export const requestMyReviewerAccess = membershipCallable(requestReviewerAccess);
 export const decideReviewerMembership = membershipCallable(decideReviewerAccess);
 
@@ -157,6 +169,15 @@ export const importWorkbook = onCall({ region: 'us-east4', maxInstances: 2, time
 
 // Self-service account deletion: the UID and role come only from a freshly verified, non-revoked
 // ID token. Submitted science is retained with personal attribution removed (profile/account_deletion.mjs).
+// The project's default Storage bucket, or null where none is configured (no draft files to remove).
+function defaultBucket() {
+  try {
+    return getStorage().bucket();
+  } catch {
+    return null;
+  }
+}
+
 export const deleteMyAccount = onCall({ region: 'us-east4', maxInstances: 5, timeoutSeconds: 300 }, async request => {
   if (!request.auth?.uid) throw new HttpsError('unauthenticated', 'Sign in to delete your account.');
   const bearer = /^Bearer\s+(.+)$/i.exec(request.rawRequest.headers.authorization ?? '');
@@ -171,7 +192,7 @@ export const deleteMyAccount = onCall({ region: 'us-east4', maxInstances: 5, tim
   try {
     return await deleteOwnAccount({
       db: getFirestore(), auth: getAuth(), uid: token.uid, role: token.role ?? null, data: request.data,
-      serverTimestamp: () => FieldValue.serverTimestamp(),
+      serverTimestamp: () => FieldValue.serverTimestamp(), bucket: defaultBucket(),
     });
   } catch (error) {
     if (error instanceof AccountDeletionError) throw new HttpsError(error.code, error.message);

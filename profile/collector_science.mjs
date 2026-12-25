@@ -19,6 +19,7 @@ const params = catalog.measurements
     name: m.parameterCode === 'DISCHARGE_M3_S' ? 'Discharge' : m.displayName,
     unit: m.canonicalUnit,
     units: Object.keys(enteredUnitScale[m.parameterCode]),
+    scale: enteredUnitScale[m.parameterCode],
     lab: rules.analysisProvenance.labDependentParameters.includes(m.parameterCode),
     retired: m.support === 'RETIRED',
   }));
@@ -217,7 +218,8 @@ export function editScience({ base, readings, changes, site, now, submitting = f
     if (stage && !['LAB', 'FIELD'].includes(stage)) fail('Choose field or lab analysis.');
     if (entry.analyzed && entry.analyzed.length !== 16) fail('Record the analysis date and time.');
     const analyzed = entry.analyzed ? localDate(entry.analyzed, previous?.analyzed_at) : null;
-    const method = text(entry.method) ?? (p.lab || code === 'DISCHARGE_M3_S' ? null : rev.method_name);
+    // A new visit may have no field method yet. Firestore refuses undefined, so store null.
+    const method = text(entry.method) ?? (p.lab || code === 'DISCHARGE_M3_S' ? null : rev.method_name ?? null);
     const exception = text(entry.exception, 1000);
     if (exception && (!p.lab || stage !== 'FIELD'))
       fail('A field exception applies only to a lab result measured in the field.');

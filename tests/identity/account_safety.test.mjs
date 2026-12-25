@@ -4,6 +4,9 @@ import { attributionReferences, classifyIdentity, identityFingerprint, identityS
 import { bootstrapBlockers } from '../../scripts/lib/identity_safety.mjs';
 import { collectAccountInventory, privateIdentityReportPath } from '../../scripts/audit_auth_accounts.mjs';
 
+// Invented addresses; the real designated accounts come from configuration, never from Git.
+process.env.PROTECTED_ADMIN_EMAILS = 'admin.designated@example.org';
+process.env.PROTECTED_REVIEWER_EMAILS = 'reviewer.designated@example.org';
 const now = new Date('2026-10-15T19:00:00.000Z');
 const fixture = { uid: 'fixture-uid', email: 'fixture@example.test', emailVerified: true, disabled: false,
   customClaims: { role: 'COLLECTOR', fixture: true }, providerData: [{ providerId: 'password', uid: 'provider-id', email: 'fixture@example.test' }],
@@ -25,7 +28,7 @@ test('identity snapshot allowlist never exports password hashes, salts or tokens
 });
 
 test('privileged bootstrap requires verified email, matching provider and independently confirmed UID', () => {
-  const user = { ...fixture, uid: 'admin-uid', email: 'pzc5420@psu.edu', providerData: [{ providerId: 'password', email: 'pzc5420@psu.edu', uid: 'email-provider' }] };
+  const user = { ...fixture, uid: 'admin-uid', email: 'admin.designated@example.org', providerData: [{ providerId: 'password', email: 'admin.designated@example.org', uid: 'email-provider' }] };
   assert.equal(verifiedDesignatedIdentity(user, user.email, user.uid), 'ADMIN');
   for (const variant of [{ ...user, emailVerified: false }, { ...user, disabled: true }, { ...user, providerData: [] },
     { ...user, providerData: [{ providerId: 'google.com', email: 'another@example.test', uid: 'google-uid' }] }]) {
@@ -33,13 +36,13 @@ test('privileged bootstrap requires verified email, matching provider and indepe
   }
   assert.throws(() => verifiedDesignatedIdentity(user, user.email, 'wrong-uid'));
   assert.throws(() => verifiedDesignatedIdentity(user, user.email));
-  const supervisor = { ...user, email: 'fpp5057@psu.edu', providerData: [{ providerId: 'microsoft.com', email: 'fpp5057@psu.edu', uid: 'ms-uid' }] };
+  const supervisor = { ...user, email: 'reviewer.designated@example.org', providerData: [{ providerId: 'microsoft.com', email: 'reviewer.designated@example.org', uid: 'ms-uid' }] };
   assert.equal(verifiedDesignatedIdentity(supervisor, supervisor.email, supervisor.uid), 'QC_REVIEWER');
 });
 
 test('no email/name heuristic classifies real or unknown users as disposable fixtures', () => {
   assert.equal(classifyIdentity({ email: 'test.collector@example.test', display_name: 'Test User' }), 'UNCLASSIFIED_REQUIRES_OWNER_REVIEW');
-  for (const email of ['pzc5420@psu.edu', 'fpp5057@psu.edu']) {
+  for (const email of ['admin.designated@example.org', 'reviewer.designated@example.org']) {
     assert.equal(classifyIdentity({ email, custom_claims: { fixture: true }, references: [] }), 'DESIGNATED_IDENTITY_PRESERVE');
   }
   assert.equal(classifyIdentity({ custom_claims: { fixture: true }, references: [{ path: 'submissions/a', profile_only: false }] }), 'HISTORY_REFERENCED_PRESERVE');
@@ -97,7 +100,7 @@ test('private report cannot be written into tracked docs or arbitrary destinatio
 
 test('legacy blanket cleanup is refused before any cloud operation', async () => {
   const { spawnSync } = await import('node:child_process');
-  const blocked = spawnSync(process.execPath, ['scripts/cleanup_dev_auth_users.mjs', '--apply', '--confirm-only-email=pzc5420@psu.edu'], { encoding: 'utf8' });
+  const blocked = spawnSync(process.execPath, ['scripts/cleanup_dev_auth_users.mjs', '--apply', '--confirm-only-email=admin.designated@example.org'], { encoding: 'utf8' });
   assert.equal(blocked.status, 1);
   assert.match(blocked.stderr, /Blanket\/legacy cleanup flags are refused/);
   const dry = spawnSync(process.execPath, ['scripts/cleanup_dev_auth_users.mjs'], { encoding: 'utf8' });

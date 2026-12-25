@@ -4,19 +4,34 @@
 
 import { checkDay } from './visits.mjs';
 import ExcelJS from 'exceljs';
-import { COLUMN_SPECS, normalizeHeader, parseCell } from './engine.mjs';
+import { COLUMN_SPECS, calendarDay, normalizeHeader, parseCell } from './engine.mjs';
 
 export function cellValue(v) {
   if (v == null) return null;
   if (v instanceof Date) return v;
   if (typeof v === 'object') {
-    if ('error' in v || ('formula' in v && v.result == null)) throw new Error('Resolve Excel errors and recalculate formulas before importing.');
+    // A formula, or a filled-down copy of one (sharedFormula), with no saved result was never calculated.
+    if ('error' in v || (('formula' in v || 'sharedFormula' in v) && v.result == null)) throw new Error('Resolve Excel errors and recalculate formulas before importing.');
     if ('result' in v) return cellValue(v.result);
     if ('richText' in v) return v.richText.map((t) => t.text).join('');
     if ('text' in v) return v.text;
     return null;
   }
   return v;
+}
+
+/**
+ * One worksheet cell's value. ExcelJS's cell.value leaves out a formula's saved result when it is 0,
+ * false or empty text, so a measured 0 from a formula would read as "never calculated" or, for a
+ * filled-down formula, as a blank cell. The cell's own result keeps it.
+ */
+export function readCell(cell) {
+  if (cell?.type === ExcelJS.ValueType.Formula) {
+    const result = cell.result;
+    if (result == null || (typeof result === 'object' && 'error' in result)) throw new Error('Resolve Excel errors and recalculate formulas before importing.');
+    return cellValue(result);
+  }
+  return cellValue(cell?.value);
 }
 
 export function rowsFromCsvText(input) {
@@ -68,12 +83,12 @@ export async function rowsFromBuffer(buffer, fileName, sheetName) {
   const metadata = [];
   if (notes) {
     if (notes.rowCount > 500 || notes.columnCount > 50) throw new Error('Metadata sheet is too large.');
-    notes.eachRow(r => metadata.push(r.values.slice(1).map(cellValue).join(' ').trim()));
+    notes.eachRow(r => { const text = []; for (let c = 1; c < r.values.length; c += 1) text.push(readCell(r.getCell(c))); metadata.push(text.join(' ').trim()); });
     if (metadata.join('').length > 60000) throw new Error('Metadata text is too long.');
   }
   const rows = [];
   ws.eachRow({ includeEmpty: true }, (row, n) => {
-    const vals = []; for (let c = 1; c <= ws.columnCount; c += 1) vals.push(cellValue(row.getCell(c).value));
+    const vals = []; for (let c = 1; c <= ws.columnCount; c += 1) vals.push(readCell(row.getCell(c)));
     rows[n - 1] = vals;
   });
   return { metadata, sheet: ws.name, sheets: wb.worksheets.map((w) => w.name), rows: rows.map((r) => r ?? []) };
@@ -81,34 +96,62 @@ export async function rowsFromBuffer(buffer, fileName, sheetName) {
 
 /**
  * Per-site sheets (named by workbook site ID) still say "BDL" where the single sheet went blank.
- * Returns Map("site-id|yyyy-mm-dd" -> Set(parameter codes)).
+ * Returns Map("site-id|yyyy-mm-dd" -> Map(parameter code -> { qualifier, sheet, row, file })).
+ * `qualifier` is the cell text exactly as written, so "<DL" never becomes "BDL".
+ * The map's `warnings` lists result cells and dates on those sheets that could not be read, so a mark
+ * is never dropped without a word.
  */
-export async function belowDetectionFromBuffer(buffer, sites) {
+export async function belowDetectionFromBuffer(buffer, sites, { file = null } = {}) {
   const map = new Map();
+  map.warnings = [];
   if (!buffer) return map;
   const wb = new ExcelJS.Workbook();
   await wb.xlsx.load(buffer);
+  const where = (sheet, row) => `${file ? file + ' ' : ''}sheet "${sheet}" row ${row}`;
   for (const site of sites) {
     const ws = wb.getWorksheet(String(site.workbook_site_id));
     if (!ws) continue;
     const header = [];
-    ws.getRow(1).eachCell({ includeEmpty: true }, (cell, c) => { header[c] = normalizeHeader(cellValue(cell.value)); });
+    ws.getRow(1).eachCell({ includeEmpty: true }, (cell, c) => { header[c] = normalizeHeader(readCell(cell)); });
     ws.eachRow((row, n) => {
       if (n === 1) return;
-      const date = cellValue(row.getCell(1).value);
-      if (!(date instanceof Date)) return;
+      const marks = [];
       row.eachCell((cell, c) => {
-        if (parseCell(cellValue(cell.value)).state !== 'below_detection') return;
         const spec = COLUMN_SPECS.find((s) => s.kind === 'measurement' && s.match.includes(header[c]));
         if (!spec) return;
-        const key = `${site.site_id}|${date.toISOString().slice(0, 10)}`;
-        if (!map.has(key)) map.set(key, new Set());
-        map.get(key).add(spec.parameter);
+        const parsed = parseCell(readCell(cell));
+        if (parsed.state === 'below_detection') marks.push([spec, parsed.raw]);
+        else if (parsed.state === 'invalid') map.warnings.push(`Companion ${where(ws.name, n)}: ${spec.display} "${parsed.raw}" is neither a number nor a below-detection mark, so it was not read.`);
       });
+      if (!marks.length) return;
+      const raw = readCell(row.getCell(1));
+      const day = calendarDay(raw);
+      if (!day) {
+        map.warnings.push(`Companion ${where(ws.name, n)}: date "${raw ?? ''}" could not be read, so its below-detection marks (${marks.map(([spec]) => spec.display).join(', ')}) were not applied.`);
+        return;
+      }
+      const key = `${site.site_id}|${day}`;
+      if (!map.has(key)) map.set(key, new Map());
+      for (const [spec, qualifier] of marks) map.get(key).set(spec.parameter, { qualifier, sheet: ws.name, row: n, file });
     });
   }
   return map;
 }
+
+/**
+ * The companion below-detection data for one upload, read the same way by every import path:
+ * a separate companion workbook when one is given, and the uploaded workbook's own per-site sheets.
+ * Where both mark the same visit and result, the separate companion file wins.
+ */
+export async function companionBelowDetection({ buffer, fileName, companion, companionName, sites }) {
+  const own = String(fileName ?? '').toLowerCase().endsWith('.xlsx') ? await belowDetectionFromBuffer(buffer, sites, { file: fileName }) : Object.assign(new Map(), { warnings: [] });
+  const extra = companion ? await belowDetectionFromBuffer(companion, sites, { file: companionName ?? 'companion workbook' }) : Object.assign(new Map(), { warnings: [] });
+  for (const [key, results] of extra) own.set(key, new Map([...(own.get(key) ?? []), ...results]));
+  own.warnings = [...own.warnings, ...extra.warnings];
+  return own;
+}
+
+export const countBelowDetection = (map) => [...map.values()].reduce((n, s) => n + s.size, 0);
 
 export const batchIdFor = (fileSha256) => `wb-${fileSha256.slice(0, 16)}`;
 
