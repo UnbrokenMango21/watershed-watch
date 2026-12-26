@@ -62,14 +62,6 @@ export function clientDb(): Firestore {
   return getFirestore(app);
 }
 
-/** The spreadsheet import callable. Apply can take several minutes, so the client waits up to nine. */
-export async function importAction<T>(data: object): Promise<T> {
-  const app = clientApp();
-  connectLocalEmulators(app);
-  const result = await httpsCallable<object, T>(getFunctions(app, 'us-east4'), 'importWorkbook', { timeout: 540_000 })(data);
-  return result.data;
-}
-
 export async function collectorAction<T>(data: object): Promise<T> {
   const app = clientApp();
   connectLocalEmulators(app);

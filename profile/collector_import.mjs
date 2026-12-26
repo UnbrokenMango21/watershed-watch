@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import { rowsFromBuffer, batchIdFor, companionBelowDetection, countBelowDetection } from '../workbook/io.mjs';
-import { buildImportPlan, calendarDay, mapColumns } from '../workbook/engine.mjs';
+import { buildImportPlan, calendarDay, COLUMN_CHOICES, mapColumns, stableId } from '../workbook/engine.mjs';
 import { decode, catalogSites, workbookSites, suggest, mappedSites } from './workbook_import.mjs';
 import { checkDay, indexVisits } from '../workbook/visits.mjs';
 import { editable, fail, only, text } from './collector_science.mjs';
@@ -8,7 +8,7 @@ import { editable, fail, only, text } from './collector_science.mjs';
 // Never accept a client-built plan. Reparse, remap, and recheck selected rows on the server.
 // Deterministic workbook IDs remain compatible with the command-line and reviewer imports.
 export async function collectorImport({ db, data, now, uid, accessFor, createDraft, siteFor }) {
-  only(data, ['action', 'mode', 'fileName', 'fileBase64', 'bdlBase64', 'sheet', 'siteMap', 'basis', 'selected', 'sha']);
+  only(data, ['action', 'mode', 'fileName', 'fileBase64', 'bdlBase64', 'sheet', 'siteMap', 'basis', 'selected', 'sha', 'columns']);
   const fileName = text(data.fileName);
   if (!/\.(xlsx|csv)$/i.test(fileName ?? '')) fail('Select an Excel workbook or CSV.');
   const buffer = decode(data.fileBase64, 'Spreadsheet', true);
@@ -23,8 +23,11 @@ export async function collectorImport({ db, data, now, uid, accessFor, createDra
   if (!rows.length || rows.length > 2001 || rows.some((r) => r.length > 100))
     fail('Use up to 2,000 visits and 100 columns in each sheet.');
   const sites = await catalogSites(db);
-  const entries = workbookSites(rows);
-  const { mapping, errors } = mapColumns(rows[0]);
+  const choices = data.columns ?? {};
+  only(choices, rows[0].map((_, i) => String(i)));
+  if (Object.values(choices).some((k) => k !== '' && !COLUMN_CHOICES.some((c) => c.key === k))) fail('Choose a listed field for each column.');
+  const entries = workbookSites(rows, choices);
+  const { mapping, errors } = mapColumns(rows[0], choices);
   if (data.mode === 'inspect')
     return {
       sheet,
@@ -35,9 +38,11 @@ export async function collectorImport({ db, data, now, uid, accessFor, createDra
       columns: [...mapping.values()].filter((c) => c.kind !== 'reference').length,
       skipped: [...mapping.values()].filter((c) => c.kind === 'reference').map((c) => c.title),
       count: rows.length - 1,
+      fields: COLUMN_CHOICES,
+      headers: rows[0].flatMap((title, index) => title == null || !String(title).trim() ? [] : [{ index, title: String(title).trim().slice(0, 120), key: mapping.get(index)?.kind === 'reference' ? '' : mapping.get(index)?.key ?? null }]),
       sites: entries.map((e) => ({ ...e, suggestion: suggest(e, sites) })),
     };
-  if (data.sha !== fileSha256 || !['preview', 'stage'].includes(data.mode) || errors.length)
+  if (data.sha !== fileSha256 || !['preview', 'stage', 'hold'].includes(data.mode) || errors.length)
     fail('Inspect the file and resolve its column names first.');
   if (
     !['mg-no3-l', 'mg-n-l'].includes(data.basis?.nitrate) ||
@@ -65,9 +70,12 @@ export async function collectorImport({ db, data, now, uid, accessFor, createDra
     importerUid: uid,
     now,
     staging: true,
+    columns: choices,
   });
+  // Rows with nothing measured are counted apart. They need no decision.
+  const empty = plan.warnings.filter((m) => m.endsWith('no measured values; row left out (nothing to review or publish).'));
   const issues = new Map();
-  for (const message of [...plan.errors, ...plan.warnings]) {
+  for (const message of [...plan.errors, ...plan.warnings.filter((m) => !empty.includes(m))]) {
     const match = message.slice(sheet.length).match(/^ row (\d+): (.*)$/s);
     if (!match) fail(message);
     const n = Number(match[1]);
@@ -89,6 +97,33 @@ export async function collectorImport({ db, data, now, uid, accessFor, createDra
     rowKeys.set(key, index + 1);
   }
   const valid = plan.records.filter((r) => !issues.has(r.rowNumber));
+  const batchId = batchIdFor(fileSha256);
+  const cellsOf = (n) => Object.fromEntries([...mapping].map(([column, spec]) => [spec.key, rows[n - 1][column] ?? null]));
+  const siteOf = (n) => mapped.find((s) => s.workbook_site_id === String(rows[n - 1][siteColumn] ?? '').trim());
+  if (data.mode === 'hold') {
+    // Keep each held row, exactly as the file had it, until a person says what happened to it. Nothing
+    // becomes a visit. Saving the same file again adds nothing and never undoes a decision.
+    const held = [...issues].sort(([a], [b]) => a - b);
+    let kept = 0;
+    for (let i = 0; i < held.length; i += 100) {
+      await db.runTransaction(async (tx) => {
+        await accessFor(tx);
+        const part = held.slice(i, i + 100).map(([row, messages]) => ({ row, messages, ref: db.collection('importHolds').doc(stableId('held-row', fileSha256, sheet, String(row))) }));
+        const existing = await Promise.all(part.map((p) => tx.get(p.ref)));
+        part.forEach((p, n) => {
+          if (existing[n].exists) return;
+          kept += 1;
+          tx.create(p.ref, {
+            batch: batchId, file_name: fileName, file_sha256: fileSha256, sheet, row: p.row, reason: p.messages.join(' ').slice(0, 1500),
+            cells: Object.fromEntries(Object.entries(cellsOf(p.row)).map(([k, v]) => [k, typeof v === 'string' ? v.slice(0, 500) : v])),
+            site_id: siteOf(p.row)?.site_id ?? null, day: calendarDay(rows[p.row - 1][dateColumn]),
+            state: 'OPEN', open: true, note: null, decided_by: null, decided_at: null, created_at: now, created_by: uid,
+          });
+        });
+      });
+    }
+    return { kept, total: held.length };
+  }
   if (data.mode === 'preview') {
     const existing = await indexVisits(
       db,
@@ -119,9 +154,10 @@ export async function collectorImport({ db, data, now, uid, accessFor, createDra
       records,
       belowDetectionCount: countBelowDetection(belowDetection),
       notices: belowDetection.warnings,
+      empty: empty.length,
       issues: [...issues]
         .sort(([a], [b]) => a - b)
-        .map(([row, messages]) => ({ row, message: messages.join(' ') })),
+        .map(([row, messages]) => ({ row, message: messages.join(' '), siteId: siteOf(row)?.site_id ?? null, day: calendarDay(rows[row - 1][dateColumn]) })),
     };
   }
   if (
@@ -133,7 +169,6 @@ export async function collectorImport({ db, data, now, uid, accessFor, createDra
     fail('Select between 1 and 20 distinct rows.');
   const chosen = valid.filter((r) => data.selected.includes(r.rowNumber));
   if (chosen.length !== data.selected.length) fail('Only checked, unambiguous rows may be staged.');
-  const batchId = batchIdFor(fileSha256);
   return db.runTransaction(async (tx) => {
     await accessFor(tx); // Refuses an account whose lab access ended after the preview.
     for (const s of mapped) {
@@ -162,9 +197,7 @@ export async function collectorImport({ db, data, now, uid, accessFor, createDra
     const originals = chosen.map((r) => ({
       row: r.rowNumber,
       below_detection: r.belowDetection,
-      cells: Object.fromEntries(
-        [...mapping].map(([column, spec]) => [spec.key, rows[r.rowNumber - 1][column] ?? null]),
-      ),
+      cells: cellsOf(r.rowNumber),
     }));
     if (Buffer.byteLength(JSON.stringify(originals)) > 600_000)
       fail('The selected notes are too long. Select fewer rows.');

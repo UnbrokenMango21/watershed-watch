@@ -2,6 +2,69 @@
 
 The record of what was asked for, what exists and how it was checked. Status words: **live** (serving in production), **merged** (on `main`, not in people's hands yet), **partly**, **blocked** (needs a named person). What each part is and who controls it: [system inventory](SYSTEM_INVENTORY.md).
 
+## Research workspace, December 26, 2026
+
+Requested in the workspace brief. Branch `feat/research-workspace`, [#108](https://github.com/UnbrokenMango21/watershed-watch/pull/108), from `main` `a8a7bd8`. **Tested, not merged and not live.** Everything was tested with invented records on emulators, except the counts-only dry run of the December workbook.
+
+### What existed before
+
+| Asked for | Found in the code | Where |
+| --- | --- | --- |
+| Editable spreadsheet | Real and live since December 25: typing, arrow keys, ranges, Excel paste, fill down, undo, frozen columns, sort, filter, conflict handling, recovery after a refresh, only visible rows drawn | `web/app/collect/Sheet.tsx`, `useSheet.ts`, `web/lib/sheet.mjs` |
+| Row by row import | Live in the Collector. The supervisor page still refused a whole file for one bad row | `profile/collector_import.mjs`, `profile/workbook_import.mjs` |
+| Review and publication | Live | `web/app/review`, `publication/` |
+| Lab results with their own record | Missing. A lab result was only a cell in the visit | |
+| Home and one set of pages by role | Partly. Two imports, two exports, nine menu links, no start page | |
+| Reading only what is needed | Missing. The Data page read every visit | |
+| Previous value of every edit | Stored since December, but shown nowhere | `draftHistory` |
+
+No other library was added. The existing sheet already handles the data, and a commercial grid would add a licence and a second editing system.
+
+### What was built
+
+| Requirement | Result | Files | Tests |
+| --- | --- | --- | --- |
+| Lab samples | Own record and label, receipt, condition, analyst, batch, due date, measurements to run, days in the lab, replicates 1 to 9, detection limit, ND kept as written, no result with a reason, duplicates and blanks | `profile/lab.mjs`, `web/app/lab/` | `tests/collector/lab.test.mjs` |
+| Field reading never overwritten | A lab result goes to the visit only when a person sends it, into a draft. If the visit already has that reading, it is refused and both are kept | `profile/lab.mjs` `send` | same |
+| Late work and matching | Bottles can wait without a visit, site or date. Matching to another site or day needs a reason | same | same |
+| Who, when, why, before | History on every sample. The visit's History tab now lists every saved change | `changeLog` in `profile/collector.mjs`, `History.tsx` | same, and the Chrome journey |
+| One import | Unknown headings are asked about. Doubtful rows are listed, downloadable and can be kept for a decision. Nothing is written by a check. An import that stops can be continued | `ImportSheet.tsx`, `collector_import.mjs`, `Held.tsx` | `lab.test.mjs`, journey |
+| Exports | Excel or CSV by site, date, measurement and status, one line for each visit or reading, four presets and saved choices, with an explanation sheet. Below-detection marks are now included. Before, they were silently missing | `web/app/export`, `web/lib/exportView.mjs` | `tests/qc/export_view.test.mjs`, 10,000 visits |
+| Large data | Newest 200 visits, all unfinished work, and older visits on request | `useVisits.ts` | `tests/collector/scale.cjs`: 3,000 visits, 228 read, 26 rows drawn, first rows in 3.5 s, slowest scroll step 40 ms, on a 2-core machine |
+| Home and menu | Open work with counts, then links by role. Import and Messages left the menu. Old addresses still work | `web/app/page.tsx`, `WorkspaceBar.tsx` | journey |
+| Permissions | Volunteers and paused accounts cannot read or write samples or held rows. Nobody can write them from a browser. Only a supervisor cancels a sample. An analyst whose result is in a visit cannot approve it | `firebase/firestore.rules` | `tests/review/security_rules.test.mjs` |
+
+### December workbook
+
+`node scripts/ops/import_dry_run.mjs`, run on the owner's Mac against the new importer, all in memory. The file was not changed, copied or uploaded.
+
+373 rows, 24 columns, none unrecognized. 304 visits ready with 2,451 measurements and 289 water temperatures. 13 rows held, all for negative sediment. 56 empty rows. The import was stopped after 100 visits and continued: 304 drafts, no repeats, no negative value in any draft.
+
+### Where a record could go wrong, and what stops it
+
+| Point | Risk | Guard |
+| --- | --- | --- |
+| Phone to server | Sent twice, or an old phone overwrites lab work | Fixed ids, and the server refuses phone writes after the lab edits |
+| Two people save | One loses work | Version check, and the sheet shows the conflict |
+| Import | Repeated or doubtful rows | One visit for each site and day, held rows never staged |
+| Bottle to visit | Result lands on the wrong bottle or visit | Unique labels, paste by label, unknown labels named and left out |
+| Lab to visit | Field reading replaced, or a doubtful value slips in | Refused, and held results cannot be sent |
+| Late correction | The visit keeps an old value | The sample says the visit has the earlier value |
+| Approval | Someone approves their own work | Everyone who entered or measured counts as an editor |
+| Publication | Something private goes out | Unchanged publisher and field list. No sample data is public |
+
+### Still open
+
+- **Lab decisions**, kept in `config/lab_policy.json`, each with the careful rule used until then: negative results, what ND means, numbers below a stated limit, which replicate counts, and field or lab when both exist.
+- A visit still holds one value for each measurement, and ND only as a sentence in its notes. Publishing both, or publishing ND, needs a data format change and those decisions.
+- Imported visits need an analysis time, a method and a position accuracy before review, because the workbook has none. Fill down works on many rows. Up to 100 can be submitted at a time from the sheet.
+- Phones do not show sample status. Alerts show while the workspace is open. Email and push still need the owner's accounts.
+- One spreadsheet loads up to 200 finished visits at a time. A search covers what is loaded, or a whole site when one is chosen.
+
+### To put it live
+
+In this order, from the merged commit: `functions:validation:collectorWorkspace`, then `firestore:rules`, then the workspace with `bash scripts/ops/release_app.sh <commit> web`. No index, no change to existing records, publisher and public site untouched. To undo, release the workspace from `41896af`, then the function and rules. Samples entered meanwhile stay stored.
+
 ## December 16 feedback, item by item
 
 Checked against code, tests and production on December 25, 2026. [#103](https://github.com/UnbrokenMango21/watershed-watch/pull/103) merged as `8e65a24`. [#104](https://github.com/UnbrokenMango21/watershed-watch/pull/104) merged as `41896af`. The web parts of both are live.

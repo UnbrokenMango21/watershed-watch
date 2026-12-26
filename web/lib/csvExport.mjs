@@ -60,7 +60,13 @@ export const EXPORT_COLUMNS = [
   'site_distance_m',
   'weather_condition',
   'water_color',
+  'water_clarity',
+  'precipitation',
   'flow_condition',
+  'riparian_buffer',
+  'air_temp_entered_value',
+  'air_temp_entered_unit',
+  'below_detection',
   'collection_stage',
   'test_type',
   'test_type_other',
@@ -81,6 +87,7 @@ export const EXPORT_COLUMNS = [
   'measurement_instrument_name',
   'qualifier',
   'entered_at_utc',
+  'lab_sample_id',
 ];
 
 /** Leading characters that a spreadsheet can read as the start of a formula. */
@@ -150,6 +157,16 @@ function text(value) {
   return typeof value === 'string' && value.trim() ? value.trim() : null;
 }
 
+/**
+ * Results reported as not detected. They live as a sentence in the private field notes, written by the
+ * workbook import and by the lab page. Only that sentence is exported, never the rest of the notes, so an
+ * export cannot quietly drop them.
+ */
+export function belowDetection(notes) {
+  const found = [...String(notes ?? '').matchAll(/Below detection limit: (.+?\))\.(?=\s|$)/g)].map((m) => m[1]);
+  return found.length ? found.join('; ') : null;
+}
+
 function finiteOrNull(value) {
   return typeof value === 'number' && Number.isFinite(value) ? value : null;
 }
@@ -190,7 +207,13 @@ export function exportRowsForRevision({ submission, site = null, revision, measu
     site_distance_m: finiteOrNull(revision.site_distance_m),
     weather_condition: text(revision.weather_condition),
     water_color: text(revision.water_color),
+    water_clarity: text(revision.water_clarity),
+    precipitation: text(revision.precipitation),
     flow_condition: text(revision.flow_condition),
+    riparian_buffer: text(revision.riparian_buffer),
+    air_temp_entered_value: finiteOrNull(revision.air_temp_entered_value),
+    air_temp_entered_unit: text(revision.air_temp_entered_unit),
+    below_detection: belowDetection(revision.field_notes_original),
     collection_stage: text(revision.collection_stage),
     test_type: text(revision.test_type),
     test_type_other: text(revision.test_type_other),
@@ -230,6 +253,7 @@ export function exportRowsForRevision({ submission, site = null, revision, measu
       measurement_instrument_name: text(measurement.instrument_name),
       qualifier: text(measurement.qualifier),
       entered_at_utc: isoUtc(measurement.entered_at),
+      lab_sample_id: text(measurement.lab_sample_id),
     });
   }
   return readings.length ? readings.map(reading => ({ ...base, ...reading })) : [{ ...base }];

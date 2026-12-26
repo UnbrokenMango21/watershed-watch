@@ -221,7 +221,7 @@ async function exercise(browser) {
   await wait(field, button(field, 'Lab and flow'));
   const page = await login(browser, 'lab');
   await wait(page, button(page, 'New observation'));
-  assert.deepEqual(await workspaceLinks(page), ['Data', 'Sites', 'Messages', 'Help']);
+  assert.deepEqual(await workspaceLinks(page), ['Home', 'Data', 'Lab', 'Export', 'Sites', 'My visits', 'Help']);
   await spreadsheet(page);
   await button(page, 'List').click();
   await wait(page, page.getByRole('row').filter({ hasText: 'Mill Creek' }));
@@ -306,7 +306,7 @@ async function exercise(browser) {
     assert.equal(reply.status(), 200, await reply.text());
   };
   await wait(review, review.locator('[data-decision="APPROVE"]'));
-  assert.deepEqual(await workspaceLinks(review), ['Data', 'Review', 'Calendar', 'Import', 'Export', 'Sites', 'Messages', 'Help']);
+  assert.deepEqual(await workspaceLinks(review), ['Home', 'Data', 'Lab', 'Review', 'Calendar', 'Export', 'Sites', 'Help']);
   await review.waitForTimeout(1000);
   const temperatures = review.locator('.temp-figures .figure');
   assert.equal(await temperatures.first().textContent(), '11.4°C');
@@ -321,7 +321,7 @@ async function exercise(browser) {
     await menu.focus();
     await review.keyboard.press('Enter');
     await review.keyboard.press('Tab');
-    assert.equal(await review.evaluate(() => document.activeElement.getAttribute('href')), '/collect');
+    assert.equal(await review.evaluate(() => document.activeElement.getAttribute('href')), '/');
     await view(review, 'review-menu-' + width, false, '.appbar');
     await review.keyboard.press('Escape');
     assert.equal(await menu.getAttribute('aria-expanded'), 'false');
@@ -369,6 +369,7 @@ async function exercise(browser) {
   await wait(page, page.getByText('Draft saved', { exact: true }));
   await button(page, 'History').click();
   await wait(page, page.getByText('Revision history'));
+  await wait(page, page.getByText(/pH: .* → 7\.3 pH/));
   await view(page, 'history');
   await button(page, 'Review visit').click();
   await button(page, 'Submit for review').click();
@@ -392,6 +393,8 @@ async function exercise(browser) {
   await wait(page, page.locator('input[type=file]'));
   await view(page, 'import');
   await importAndManage(page);
+  await laboratory(page);
+  await exporting(page);
   await membership(browser);
   await page.goto(root + '/collect#import');
   await wait(page, page.locator('input[type=file]'));
@@ -400,7 +403,7 @@ async function exercise(browser) {
 
 async function importAndManage(page) {
   const csv = [
-    'SiteID,SiteName,Date,Review Status,Temp_C,pH,Nitrate (mg/L),Sediment (mg/L)',
+    'SiteID,SiteName,Date,Review Status,Temp_C,Acidity,Nitrate (mg/L),Sediment (mg/L)',
     '1,Mill Creek,2026-09-20,approved,18.2,7.1,3.2,0',
     '1,Mill Creek,2026-09-21,approved,18.1,7.2,3.8,-',
     '1,Mill Creek,2026-09-22,approved,18.1,7.2,3.8,-2',
@@ -410,8 +413,13 @@ async function importAndManage(page) {
     .locator('input[type=file]')
     .setInputFiles({ name: 'lab-worksheet.csv', mimeType: 'text/csv', buffer: Buffer.from(csv) });
   await wait(page, page.getByText('4 rows', { exact: false }));
-  await page.getByLabel('Nitrate').selectOption('mg-no3-l');
-  await page.getByLabel('Phosphate').selectOption('mg-po4-l');
+  // An unknown heading is asked about, never guessed.
+  await wait(page, page.getByRole('alert').filter({ hasText: '"Acidity" is not recognized' }));
+  await view(page, 'import-columns');
+  await page.getByLabel('Field for Acidity').selectOption('PH');
+  await page.getByRole('alert').filter({ hasText: 'not recognized' }).waitFor({ state: 'detached' });
+  await page.getByLabel('Nitrate', { exact: true }).selectOption('mg-no3-l');
+  await page.getByLabel('Phosphate', { exact: true }).selectOption('mg-po4-l');
   await button(page, 'Check rows').click();
   await wait(page, button(page, 'Select all 2'));
   await button(page, 'Select all 2').click();
@@ -420,6 +428,13 @@ async function importAndManage(page) {
   await button(page, 'Save 2 drafts').click();
   await wait(page, page.getByText(/2 private drafts saved/));
   await wait(page, page.getByRole('button', { name: 'Existing visits 3' }));
+  await page.getByRole('button', { name: 'Held rows 1' }).click();
+  const [list] = await Promise.all([page.waitForEvent('download'), button(page, 'Download the list').click()]);
+  assert.match(fs.readFileSync(await list.path(), 'utf8'), /lab-worksheet\.csv,CSV,4,Mill Creek,2026-09-22,Sediment -2 is negative/);
+  await button(page, 'Keep for a lab decision').click();
+  await wait(page, page.getByText('1 of 1 rows are now kept in Lab', { exact: false }));
+  await view(page, 'import-held');
+  await page.getByRole('button', { name: 'Existing visits 3' }).click();
   await page.getByRole('row').filter({ hasText: 'Jul 29, 2026' }).getByRole('button').click();
   await wait(page, page.getByRole('heading', { name: 'Compare spreadsheet' }));
   await view(page, 'compare');
@@ -661,11 +676,129 @@ async function spreadsheet(page) {
   console.log('Edited, pasted, undid, merged, corrected, filtered, calculated, exported and created visits in the sheet.');
 }
 
+async function laboratory(page) {
+  await page.goto(root + '/');
+  await wait(page, page.getByRole('heading', { name: 'Open work' }));
+  await wait(page, page.getByRole('link', { name: '1 import row waiting for a decision' }));
+  await view(page, 'home', true);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.emulateMedia({ colorScheme: 'dark' });
+  await view(page, 'home-mobile', true);
+  await page.emulateMedia({ colorScheme: 'light' });
+  await page.setViewportSize({ width: 1440, height: 960 });
+  await page.goto(root + '/lab');
+  await wait(page, page.getByRole('heading', { name: 'No samples yet' }));
+  // Two bottles from visits, one nobody can place yet.
+  await button(page, 'Add samples').click();
+  const dialog = page.getByRole('dialog');
+  await dialog.getByLabel(/Mill Creek · 2026-09-2[01]/).first().check();
+  await dialog.getByLabel(/Mill Creek · 2026-09-2[01]/).last().check();
+  for (const name of ['Chloride', 'Sediment']) await dialog.getByRole('checkbox', { name, exact: true }).check();
+  await dialog.getByLabel('Batch (optional)').fill('IC run 14');
+  await dialog.getByLabel('Due (optional)').fill('2026-10-02');
+  await view(page, 'lab-add');
+  await button(dialog, 'Add 2 samples').click();
+  await wait(page, page.getByText('2 samples added: W01-2026092', { exact: false }));
+  await button(page, 'Add samples').click();
+  await button(dialog, 'Bottles without a visit').click();
+  await dialog.getByLabel('Labels, one on each line').fill('Tape 7');
+  await button(dialog, 'Add 1 sample').click();
+  await wait(page, page.getByRole('button', { name: 'Tape 7' }));
+  await view(page, 'lab-samples');
+  // An instrument's list, in its own order, pasted with labels. A bottle that is not here is named, not placed.
+  await button(page, 'Enter results').last().click();
+  await wait(page, page.getByRole('textbox', { name: 'Chloride, Tape 7' }));
+  await page.getByLabel('Analyzed (Eastern)').fill('2026-09-24T09:30');
+  await page.getByLabel('Method for Chloride').fill('Ion chromatography');
+  await page.getByLabel('Method for Sediment').fill('Gravimetric');
+  await page.getByRole('textbox', { name: 'Chloride, Tape 7' }).evaluate((el) => {
+    const data = new DataTransfer();
+    data.setData('text/plain', 'Sample\tCl\tTSS\nTape 7\t5.5\t3\nW01-20260921-1\t9.2\t-1.4\nTape 40\t1\t1\nW01-20260920-1\tND\t2.5');
+    el.dispatchEvent(new ClipboardEvent('paste', { clipboardData: data, bubbles: true, cancelable: true }));
+  });
+  await wait(page, page.getByText('Not in this list, so left out: Tape 40.', { exact: false }));
+  assert.equal(await page.getByRole('textbox', { name: 'Chloride, W01-20260921-1' }).inputValue(), '9.2');
+  await wait(page, page.getByText('Negative. Kept, but held from the visit.'));
+  await view(page, 'lab-results');
+  await page.setViewportSize({ width: 390, height: 844 });
+  await view(page, 'lab-results-mobile');
+  await page.setViewportSize({ width: 1440, height: 960 });
+  // A refresh keeps what was typed.
+  page.once('dialog', (d) => d.accept());
+  await page.goto(root + '/lab');
+  await wait(page, page.getByRole('button', { name: 'Tape 7' }));
+  await button(page, 'Enter results').last().click();
+  await wait(page, page.getByRole('textbox', { name: 'Chloride, Tape 7' }));
+  assert.equal(await page.getByRole('textbox', { name: 'Chloride, Tape 7' }).inputValue(), '5.5');
+  await button(page, 'Save 6 results').click();
+  await wait(page, page.getByText('Results saved for 3 samples.'));
+  await button(page, 'Finished').click();
+  await page.getByRole('button', { name: 'W01-20260921-1' }).click();
+  await wait(page, dialog.getByText('has not decided what a negative result means', { exact: false }));
+  await dialog.getByLabel('Add Chloride replicate 1 to the visit').check();
+  assert.equal(await dialog.getByLabel('Add Sediment replicate 1 to the visit').count(), 0, 'a held result cannot be chosen');
+  await view(page, 'lab-sample', true);
+  await button(dialog, 'Add to the visit (1)').click();
+  await wait(page, dialog.getByText('In the visit', { exact: true }));
+  const sample = (await db.collection('labSamples').where('code', '==', 'W01-20260921-1').get()).docs[0];
+  const parent = (await db.doc('submissions/' + sample.get('submission_id')).get()).data();
+  const rows = (await db.collection(`submissions/${parent.submission_id}/revisions/${parent.desktop_revision_id}/measurements`).get()).docs.map((d) => d.data());
+  assert.equal(rows.find((m) => m.parameter_code === 'CHLORIDE_MG_L').entered_value, 9.2);
+  assert.equal(rows.find((m) => m.parameter_code === 'CHLORIDE_MG_L').lab_sample_id, sample.id);
+  assert.equal(rows.find((m) => m.parameter_code === 'SEDIMENT_MG_L'), undefined, 'the held value stayed out of the visit');
+  assert.equal(parent.status, 'DRAFT');
+  await button(dialog, 'Close').click();
+  await page.goto(root + '/lab#held');
+  await wait(page, page.getByText('Sediment -2 is negative.'));
+  await button(page, 'Decide').click();
+  await page.getByLabel('What happened').selectOption('LEFT_OUT');
+  await page.getByRole('textbox', { name: 'Note' }).fill('Filter was weighed wet.');
+  await view(page, 'lab-held');
+  await button(page, 'Save decision').click();
+  await wait(page, page.getByRole('heading', { name: 'No held rows' }));
+  console.log('Added samples, pasted a run by label, held a negative result, sent one result to its visit and settled a held row.');
+}
+
+async function exporting(page) {
+  const ExcelJS = require('exceljs');
+  await page.goto(root + '/export');
+  await wait(page, page.getByRole('checkbox', { name: 'Mill Creek' }));
+  await view(page, 'export', true);
+  const read = async () => {
+    const [file] = await Promise.all([page.waitForEvent('download'), button(page, 'Download').click()]);
+    const book = new ExcelJS.Workbook();
+    await book.xlsx.readFile(await file.path());
+    const [heads, ...lines] = book.worksheets[0].getSheetValues().slice(1).map((r) => r.slice(1));
+    return { book, lines: lines.map((r) => Object.fromEntries(heads.map((h, i) => [h, r[i] ?? null]))) };
+  };
+  const wide = await read();
+  assert(wide.lines.length > 0);
+  assert(wide.lines.every((l) => l.approved_revision === 'true'), 'the first preset holds approved results only');
+  assert.match(String(wide.book.worksheets[1].getCell('A3').value), /supervisor approved/);
+  await page.getByRole('button', { name: 'Everything, with status' }).click();
+  await page.getByRole('checkbox', { name: 'Mill Creek' }).check();
+  await page.getByLabel('From', { exact: true }).fill('2026-09-20');
+  await page.getByLabel('To', { exact: true }).fill('2026-09-21');
+  const { lines } = await read();
+  assert.deepEqual([...new Set(lines.map((l) => l.site_name))], ['Mill Creek']);
+  assert(lines.every((l) => /^2026-09-2[01]/.test(l.collected_at_eastern)));
+  const chloride = lines.find((l) => l.parameter_code === 'CHLORIDE_MG_L');
+  assert.equal(chloride.entered_value, 9.2);
+  assert(chloride.lab_sample_id, 'the file says which bottle a result came from');
+  await page.getByLabel('Name for these choices').fill('September check');
+  await button(page, 'Save choices').click();
+  await wait(page, button(page, 'September check'));
+  await page.setViewportSize({ width: 390, height: 844 });
+  await view(page, 'export-mobile', true);
+  await page.setViewportSize({ width: 1440, height: 960 });
+  console.log('Exported approved and filtered records and read them back.');
+}
+
 async function membership(browser) {
   const manager = await login(browser, 'manager', '/admin/access');
   const guest = await login(browser, 'guest');
   await wait(guest, guest.getByRole('heading', { name: 'Your account is ready' }));
-  assert.deepEqual(await workspaceLinks(guest), ['Sites', 'Messages', 'Help']);
+  assert.deepEqual(await workspaceLinks(guest), ['Home', 'Sites', 'My visits', 'Help']);
   await guest.getByLabel('Your role in the project').fill('Lab analyst');
   await view(guest, 'volunteer');
   await button(guest, 'Ask for access').click();

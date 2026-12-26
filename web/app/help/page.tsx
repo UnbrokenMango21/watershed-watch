@@ -72,8 +72,25 @@ export default function HelpPage() {
           <h2 id="help-import">Importing a workbook</h2>
           <p>
             Import on the Data page lays workbook results over saved visits as unsaved cells, so you can compare them and
-            save the ones you want. Confirm the reporting basis for nitrate and phosphate first. Supervisors can bring in
-            complete historical records from Import a spreadsheet, which checks every row before anything is saved.
+            save the ones you want. New visits become private drafts. Confirm the reporting basis for nitrate and phosphate
+            first. If a heading is not recognized, choose its field or leave the column out.
+          </p>
+          <p>
+            Rows with a doubt are held, and never stop the others. Download the list, or keep the rows in Lab, Held rows,
+            until somebody decides. If an import stops part way, choose the file again. Visits already saved are recognized.
+          </p>
+        </section>
+
+        <section aria-labelledby="help-lab">
+          <h2 id="help-lab">Working with samples</h2>
+          <p>
+            A sample is a bottle with its own label. Add samples from field visits, or by label when nobody knows the visit
+            yet. Enter results for a whole run at once, or paste them from Excel with the label in the first column.
+          </p>
+          <p>
+            Results stay with the sample until you add them to the visit. Adding them makes a draft, which a second person
+            reviews. A reading from the field is never replaced. A negative result, or a number below its own detection
+            limit, is kept as written and held back until the lab decides what it means.
           </p>
         </section>
 

@@ -14,7 +14,9 @@ For the lab member who takes over. No programming needed for anything on this pa
 | --- | --- |
 | Change words or photos on the website | Wix, then Publish. [Website guide](WEBSITE_GUIDE.md) |
 | Add a publication, project or photograph | Wix, CMS, pick the collection, add a row |
-| Add a lab workbook | Workspace, Data, Import. Good rows become drafts. Held rows say why |
+| Add a lab workbook | Workspace, Data, Import. Good rows become drafts. Held rows say why, and can wait in Lab, Held rows |
+| Follow a bottle | Workspace, Lab. Add samples, enter results, then add them to the visit |
+| Download private data | Workspace, Export |
 | Give someone access | Workspace, People. Choose a level. If their email never arrives, confirm them there |
 | Take someone's access away | Workspace, People. Set them to Volunteer. They keep only their own phone visits. Closing an account completely needs a developer |
 | Download the public data | Dashboard, Download data |

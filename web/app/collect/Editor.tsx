@@ -7,7 +7,7 @@ import { Icon } from '@/components/icons';
 import { IdentityReveal } from '@/components/IdentityReveal';
 import { ESTIMATES_M, notesFor, pastedCoordinates, positionSource, type PositionSource } from '@/lib/position.mjs';
 import { Measurements } from './Measurements';
-import { History, CompareSheet, valueText } from './History';
+import { ChangeLog, History, CompareSheet, valueText } from './History';
 import {
   asScience,
   dayLabel,
@@ -355,7 +355,7 @@ export function Editor({ id, sites, config, go, dirty, offline, own, comparison,
     'Field readings',
     'Lab and flow',
     'Summary',
-    ...(detail?.history.length ? ['History'] : []),
+    ...(detail ? ['History'] : []),
   ];
   const tab = tabs.includes(section) ? section : 'Visit';
   const stageText = detail
@@ -468,7 +468,7 @@ export function Editor({ id, sites, config, go, dirty, offline, own, comparison,
             }}
           />
         )}
-        {tab === 'History' && detail && <History detail={detail} config={config} current={science} />}
+        {tab === 'History' && detail && <><History detail={detail} config={config} current={science} /><ChangeLog id={id} config={config} /></>}
         {tab === 'Summary' && (
           <section className="cw-section">
             <h2>Review the visit</h2>

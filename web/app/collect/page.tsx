@@ -13,16 +13,15 @@ import { Editor } from './Editor';
 import { ImportSheet } from './ImportSheet';
 import { Sheet } from './Sheet';
 import { forgetUnsaved, type Seed } from './useSheet';
+import { useVisits } from './useVisits';
 import './collector.css';
 
 function Workspace() {
   const { user, level } = useSession();
   const [config, setConfig] = useState<Settings>();
   const [sites, setSites] = useState<Site[]>([]);
-  const [visits, setVisits] = useState<Visit[]>();
   const [phoneStages, setPhoneStages] = useState<Record<string, string>>({});
-  const [error, setError] = useState('');
-  const [offline, setOffline] = useState(false);
+  const [problemText, setError] = useState('');
   const [screen, setScreen] = useState('list');
   const [compare, setCompare] = useState<Comparison>();
   const [notice, setNotice] = useState('');
@@ -38,6 +37,12 @@ function Workspace() {
   const [sort, setSort] = useState('recent');
   const [nudges, setNudges] = useState<Record<string, number>>({});
   const [seeds, setSeeds] = useState<Seed[]>();
+  const { visits, offline, failed, older, more } = useVisits({
+    ready: Boolean(config),
+    siteId: siteFilter,
+    wanted: [...(seeds ?? []).map((s) => s.id), ...(['list', 'import', 'new'].includes(screen) ? [] : [screen])],
+  });
+  const error = problemText || (failed ? 'Your access changed or the connection failed. Refresh to check again.' : '');
   // The sheet needs width. Phones and narrow windows start with the list; either can be chosen.
   const [view, setView] = useState<'sheet' | 'list'>('list');
   useEffect(() => {
@@ -153,32 +158,7 @@ function Workspace() {
       },
       () => setError('Unable to load monitoring sites.'),
     );
-    const source = collection(db, 'submissions');
-    const v = onSnapshot(
-      source,
-      { includeMetadataChanges: true },
-      (snap) => {
-        setOffline(snap.metadata.fromCache);
-        setVisits(
-          snap.docs.map(
-            (d) =>
-              ({
-                ...d.data(),
-                latest_collected_at: d.get('desktop_collected_at') || d.get('latest_collected_at'),
-                submission_id: d.id,
-              }) as Visit,
-          ),
-        );
-      },
-      () => {
-        setVisits(undefined);
-        setError('Your access changed or the connection failed. Refresh to check again.');
-      },
-    );
-    return () => {
-      s();
-      v();
-    };
+    return () => s();
   }, [config, user.uid]);
   // Native drafts store work status on the revision. Listen only while such drafts exist.
   const phoneRefs = JSON.stringify(
@@ -367,6 +347,11 @@ function Workspace() {
                   </button>
                 ))}
               </div>
+              {older && (
+                <p className="cw-older" role="status">
+                  All unfinished work is here, with the newest finished visits. <button className="cw-link" onClick={more}>Show older visits</button> or choose a site to see all of its visits.
+                </p>
+              )}
               {view === 'sheet' && (
                 <Sheet
                   uid={user.uid}

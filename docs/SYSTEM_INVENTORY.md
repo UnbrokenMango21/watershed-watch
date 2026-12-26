@@ -4,7 +4,7 @@ What Watershed Watch is made of, checked December 26, 2026. Status of each reque
 
 ## Where a reading goes
 
-Phone or web form or workbook → Firestore draft → submitted revision → automatic checks → a second person decides → approved revision copied to ArcGIS → public dashboard and downloads.
+Phone or web form or workbook → Firestore draft → lab samples add their results, if there are any → submitted revision → automatic checks → a second person decides → approved revision copied to ArcGIS → public dashboard and downloads.
 
 Firestore holds the record. ArcGIS holds only approved copies. The public site can read only the public ArcGIS views.
 
@@ -24,11 +24,11 @@ Firestore holds the record. ArcGIS holds only approved copies. The public site c
 
 ## Functions
 
-`collectorWorkspace` lab records and import. `initializeMyAccount` first sign-in. `managePeopleAccess` levels, invitations, confirming a person. `requestMyReviewerAccess` and `decideReviewerMembership` reviewer requests. `importWorkbook` supervisor import. `proposeSiteCoordinates`, `decideSiteCoordinates` and `lookupSiteGeography` site positions. `sendSubmissionMessage` discussion. `updateMyDisplayName` and `deleteMyAccount` own account. `validateSubmittedObservation` checks on submit. `publishApprovedObservation` approved copies to ArcGIS, registered only when its switch and address are set.
+`collectorWorkspace` lab records, import and, from #108, lab samples. `initializeMyAccount` first sign-in. `managePeopleAccess` levels, invitations, confirming a person. `requestMyReviewerAccess` and `decideReviewerMembership` reviewer requests. `importWorkbook` supervisor import. `proposeSiteCoordinates`, `decideSiteCoordinates` and `lookupSiteGeography` site positions. `sendSubmissionMessage` discussion. `updateMyDisplayName` and `deleteMyAccount` own account. `validateSubmittedObservation` checks on submit. `publishApprovedObservation` approved copies to ArcGIS, registered only when its switch and address are set.
 
 ## Collections
 
-`users`, `reviewerDisplayProfiles`, `reviewerAccessRequests`, `siteCatalog`, `siteCoordinateProposals`, and `submissions` with `revisions` (`measurements`, `attachments`, `validationFlags`), `audit`, `messages` and `internalNotes`. Anything else is refused.
+`users`, `reviewerDisplayProfiles`, `reviewerAccessRequests`, `siteCatalog`, `siteCoordinateProposals`, and `submissions` with `revisions` (`measurements`, `attachments`, `validationFlags`), `audit`, `messages` and `internalNotes`. From #108 also `labSamples` with `history`, and `importHolds`, which the lab reads and only the server writes. Anything else is refused.
 
 ## Who can do what
 
@@ -47,7 +47,8 @@ The server checks each call. Older phone builds meet the same rules.
 | --- | --- |
 | Home page in `public-dashboard/` | Serves today. The Wix site replaces it when the domain moves. The dashboard stays |
 | `profile/roles.mjs` and `web/lib/roles.mjs` | Deliberate copies. A test compares them |
-| Supervisor import and Collector import | Same reader. The supervisor page refuses a file with any problem row. The Collector holds only those rows. Use the Collector for lab workbooks |
+| `importWorkbook` function | No page uses it once #108 is live. `/import` opens the one importer. The function and `scripts/import_workbook.mjs` stay, unchanged |
+| `web/lib/xlsx/` | A copy of the public site's Excel writer. A test compares them |
 | `firebase/storage.rules` and photo attachments | No bucket exists. Photos are not collected |
 | `design/stream-homepage` branch | Reference for the Wix design. Not for merging |
 | Seven older Wix sites | Not part of this project's website. Untouched |

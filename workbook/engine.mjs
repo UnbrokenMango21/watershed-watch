@@ -55,6 +55,11 @@ export const COLUMN_SPECS = [
     .map((title) => ({ key: `export:${title}`, match: [title.toLowerCase()], kind: 'reference', title })),
 ];
 
+const FIELD_TITLES = {
+  site_id: 'Site ID', site_name: 'Site name', test_type: 'Test type', collected_by: 'Collected by', review_status: 'Review status', review_comment: 'Review comment',
+  latitude: 'Latitude', longitude: 'Longitude', date: 'Collection date', weather: 'Weather', air_temp_f: 'Air temperature (°F)', water_temp_c: 'Water temperature (°C)',
+};
+
 // 2025 workbook weather words → 0.2.0 vocabulary. Anything unlisted is an error until mapped.
 // Rain intensity was not recorded, so rain maps to Other with the original words kept in the notes.
 export const WEATHER_MAP = {
@@ -91,17 +96,28 @@ export function normalizeHeader(value) {
     .trim();
 }
 
-export function mapColumns(headers) {
+/** What a person may choose when a heading is not recognized. */
+export const COLUMN_CHOICES = COLUMN_SPECS.filter((s) => s.kind !== 'reference').map((s) => ({
+  key: s.key, title: s.display ? `${s.display}${s.basisDependent ? '' : ` (${s.unit})`}` : FIELD_TITLES[s.key], required: Boolean(s.required),
+}));
+
+/**
+ * @param {unknown[]} headers
+ * @param {Record<string, string>} [choices] column number -> field key, or '' to leave the column out.
+ *   A choice wins over the heading, so a person can correct a wrong guess. Nothing else is assumed.
+ */
+export function mapColumns(headers, choices = {}) {
   const mapping = new Map();
   const errors = [];
   const used = new Set();
   headers.forEach((header, index) => {
     if (header == null || String(header).trim() === '') return;
     const norm = normalizeHeader(header);
-    const spec = COLUMN_SPECS.find((s) => s.match.includes(norm))
+    if (choices[index] === '') { mapping.set(index, { key: `left-out:${index}`, kind: 'reference', title: String(header).trim() }); return; }
+    const spec = choices[index] ? COLUMN_SPECS.find((s) => s.key === choices[index] && s.kind !== 'reference') : COLUMN_SPECS.find((s) => s.match.includes(norm))
       ?? COLUMN_SPECS.find((s) => s.match.some((m) => m.length > 3 && norm === m.replace(/ /g, '')));
     if (!spec) {
-      errors.push(`Column "${header}" is not recognized. Add it to the import vocabulary or remove it.`);
+      errors.push(`Column "${header}" is not recognized. Choose its field, or leave the column out.`);
       return;
     }
     if (used.has(spec.key)) {
@@ -185,13 +201,13 @@ function siteKey(value) {
  * @param {string} args.importerUid
  * @param {Date} args.now
  */
-export function buildImportPlan({ rows, sheetName = 'Sheet1', fileName, fileSha256, sites, basis, belowDetection = new Map(), importerUid, now = new Date(), staging = false }) {
+export function buildImportPlan({ rows, sheetName = 'Sheet1', fileName, fileSha256, sites, basis, belowDetection = new Map(), importerUid, now = new Date(), staging = false, columns = {} }) {
   const errors = [];
   const warnings = [];
   const records = [];
   if (!basis?.nitrate || !basis?.phosphate) errors.push('Nitrate and phosphate reporting basis must be stated before import.');
   const [header, ...body] = rows;
-  const { mapping, errors: columnErrors } = mapColumns(header ?? []);
+  const { mapping, errors: columnErrors } = mapColumns(header ?? [], columns);
   errors.push(...columnErrors);
   if (columnErrors.length) return { records, errors, warnings, summary: null };
 
