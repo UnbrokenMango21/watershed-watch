@@ -1,0 +1,19 @@
+{
+  "conditions": [],
+  "parameters": {
+    "ios_minimum_build": {
+      "defaultValue": {
+        "value": "21"
+      },
+      "description": "Oldest iPhone build the server fully works with. Older ones are asked to update.",
+      "valueType": "NUMBER"
+    },
+    "android_minimum_build": {
+      "defaultValue": {
+        "value": "10002"
+      },
+      "description": "Oldest Android version code the server fully works with. Older ones are asked to update.",
+      "valueType": "NUMBER"
+    }
+  }
+}

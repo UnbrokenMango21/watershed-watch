@@ -28,6 +28,8 @@ The application release combines [#82](https://github.com/UnbrokenMango21/waters
 | Human gate | Workbook | Check the flagged published reading against the field notebook first. Resolve station identity, nutrient basis, below-detection handling, questionable values, missing times and corrections. Stage only confirmed drafts. Require independent review. |
 | Human gate | Older phone builds | The new Firestore rules are live. Corrections from iPhone builds before 21 and Android builds before 10002 are refused, so testers need to update. |
 | Human gate | Physical devices | Install the intended test builds through the authorized channels. Check location, offline recovery and handoff with an approved protocol. |
+| Human gate | Ownership | One person owns the Firebase project and the repository. Add a second owner, then follow the [handover plan](HANDOVER_PLAN.md). |
+| Human gate | Alerts, App Check, second sign-in step | Prepared in the [handover plan](HANDOVER_PLAN.md). Each waits for the owner. |
 | Human gate | [Recovery drill](https://github.com/UnbrokenMango21/watershed-watch/issues/37) | Authorize and verify a restricted restore to a separate target. Keep the live database untouched. |
 | Deferred | Media capture and public store release | Each needs a privacy review and its own acceptance evidence. Field photography on the website is curated separately. |
 | Deferred | Broader operations | Automatic deployment identity, historical test retention, secondary ownership and data licensing require owner decisions. Retired test visits stay excluded from the normal queue. |

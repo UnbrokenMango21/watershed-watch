@@ -10,6 +10,14 @@ import XCTest
 /// tests against a stand-in server, not a device test.
 final class FieldSyncTests: XCTestCase {
     @MainActor
+    func testOnlyABuildBelowTheServerMinimumIsAskedToUpdate() {
+        XCTAssertTrue(AppVersionGate.needsUpdate(installed: 20, minimum: 21))
+        XCTAssertFalse(AppVersionGate.needsUpdate(installed: 21, minimum: 21))
+        XCTAssertFalse(AppVersionGate.needsUpdate(installed: 20, minimum: 0), "no answer from the server, no notice")
+        XCTAssertFalse(AppVersionGate.needsUpdate(installed: nil, minimum: 21))
+    }
+
+    @MainActor
     func testFailuresSortIntoConnectionSignInLabEditedAndRefused() {
         XCTAssertEqual(SyncClassifier.failure(for: NSError(domain: FirestoreErrorDomain, code: 14)).problem, .connection, "unavailable")
         XCTAssertEqual(SyncClassifier.failure(for: NSError(domain: FirestoreErrorDomain, code: 4)).problem, .connection, "deadline exceeded")

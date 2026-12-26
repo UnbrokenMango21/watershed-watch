@@ -51,9 +51,27 @@ An outside review by Gemini said both websites still served August builds. They 
 | --- | --- |
 | Six functions behind `main` | Deployed: `sendSubmissionMessage`, `proposeSiteCoordinates`, `decideSiteCoordinates`, `lookupSiteGeography`, `requestMyReviewerAccess`, then `publishApprovedObservation`. All 14 functions active, publisher secrets and retry unchanged |
 | Automatic rollouts | Turned off on both websites. They followed old branches, so a push there could have replaced the live site with August code |
+| Validation retries | `validateSubmittedObservation` deployed alone from `a8a7bd8` at 06:12 UTC, with the owner's approval. A failed check is retried for up to an hour, then stops. All 14 functions active, the other 13 and the rules and indexes untouched. No warnings or errors in its log afterwards. No real visit has passed through the new version yet |
 | Records | Same counts before and after, public and private |
 
 **To undo.** Redeploy the affected part from `f965901`, the December 16 release. Functions and rules go back together. Never touch records to undo a release.
+
+## Second Gemini review, December 26, 2026
+
+Checked against live services and code. Plans and evidence: [handover plan](HANDOVER_PLAN.md).
+
+| Finding | Status | Result |
+| --- | --- | --- |
+| Websites locked to August | VERIFIED, wrong | Both serve the December 25 build of `41896af` |
+| Older phone formats are rejected | VERIFIED, wrong | 0.1.0, 0.2.0 and 0.3.0 are accepted. Only corrections from old builds are refused |
+| No minimum version | TESTED | Update notice in both apps, draft #107. Needs Remote Config turned on |
+| One person owns everything | VERIFIED. OWNER DECISION | Transfer order written |
+| App Check off | VERIFIED. OWNER DECISION | Phones have it, the web does not. Five stages written |
+| No second sign-in step | VERIFIED. OWNER DECISION | Administrators and supervisors first |
+| Failed validation could repeat without end | FIXED, live December 26, 06:12 UTC | Not in Gemini's review. #106, revision `validatesubmittedobservation-00011-boz` |
+| Function failures and cost | VERIFIED | 203 publisher retries on November 30, all visits published. No others in 30 days |
+| Backup restore, alerts | OWNER DECISION | See the audit |
+| GitHub access list, recovery contacts, budget | BLOCKED | Not readable from here |
 
 ## Open decisions
 
