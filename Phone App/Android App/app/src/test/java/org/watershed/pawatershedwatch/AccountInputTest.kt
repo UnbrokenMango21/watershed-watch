@@ -7,6 +7,13 @@ import org.junit.Test
 
 class AccountInputTest {
     @Test
+    fun onlyABuildBelowTheServerMinimumIsAskedToUpdate() {
+        assertTrue(AppVersionGate.needsUpdate(installed = 10001, minimum = 10002))
+        assertFalse(AppVersionGate.needsUpdate(installed = 10002, minimum = 10002))
+        assertFalse("no answer from the server, no notice", AppVersionGate.needsUpdate(installed = 10001, minimum = 0))
+    }
+
+    @Test
     fun fullNameIsNormalizedWithoutUsingEmailAsAttribution() {
         assertEquals("Ada Lovelace", CollectorName.normalized("  Ada   Lovelace  "))
         assertEquals("Café Rivera", CollectorName.normalized("Cafe\u0301\u00a0Rivera"))

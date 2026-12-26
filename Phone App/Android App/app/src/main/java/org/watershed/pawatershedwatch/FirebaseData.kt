@@ -55,7 +55,7 @@ class PAWatershedApplication : Application() {
     }
 }
 
-class AppGraph(application: Application, val database: WatershedDatabase, usingEmulators: Boolean) {
+class AppGraph(application: Application, val database: WatershedDatabase, val usingEmulators: Boolean) {
     val auth: AuthRepository = FirebaseAuthRepository(FirebaseAuth.getInstance())
     val local = RoomMobileRepository(database)
     val sites: SiteRepository = FirebaseSiteRepository(FirebaseFirestore.getInstance(), database.dao(), usingEmulators)

@@ -3,6 +3,7 @@ import UIKit
 
 struct HomeView: View {
     let model: AppModel
+    @State private var updateNeeded = false
 
     var body: some View {
         ScrollView {
@@ -10,6 +11,10 @@ struct HomeView: View {
                 HomeFieldHeader(name: model.userDisplayName, cachedSiteCount: model.sites.count)
                 if model.connection != .online {
                     ConnectionBanner(connection: model.connection)
+                }
+                if updateNeeded {
+                    NoticeBanner(title: "Update Watershed Watch", message: "This version is too old for the lab's server, so some changes may be refused. Your visits are safe on this phone. Update the app where you installed it, TestFlight or the App Store. Do not delete it first.", systemImage: "arrow.down.app", tone: .warning)
+                        .accessibilityIdentifier("home.updateNeeded")
                 }
                 if model.accountPaused {
                     NoticeBanner(title: "Account Paused", verbatimMessage: SyncText.paused, systemImage: "pause.circle", tone: .error)
@@ -42,6 +47,7 @@ struct HomeView: View {
         .navigationTitle("Watershed Watch")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar { AccountToolbarButton(model: model) }
+        .task { updateNeeded = await AppVersionGate.check() }
     }
 }
 

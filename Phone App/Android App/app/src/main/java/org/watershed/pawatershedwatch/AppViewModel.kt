@@ -24,6 +24,7 @@ enum class ProfileStatus { Unknown, NeedsVerification, NeedsName, Initializing, 
 
 class AppViewModel(application: Application) : AndroidViewModel(application) {
     private val graph = (application as PAWatershedApplication).graph
+    val usingEmulators: Boolean get() = graph.usingEmulators
     private val drafts: DraftRepository = graph.local
     private val observations: ObservationRepository = graph.local
     private val saveMutex = Mutex()

@@ -69,6 +69,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -291,6 +292,7 @@ fun HomeScreen(
     onOpenAccount: () -> Unit = {},
 ) {
     val attention = model.records.filter { it.sync == SyncState.Failed || it.sync == SyncState.Waiting || it.workflow == WorkflowState.NeedsCorrection }
+    val updateNeeded by produceState(false) { value = !model.usingEmulators && AppVersionGate.check() }
     Column(
         modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 32.dp),
         verticalArrangement = Arrangement.spacedBy(20.dp),
@@ -311,6 +313,14 @@ fun HomeScreen(
             }
         }
 
+        if (updateNeeded) {
+            StatusPanel(
+                "Update Watershed Watch",
+                "This version is too old for the lab's server, so some changes may be refused. Your visits are safe on this phone. Update the app in Google Play. Do not delete it first.",
+                MaterialTheme.colorScheme.error,
+                Icons.Rounded.CloudOff,
+            )
+        }
         ProfileStatusPanel(model, onOpenAccount)
         model.authNotice?.let { StatusPanel("Account", it, Fern, Icons.Rounded.Check) }
 

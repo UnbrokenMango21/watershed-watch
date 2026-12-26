@@ -69,12 +69,21 @@ async function main() {
     const total = (await series(`firestore.googleapis.com/document/${kind}_count`, 'ALIGN_SUM', 'REDUCE_SUM', ['resource.labels.project_id'])).reduce((sum, item) => sum + value(item), 0);
     console.log(`Database ${kind}s: ${total}`);
   }
-  const logs = await call('logging.googleapis.com', '/v2/entries:list', {}, 'POST', {
-    resourceNames: [`projects/${PROJECT}`], orderBy: 'timestamp desc', pageSize: 500,
-    filter: `severity>=ERROR AND resource.type="cloud_run_revision" AND timestamp>="${start.toISOString()}"`,
-  });
-  console.log(`Errors${logs.nextPageToken ? ' (newest 500 only)' : ''}`);
-  for (const group of groupErrors(logs.entries ?? [])) console.log(`  ${String(group.count).padStart(4)}  last ${group.latest.slice(0, 16)}  ${group.key}`);
+  // The log service may answer with an empty page and a token while it is still looking.
+  const entries = [];
+  let pageToken;
+  let pages = 0;
+  do {
+    const page = await call('logging.googleapis.com', '/v2/entries:list', {}, 'POST', {
+      resourceNames: [`projects/${PROJECT}`], orderBy: 'timestamp desc', pageSize: 500, pageToken,
+      filter: `severity>=ERROR AND resource.type="cloud_run_revision" AND timestamp>="${start.toISOString()}"`,
+    });
+    entries.push(...(page.entries ?? []));
+    pageToken = page.nextPageToken;
+    pages += 1;
+  } while (pageToken && pages < 40 && entries.length < 2000);
+  console.log(`Errors${pageToken ? ' (search stopped early, there may be more)' : ''}`);
+  for (const group of groupErrors(entries)) console.log(`  ${String(group.count).padStart(4)}  last ${group.latest.slice(0, 16)}  ${group.key}`);
 }
 
 if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
