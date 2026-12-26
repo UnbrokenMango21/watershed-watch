@@ -706,6 +706,12 @@ service cloud.firestore {
 
       allow delete: if false;
 
+      // Where the visit's bottles are. The lab server writes it, and it holds no result.
+      match /labStatus/{sampleId} {
+        allow read: if canReadSubmission(submissionId) || labMember();
+        allow write: if false;
+      }
+
       match /revisions/{revisionId} {
         allow read: if canReadSubmission(submissionId) || labMember();
 

@@ -66,6 +66,9 @@ export function locked(row, column) {
   return row.schema === '0.2.0' && Boolean(column.modern);
 }
 
+/** How the lab reported a result that was not detected, exactly as written, or null. It is never a number. */
+export const markOf = (science, column) => (column.kind === 'reading' ? science.fields['mark:' + column.key] || null : null);
+
 /** What a cell shows and copies. Units appear only when they differ from the column's. */
 export function cellText(science, column, columns = [], siteName = '') {
   if (column.kind === 'site') return siteName;
@@ -73,7 +76,7 @@ export function cellText(science, column, columns = [], siteName = '') {
     const values = [...new Set(labReadings(science, columns).map((r) => r[column.part] || ''))];
     return values.length > 1 ? 'Mixed' : (values[0] ?? '').replace('T', ' ');
   }
-  const value = column.kind === 'reading' ? science.readings[column.key]?.value : science.fields[column.key];
+  const value = column.kind === 'reading' ? science.readings[column.key]?.value ?? markOf(science, column) : science.fields[column.key];
   if (value == null || value === '') return '';
   if (column.kind === 'date') return String(value).replace('T', ' ');
   if (column.labels) return column.labels[value] ?? String(value);
@@ -129,7 +132,7 @@ const same = (text) => text.toLowerCase().replace(/\s+/g, '').replace(/₃/g, '3
 
 /** A typed number with an optional unit: "7.4", "1,200", "55 F", "3.1 mg/L as NO3". */
 function parseNumber(raw, column) {
-  if (resultMark(raw) === 'below_detection') return { error: 'Leave below-detection results empty and describe them in Notes. The lab has not set a rule for them yet.' };
+  if (resultMark(raw) === 'below_detection') return { error: `${column.title} needs a number.` };
   const split = /^([+-]?[\d.,]+(?:e[+-]?\d+)?)\s*(.*)$/i.exec(raw);
   if (!split || !NUMBER.test(split[1])) return { error: `“${raw}” is not a number.` };
   const value = Number(split[1].replace(/,/g, ''));
@@ -159,8 +162,15 @@ export function editCell(science, column, text, { columns = [], sites = [] } = {
   if (column.kind === 'reading' || column.kind === 'temperature' || column.kind === 'number') {
     const empty = !raw || resultMark(raw) === 'missing';
     // "NA" or "-" pasted over a saved result is not a deliberate clear. Only an empty cell removes one.
-    const current = column.kind === 'reading' ? science.readings[column.key]?.value : science.fields[column.key];
+    const current = column.kind === 'reading' ? science.readings[column.key]?.value ?? markOf(science, column) : science.fields[column.key];
     if (raw && empty && current != null && current !== '') return { error: `“${raw}” would remove the saved result. Clear the cell to remove it.` };
+    // "ND" is a result without a number. It is kept in the words used and takes the place of a number here.
+    if (column.kind === 'reading' && resultMark(raw) === 'below_detection') {
+      if (raw.length > 40) return { error: 'Use at most 40 characters.' };
+      delete next.readings[column.key];
+      next.fields['mark:' + column.key] = raw.replace(/\s+/g, ' ');
+      return { science: next };
+    }
     const parsed = empty ? {} : parseNumber(raw, column);
     if (parsed.error) return parsed;
     // A number typed without a unit means the unit the heading shows. Where this visit recorded the
@@ -168,6 +178,7 @@ export function editCell(science, column, text, { columns = [], sites = [] } = {
     const saved = unitOf(science, column);
     if (!empty && !parsed.unit && column.unit && saved && saved !== column.unit && current != null && current !== '')
       return { error: `This visit recorded ${column.title} in ${SHEET_UNITS[saved] ?? saved}, and the column shows ${SHEET_UNITS[column.unit] ?? column.unit}. Type the unit, such as ${parsed.value} ${SHEET_UNITS[column.unit] ?? column.unit}.` };
+    if (markOf(science, column)) next.fields['mark:' + column.key] = null;
     if (column.kind === 'number') next.fields[column.key] = empty ? null : parsed.value;
     else if (column.kind === 'temperature') {
       const unitKey = column.key.replace('value', 'unit');
@@ -305,6 +316,7 @@ export function mergeIncoming(row, science, incoming, columns, note) {
         const detail = (key, workbookFirst) => (workbookFirst ? theirs[key] || ours?.[key] : ours?.[key] || theirs[key]) || '';
         next.readings[column.key] = { ...ours, ...theirs, analyzed: detail('analyzed', true), method: detail('method', true),
           stage: detail('stage'), instrument: detail('instrument'), exception: detail('exception'), notes: detail('notes') };
+        if (markOf(next, column)) next.fields['mark:' + column.key] = null;
       }
     }
     const temperature = { temp_entered_value: ['temp', 'C'], air_temp_entered_value: ['air', 'F'] }[column.key];

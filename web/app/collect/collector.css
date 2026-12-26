@@ -961,3 +961,4 @@
 .cw .cw-columns .cw-grid { margin-top: 12px; }
 .cw .cw-older { margin: 0 0 8px; color: var(--muted); font-size: 14px; }
 .cw .cw-heldtools { margin: 14px 0; }
+.cw-hint { margin: 4px 0 0; font-size: 13px; color: var(--text-secondary); }

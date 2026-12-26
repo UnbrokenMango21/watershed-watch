@@ -1,6 +1,6 @@
 'use client';
 import { useState } from 'react';
-import { units, type Reading, type Science, type Param, type Settings } from './model';
+import { reported, units, type Reading, type Science, type Param, type Settings } from './model';
 
 type Edit = (code: string, row?: Reading) => void;
 function FlowCalculator({ apply, close }: { apply: (row: Reading) => void; close: () => void }) {
@@ -96,7 +96,7 @@ function FlowCalculator({ apply, close }: { apply: (row: Reading) => void; close
   );
 }
 
-function Measurement({ p, row, edit }: { p: Param; row?: Reading; edit: Edit }) {
+function Measurement({ p, row, mark, edit }: { p: Param; row?: Reading; mark: string | null; edit: Edit }) {
   const [calc, setCalc] = useState(false);
   const [more, setMore] = useState(false);
   const reading: Reading = row ?? { value: '', unit: p.units[0], stage: p.lab ? 'LAB' : '' };
@@ -112,7 +112,8 @@ function Measurement({ p, row, edit }: { p: Param; row?: Reading; edit: Edit }) 
           inputMode="decimal"
           autoComplete="off"
           value={reading.value ?? ''}
-          placeholder="No result"
+          placeholder={mark ?? 'No result'}
+          aria-describedby={mark ? 'mark-' + p.code : undefined}
           onChange={(e) => update({ value: e.target.value })}
         />
         {p.units.length === 1 ? (
@@ -149,6 +150,11 @@ function Measurement({ p, row, edit }: { p: Param; row?: Reading; edit: Edit }) 
           )}
         </div>
       </div>
+      {mark && !filled && (
+        <p className="cw-hint" id={'mark-' + p.code}>
+          Reported as {mark}. Typing a number replaces it when you save.
+        </p>
+      )}
       {calc && (
         <FlowCalculator
           close={() => setCalc(false)}
@@ -282,7 +288,7 @@ export function Measurements({
       science.readings[p.code].value !== '' &&
       !science.readings[p.code]?.analyzed,
   );
-  const render = (p: Param) => <Measurement key={p.code} p={p} row={science.readings[p.code]} edit={edit} />;
+  const render = (p: Param) => <Measurement key={p.code} p={p} row={science.readings[p.code]} mark={reported(science, p.code)} edit={edit} />;
   return (
     <>
       {lab && (
@@ -295,7 +301,7 @@ export function Measurements({
         <h2>{lab ? 'Laboratory results' : 'Field measurements'}</h2>
         <p>
           {lab
-            ? 'Record the reported nutrient basis and analysis time for each result. Leave pending results blank.'
+            ? 'Record the reported nutrient basis and analysis time for each result. Leave pending results blank. Type ND, BDL or <0.05 as the lab reported it.'
             : 'Only enter readings you measured. Units describe the value you type.'}
         </p>
         {candidates.length > 1 && (

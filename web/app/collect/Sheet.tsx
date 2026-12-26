@@ -3,7 +3,7 @@
 /** The lab spreadsheet. Arrow keys, typing, copy and paste follow Excel and Google Sheets. */
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ClipboardEvent, type CSSProperties, type KeyboardEvent, type PointerEvent as ReactPointerEvent, type RefObject } from 'react';
 import { collectorAction } from '@/lib/firebase-client';
-import { canSaveEdit, cellKey, cellText, checkRows, compareKeys, convertTemperature, exportDateTime, locked, parseClipboard, passes, sheetColumns, toClipboard, SHEET_UNITS, type ColumnFilter, type Finding, type SheetColumn, type SheetScience } from '@/lib/sheet.mjs';
+import { canSaveEdit, cellKey, cellText, markOf, checkRows, compareKeys, convertTemperature, exportDateTime, locked, parseClipboard, passes, sheetColumns, toClipboard, SHEET_UNITS, type ColumnFilter, type Finding, type SheetColumn, type SheetScience } from '@/lib/sheet.mjs';
 import { toCsv } from '@/lib/csvExport.mjs';
 import { label, problem, type Settings, type Site, type Visit } from './model';
 import { Batch } from './Batch';
@@ -17,7 +17,7 @@ const PINNED = 2; // Site and date stay visible while scrolling sideways.
 type Point = { r: number; c: number };
 type Range = { a: Point; b: Point };
 const bounds = ({ a, b }: Range) => ({ top: Math.min(a.r, b.r), bottom: Math.max(a.r, b.r), left: Math.min(a.c, b.c), right: Math.max(a.c, b.c) });
-const keysOf = (c: SheetColumn) => (c.kind === 'reading' ? ['reading:' + c.key] : c.kind === 'temperature' ? [c.key, c.key.replace('value', 'unit')] : [c.key]);
+const keysOf = (c: SheetColumn) => (c.kind === 'reading' ? ['reading:' + c.key, 'mark:' + c.key] : c.kind === 'temperature' ? [c.key, c.key.replace('value', 'unit')] : [c.key]);
 const touches = (c: SheetColumn, keys: string[] | Set<string> | undefined) => Boolean(keys && keysOf(c).some((k) => (keys instanceof Set ? keys.has(k) : keys.includes(k))));
 const compact = (n: number) => String(Number(n.toPrecision(5)));
 function download(blob: Blob, name: string) {
@@ -115,7 +115,7 @@ export function Sheet({ uid, visits, nudges, sites, config, offline, dirty, seed
     const column = columns.find((c) => c.key === sort.key) ?? columns[1];
     const name = (r: Row) => siteNames.get(r.siteId) ?? '';
     const active = Object.entries(filters).flatMap(([key, f]) => { const c = columns.find((x) => x.key === key); return c ? [[c, f] as const] : []; });
-    const shown = visible.filter((r) => active.every(([c, f]) => passes(cellKey(r.science, c, columns, name(r)), f)));
+    const shown = visible.filter((r) => active.every(([c, f]) => passes(cellKey(r.science, c, columns, name(r)) ?? (f.empty ? markOf(r.science, c) : null), f)));
     const keys = new Map(shown.map((r) => [r.id, cellKey(r.science, column, columns, name(r))]));
     shown.sort((x, y) => {
       const a = keys.get(x.id)!, b = keys.get(y.id)!;
@@ -348,7 +348,7 @@ export function Sheet({ uid, visits, nudges, sites, config, offline, dirty, seed
         if (c.kind === 'lab') return cellText(r.science, c, columns).replace(' ', c.part === 'analyzed' ? 'T' : ' ');
         if (!['reading', 'temperature', 'number'].includes(c.kind)) return cellText(r.science, c, columns);
         const key = cellKey(r.science, c, columns, '');
-        if (key === null) return null;
+        if (key === null) return markOf(r.science, c);
         const raw = c.kind === 'reading' ? r.science.readings[c.key] : null;
         if (raw && raw.unit === EXCEL_UNIT(c)) return Number(raw.value);
         // Water temperature exports in °C and air in °F, rounded to the places entered plus one.

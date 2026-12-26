@@ -13,7 +13,11 @@ const row = { canEdit: true, isNew: false, status: 'DRAFT', number: 1, schema: '
 test('below-detection and missing markers in a reading cell', () => {
   const s = science({ NITRATE_MG_L: reading(0.4, 'mg-n-l', { stage: 'LAB' }) });
   const no3 = col('NITRATE_MG_L');
-  for (const text of ['ND', 'nd', '<DL', 'BDL', '<0.05', '< 0.05', '<MDL']) assert.match(editCell(s, no3, text).error ?? '', /below-detection/i, text);
+  for (const text of ['ND', 'nd', '<DL', 'BDL', '<0.05', '< 0.05', '<MDL']) {
+    const typed = editCell(s, no3, text).science;
+    assert.equal(typed.readings.NITRATE_MG_L, undefined, `${text} never becomes a number`);
+    assert.equal(cellText(typed, no3), text, 'the lab reads back its own words');
+  }
   for (const text of ['n.d.', 'non-detect', 'U', '−0.5', '1,2', '1e400', 'trace']) assert.ok(editCell(s, no3, text).error, text + ' is refused');
   assert.equal(editCell(s, no3, '0').science.readings.NITRATE_MG_L.value, 0, 'a measured 0 is a value');
   assert.equal(editCell(s, no3, '0.000').science.readings.NITRATE_MG_L.value, 0);

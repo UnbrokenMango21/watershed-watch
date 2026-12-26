@@ -74,6 +74,13 @@ function store(tx, ref, { before = null, after, uid, now, action, reason = null,
     at: now, by: uid, action, reason, version: doc.version,
     changes: changes.map((c) => ({ field: c.field, before: plain(c.before), after: plain(c.after) })),
   });
+  // Where each bottle stands, for the person who collected it. No result is in it: a collector sees results
+  // when the visit has them. The phone reads it beside the visit it belongs to.
+  const besideVisit = (visit) => ref.firestore.collection('submissions').doc(visit).collection('labStatus').doc(ref.id);
+  if (before?.submission_id && before.submission_id !== after.submission_id) tx.delete(besideVisit(before.submission_id));
+  if (after.submission_id && after.kind === 'SAMPLE')
+    tx.set(besideVisit(after.submission_id), { sample_id: ref.id, code: after.code, status: doc.status, received_at: after.received_at, updated_at: now });
+  else if (after.submission_id && before?.kind === 'SAMPLE') tx.delete(besideVisit(after.submission_id));
   return doc;
 }
 
@@ -378,7 +385,7 @@ export function createLab({ siteFor, readVisit, saveVisit, id }) {
     const chosen = list(data.results, parameters.size, 'results').map((value) => before.results.find((r) => r.result_id === value) ?? fail('A chosen result was removed. Refresh and try again.', 'aborted'));
     if (new Set(chosen.map((r) => r.parameter_code)).size !== chosen.length) fail('Choose one replicate for each measurement. The lab has not set a rule for averages.');
     const visit = await readVisit(tx, visitRef(db, before.submission_id));
-    const readings = {}, links = {}, below = [];
+    const readings = {}, links = {}, marks = {}, reported = {}, below = [];
     for (const r of chosen) {
       const name = parameters.get(r.parameter_code).name;
       if (r.hold) fail(`${name} ${HOLD_TEXT[r.hold]}. It stays with the sample.`, 'failed-precondition');
@@ -388,6 +395,8 @@ export function createLab({ siteFor, readVisit, saveVisit, id }) {
       if (r.outcome === 'NO_RESULT') fail(`${name} has no result to send.`, 'failed-precondition');
       if (r.outcome === 'NOT_DETECTED') {
         if (present) fail(`The visit has a number for ${name} from this sample. Clear it in the visit before sending “${r.mark}”.`, 'failed-precondition');
+        reported['mark:' + r.parameter_code] = r.mark;
+        marks[r.parameter_code] = { detection_limit: r.detection_limit, unit_code: r.entered_unit_code, lab_sample_id: before.sample_id, lab_result_id: r.result_id };
         below.push(`${name} (${r.mark}, lab sample ${before.code}${r.replicate > 1 ? ` replicate ${r.replicate}` : ''})`);
         continue;
       }
@@ -398,9 +407,9 @@ export function createLab({ siteFor, readVisit, saveVisit, id }) {
       };
       links[r.parameter_code] = { lab_sample_id: before.sample_id, lab_result_id: r.result_id };
     }
-    const changes = { ...(Object.keys(readings).length ? { readings } : {}) };
+    const changes = { ...reported, ...(Object.keys(readings).length ? { readings } : {}) };
     if (below.length) {
-      // The same wording a workbook import leaves, because a visit has no other place for "not detected" yet.
+      // The visit also says it in words, as a workbook import does, for readers that show only the notes.
       const notes = visit.rev.field_notes_original ?? '';
       const fresh = below.filter((line) => !notes.includes(line));
       if (fresh.length) changes.field_notes_original = [notes, `Below detection limit: ${fresh.join(', ')}.`].filter(Boolean).join(' ');
@@ -410,13 +419,15 @@ export function createLab({ siteFor, readVisit, saveVisit, id }) {
     if (!pending.length && visit.rev.collection_stage === 'LAB_PENDING') changes.collection_stage = 'LAB_COMPLETED';
     const saved = await saveVisit({
       tx, db, account, now, data: { action: 'save', id: before.submission_id, version: visit.version, changes },
-      links,
+      links, marks,
       // Whoever measured or typed a result cannot later approve it.
       editors: chosen.map((r) => r.entered_by),
     });
     const sentIds = new Set(chosen.map((r) => r.result_id));
     const after = {
       ...before,
+      // The visit gives the sample its site and date. Its date may have been corrected since they were matched.
+      site_id: visit.parent.site_id, collected_at: visit.rev.collected_at,
       results: before.results.map((r) => {
         if (!sentIds.has(r.result_id)) return r;
         const { sent_before, ...rest } = r;

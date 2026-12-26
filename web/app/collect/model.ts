@@ -1,3 +1,4 @@
+import { resultMark } from '@/lib/qualifier.mjs';
 import type { SubmissionDoc } from '@/lib/types';
 import { explainError } from '@/lib/errors';
 
@@ -109,6 +110,8 @@ export const units: Record<string, string> = {
   F: '°F',
   C: '°C',
 };
+/** How the lab reported a result that was not detected, or null. */
+export const reported = (science: Science, code: string) => (science.fields['mark:' + code] as string | null | undefined) || null;
 export function asScience(data?: Payload): Science {
   if (!data) return { fields: { collection_stage: 'DRAFT' }, readings: {} };
   const { readings, ...fields } = data;
@@ -137,6 +140,15 @@ export function patch(data: Science, initial: Science, create: boolean) {
     changes[k] = numeric.includes(k) ? decimal(v, k.replaceAll('_', ' ')) : v;
   }
   const readings: Record<string, Reading | null> = {};
+  // "ND" typed where a number goes is kept in the lab's words, not as a number.
+  for (const [code, row] of Object.entries(data.readings)) {
+    if (resultMark(row.value) !== 'below_detection') continue;
+    if (row.analyzed || row.instrument || row.method || row.notes || row.exception)
+      throw Error(`Clear the details beside “${row.value}”, or enter this result on the Samples page, which keeps its method and time.`);
+    changes['mark:' + code] = String(row.value).trim();
+    data = { ...data, readings: { ...data.readings } };
+    delete data.readings[code];
+  }
   for (const code of new Set([...Object.keys(initial.readings), ...Object.keys(data.readings)])) {
     const row = data.readings[code];
     if (!create && JSON.stringify(initial.readings[code]) === JSON.stringify(row)) continue;

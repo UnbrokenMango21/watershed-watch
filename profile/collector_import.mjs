@@ -218,6 +218,9 @@ export async function collectorImport({ db, data, now, uid, accessFor, createDra
       const revision = {
         ...r.revision,
         collection_stage: r.measurements.some((m) => m.analysis_stage === 'LAB') ? 'LAB_PENDING' : 'DRAFT',
+        ...(r.belowDetection.length
+          ? { below_detection: Object.fromEntries(r.belowDetection.map((b) => [b.parameter_code, { mark: b.qualifier, entered_at: now, source: b.source }])) }
+          : {}),
       };
       return createDraft(tx, db, uid, revision, r.measurements, now, {
         ...r.submission.import_source,
