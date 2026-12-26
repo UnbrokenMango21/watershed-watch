@@ -86,6 +86,8 @@ A person who loses their second step needs an administrator who still has theirs
 
 **VERIFIED:** no failure alerts, uptime alerts in Google Cloud, or readable budget. The public monitor on GitHub runs every six hours and emails its owner.
 
+**FIXED:** a failed automatic check is retried for up to an hour, then stops, live since December 26. After that the visit stays submitted, with the failure in its history and an error in the log saying the check gave up. Nobody is told today, which is why alert 2 matters. To undo, deploy only `validateSubmittedObservation` from `41896af`. That brings the endless repeat back.
+
 Proposed, each to the lab mailbox:
 
 1. Monthly budget with notices at 50, 80 and 100 percent. It warns. It does not stop spending.

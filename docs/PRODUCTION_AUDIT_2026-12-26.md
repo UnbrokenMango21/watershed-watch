@@ -8,13 +8,13 @@ No. Both websites sent all visitors to `build-2026-12-25-002`, built December 25
 
 Three things in the console look like an August release: the traffic settings still carry their first dates, August 14 and 17. The rollout setting named old branches. August versions stay listed with no visitors. This is the likely cause of the mistake. The ArcGIS addresses it called missing are present in the serving build.
 
-## Verified and resolved, one part waiting to go live
+## Verified and resolved
 
 | Finding | What was done |
 | --- | --- |
 | Automatic rollouts followed old branches. A push to one would have replaced the public site with August code | Turned off on both websites. Traffic unchanged |
 | Six functions ran code from November 30 to December 15. The publisher lacked its own check that the reviewer is independent. Review itself always enforced it, and no approved record breaks the rule | Deployed |
-| A visit whose automatic check failed was put back to submitted, which started the check again, without end if the fault lasted | **Merged in #106, not live yet.** It waits for the owner's yes to deploy `validateSubmittedObservation`. The fault has not happened in the last 30 days |
+| A visit whose automatic check failed was put back to submitted, which started the check again, without end if the fault lasted | Fixed and live since 06:12 UTC, revision `validatesubmittedobservation-00011-boz`. Retries stop after one hour. Tests added. The fault had not happened in the 30 days before |
 | No way to see what is live | `scripts/ops/live_state.mjs`, `/release.json` on each site from the next release, `scripts/ops/release_app.sh` |
 | Monitoring did not notice lost public records | The six-hourly check now fails below 5 sites, 103 visits, 968 readings |
 
