@@ -90,6 +90,30 @@ test('lab access needs a verified email, an active profile and the explicit gran
   await assertFails(getDoc(doc(as('lab', { email_verified: true }), 'users/vol')));
 });
 
+test('lab samples, their history and held import rows: the lab reads, volunteers do not, and no client writes', async () => {
+  await seed('users/lab', { active: true, role: 'COLLECTOR', lab_access: true });
+  await seed('users/vol', { active: true, role: 'COLLECTOR', lab_access: false });
+  await seed('users/boss', { active: true, role: 'QC_REVIEWER' });
+  await seed('users/paused', { active: false, role: 'COLLECTOR', lab_access: true });
+  const paths = ['labSamples/s1', 'labSamples/s1/history/h1', 'importHolds/h1'];
+  for (const p of paths) await seed(p, { open: true, assigned_to: 'vol' });
+  await seed('labSampleCodes/c1', { sample_id: 's1' });
+  const verified = { email_verified: true };
+  for (const p of paths) {
+    await assertSucceeds(getDoc(doc(as('lab', verified), p)));
+    await assertSucceeds(getDoc(doc(as('boss', { ...verified, role: 'QC_REVIEWER' }), p)));
+    for (const [uid, claims] of [['vol', verified], ['paused', verified], ['lab', { email_verified: false }], ['vol', { ...verified, role: 'QC_REVIEWER' }]]) await assertFails(getDoc(doc(as(uid, claims), p)));
+    await assertFails(getDoc(doc(env.unauthenticatedContext().firestore(), p)));
+    for (const [uid, claims] of [['lab', verified], ['boss', { ...verified, role: 'QC_REVIEWER' }]]) {
+      await assertFails(updateDoc(doc(as(uid, claims), p), { open: false }));
+      await assertFails(deleteDoc(doc(as(uid, claims), p)));
+    }
+  }
+  await assertSucceeds(getDocs(query(collection(as('lab', verified), 'labSamples'), where('open', '==', true))));
+  await assertFails(getDocs(query(collection(as('vol', verified), 'labSamples'), where('assigned_to', '==', 'vol'))));
+  await assertFails(getDoc(doc(as('lab', verified), 'labSampleCodes/c1')));
+});
+
 test('no client can write membership, invitations, receipts, audit, draft history or publication state', async () => {
   const admin = as('admin', { role: 'ADMIN', email_verified: true });
   await seed('users/admin', { active: true, role: 'ADMIN' });

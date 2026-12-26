@@ -10,7 +10,7 @@ import { collection, documentId, limit, onSnapshot, orderBy, query, where, type 
 import { clientDb } from '@/lib/firebase-client';
 import type { Visit } from './model';
 
-export const WINDOW = 500, OPEN_LIMIT = 2000;
+export const WINDOW = 200, OPEN_LIMIT = 2000;
 const UNFINISHED = ['DRAFT', 'NEEDS_CORRECTION', 'SUBMITTED', 'RESUBMITTED', 'VALIDATING', 'PENDING_REVIEW', 'APPROVED', 'PUBLISHING', 'PUBLISH_FAILED', 'REJECTED'];
 
 export function useVisits({ ready, siteId, wanted }: { ready: boolean; siteId: string; wanted: string[] }) {
