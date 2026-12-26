@@ -44,7 +44,7 @@ async function main() {
   const end = new Date();
   const start = new Date(end - DAYS * 864e5);
   const series = async (metric, aligner, reducer, groupBy) => (await call('monitoring.googleapis.com', `/v3/projects/${PROJECT}/timeSeries`, {
-    filter: `metric.type="${metric}"`, 'interval.startTime': start.toISOString(), 'interval.endTime': end.toISOString(),
+    filter: `metric.type="${metric}"${metric.startsWith('run.') ? ' AND resource.type="cloud_run_revision"' : ''}`, 'interval.startTime': start.toISOString(), 'interval.endTime': end.toISOString(),
     'aggregation.alignmentPeriod': `${DAYS * 86400}s`, 'aggregation.perSeriesAligner': aligner,
     'aggregation.crossSeriesReducer': reducer, 'aggregation.groupByFields': groupBy,
   })).timeSeries ?? [];
@@ -74,5 +74,5 @@ async function main() {
 }
 
 if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
-  main().catch((error) => { console.error(redact(error.message)); process.exitCode = 1; });
+  main().catch((error) => { console.error(redact(error.context?.body?.error?.message ?? error.message)); process.exitCode = 1; });
 }
