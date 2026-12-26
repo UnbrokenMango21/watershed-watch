@@ -19,7 +19,7 @@ d=set(d,'wst-button-tertiary-color','var(--wst-accent-1-color)');
 wr(S+'global/themes/theme.css',d+m);
 // header
 const H=S+'global/components/Header_mb7ogqqn/'; let h=rd(H+'structure.jsx');
-if(!h.includes('/icons/logo.svg')&&!/logo-done/.test(h)){ h=h.replace(/svgId=\{svg\([\s\S]*?\n\s*\)\}/,"svgId={svg('/icons/logo.svg', '/icons/logo.svg')}").replace(/\n\s*image=\{\{\s*name: 'Logo Component2[\s\S]*?\n\s{20}\}\}/,'').replace("'Homepage'","'Watershed Watch home'"); wr(H+'structure.jsx',h);}
+if(!h.includes('85ec4c056f7a46d4932787bb6d81b96f')&&!/logo-done/.test(h)){ h=h.replace(/svgId=\{svg\([\s\S]*?\n\s*\)\}/,"svgId={svg('/icons/logo.svg', '/icons/logo.svg')}").replace(/\n\s*image=\{\{\s*name: 'Logo Component2[\s\S]*?\n\s{20}\}\}/,'').replace("'Homepage'","'Watershed Watch home'"); wr(H+'structure.jsx',h);}
 let l=rd(H+'layout.css'); const q=l.indexOf('@media'); let ld=l.slice(0,q), lm=l.slice(q);
 const rule=(s,c,e)=>s.replace(new RegExp('(\\.'+c+' \\{)([^}]*)'),(_,a,b)=>{for(const [k,v] of Object.entries(e)) b=b.replace(new RegExp('(\\n\\s*'+k+':)[^;\\n]*;?'),(_,x)=>x+' '+v+';'); return a+b});
 ld=rule(ld,'comp-mvjn9k3a',{'width':'14.6%','aspect-ratio':'1 / 0.20457','margin-top':'--spx(20)','margin-bottom':'--spx(20)','margin-left':'--spx(72)'});

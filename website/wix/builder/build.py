@@ -17,6 +17,9 @@ P = lambda *x: ''.join(f'<p>{t}</p>' for t in x)
 SHADOW = '0px 18px 44px 0px rgba(7,25,27,0.28)'
 PHONE = '900 / 1957'
 
+def svgid(f):
+    i = IDS.get(f)
+    return f"svgId={{svg(media.getShapeUrl('wix:image://v1/{i}').url, '{i}')}}" if i else f"svgId={{svg('/icons/{f}', '/icons/{f}')}}"
 def copy(b, c, head, body, d, m, hs='heading-2', tag='h2', extra=None, on=None, gap=18):
     """A heading, its text and at most one action, in one box."""
     kids = [b.text(c+'-t', f'<{tag}>{head}</{tag}>', hs, stk(n=1, b=gap), sm(n=1, b=14), color=on)]
@@ -61,7 +64,7 @@ def home():
     p.section('kit-s', p.ic('kit-ic', kids, 'min-content min-content 1fr', p.bg('kit-bg', LIME), (124,72,120,72), (0,24,64,24), rowsm='min-content min-content min-content 1fr'))
     # 5. The lab and the second person. The section edge is a stream channel in cross-section.
     p.lay('edge', {**put('112.68%', row=1, l=-72), 'height':'auto', 'aspect-ratio':'1280 / 132'}, {**pm('114.04%', row=1, l=-24), 'height':'auto', 'aspect-ratio':'1280 / 210'}); p.sty('.edge', {'--opacity': 1})
-    kids = ['<SvgImage id="edge" className="edge" displayMode={"stretch"} decorative={true} svgId={svg(\'/icons/channel.svg\', \'/icons/channel.svg\')} />',
+    kids = ['<SvgImage id="edge" className="edge" displayMode={"stretch"} decorative={true} '+svgid('channel.svg')+' />',
         copy(p, 'lab', 'Then to the lab', P('Nitrate, phosphate, sulfate, chloride and sediment take longer. Each result goes back to the visit it came from.'), put('31%', row=2, t=92), pm(row=2, t=52, b=32), on=LIME),
         p.image('lab-i', 'sheet', put('70%', row=2, h='end', r=-110, t=76), pm('160%', row=3), '2488 / 1244', radius=8, shadow=SHADOW),
         p.image('rev-i', 'panel', put('29%', row=3, l=96, t=104), pm('80%', row=5, h='center'), '1260 / 2040', radius=12, shadow=SHADOW),
@@ -107,7 +110,7 @@ def research():
     T = [('Nutrients and sediment','How nitrogen, phosphorus and soil move through a stream, and how much the stream takes up along the way.'),('Conservation practices','What streamside trees, rebuilt banks and other farm and town practices do for water, soil and wildlife.'),('Land use and climate','How the way we use land, and a changing climate, shape the water downstream.'),('People','Outreach and citizen science, so people can look after the watershed they live in.')]
     kids = [p.text('th-t', '<h2>What the lab studies</h2>', 'heading-2', put('30%', row=1, span=4), pm(row=1, b=26))]
     for i,(h,t) in enumerate(T):
-        c = f'th{i}'; ic = p.ic(c+'-ic', [p.text(c+'-t', f'<h3>{h}</h3>', 'heading-5', put('36%'), pm(row=1, b=6)), p.text(c+'-p', f'<p>{t}</p>', 'paragraph-1', put('58%', h='end'), {**pm(row=2),'max-width':'620px'})], '1fr', None, (26,0,30,0), (18,0,22,0), rowsm='min-content 1fr', section=False); rule(p, c)
+        c = f'th{i}'; ic = p.ic(c+'-ic', [p.text(c+'-t', f'<h3>{h}</h3>', 'heading-5', put('36%'), pm(row=1, b=6)), p.text(c+'-p', f'<p>{t}</p>', 'paragraph-1', put('58%', h='end'), {**pm(row=2),'max-width':'620px'})], '1fr', None, (26,0,30,0), (18,0,22,0), rowsm='min-content 1fr', section=False); rule(p, c+'-ic')
         kids.append(p.box(c, ic, put('62%', row=i+1, h='end'), pm(row=i+2)))
     p.section('themes', p.ic('themes-ic', kids, 'min-content '*3+'1fr', p.bg('themes-bg', LIME), (110,72,104,72), (60,24,48,24), rowsm='min-content '*4+'1fr'))
     # Method
@@ -148,7 +151,7 @@ def prose(p, blocks, bg=LIME, c='bl', sec='body'):
     kids, n = [], len(blocks)
     for i,(h,t) in enumerate(blocks):
         k = f'{c}{i}'
-        ic = p.ic(k+'-ic', [p.text(k+'-t', f'<h2>{h}</h2>', 'heading-4', put('32%'), pm(row=1, b=10)), p.text(k+'-p', t, 'paragraph-1', put('62%', h='end'), {**pm(row=2),'max-width':'620px'})], '1fr', None, (34,0,44,0), (24,0,30,0), rowsm='min-content 1fr', section=False); rule(p, k)
+        ic = p.ic(k+'-ic', [p.text(k+'-t', f'<h2>{h}</h2>', 'heading-4', put('32%'), pm(row=1, b=10)), p.text(k+'-p', t, 'paragraph-1', put('62%', h='end'), {**pm(row=2),'max-width':'620px'})], '1fr', None, (34,0,44,0), (24,0,30,0), rowsm='min-content 1fr', section=False); rule(p, k+'-ic')
         kids.append(p.box(k, ic, put(row=i+1), pm(row=i+1)))
     p.section(sec, p.ic(sec+'-ic', kids, 'min-content '*(n-1)+'1fr', p.bg(sec+'-bg',bg), (72,72,84,72), (32,24,40,24)))
 PG = lambda *x: '<p>&nbsp;</p>'.join(f'<p>{t}</p>' for t in x)
@@ -201,6 +204,7 @@ def structure(p):
     for x in provs: imp += [f"import {{ CmsProvider_{x} }} from '@origami-wrappers/companionApp/cmsprovider_{x.lower()}'", f"import {{ useCmsContext as use{x} }} from '@origami-wrappers/companionApp/cmsprovider_{x.lower()}'"]
     rt = (['callback','ctx','fn','textEnum'] if provs else []) + (['svg'] if 'svg(' in body else [])
     if rt: imp.append(f"import {{ {', '.join(rt)} }} from '@wix/origami-runtime'")
+    if 'media.getShapeUrl' in body: imp.append("import { media } from '@wix/sdk'")
     if 'textToRichText' in body: imp.append("import { textToRichText } from '@origami-wrappers/viewer_core_services/datatypeconversions'")
     bgd = lambda x: {'custom':True,'ref':{'type':'BackgroundMedia','color':'{color_11}','alignType':'top','fittingType':'fill','scrollType':'fixed',**x},'isPreset':True}
     data = {'type':'Page','id':p.pid,'title':p.title,'hideTitle':True,'icon':'','descriptionSEO':p.seo[1],'metaKeywordsSEO':'','pageTitleSEO':p.seo[0],'hidePage':False,'underConstruction':False,'tpaApplicationId':0,'pageSecurity':{'requireLogin':False},'pageBackgrounds':{'desktop':bgd({}),'mobile':{**bgd({'colorOverlay':'','colorOverlayOpacity':0}),'mediaSizing':'viewport'}},'translationData':{'uriSEOTranslated':False},'ignoreBottomBottomAnchors':True,'ogImage':''}
