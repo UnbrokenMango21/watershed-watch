@@ -203,7 +203,7 @@ async function openVisit(tx, record) {
 async function changeLog(tx, db, record) {
   const { parent, revisions } = record;
   const ref = db.collection('submissions').doc(parent.submission_id);
-  const images = (await tx.get(ref.collection('draftHistory').orderBy('saved_at', 'desc').limit(150))).docs.map((d) => d.data()).reverse();
+  const images = (await tx.get(ref.collection('draftHistory').orderBy('saved_at', 'desc').limit(150))).docs.sort((a, b) => a.createTime.toMillis() - b.createTime.toMillis()).map((d) => d.data());
   const latest = new Map();
   for (const current of revisions.docs) latest.set(current.id, editable(current.data(), (await tx.get(current.ref.collection('measurements'))).docs.map((m) => m.data())));
   // The save that starts a correction has no before-image of its own: the revision it corrects is one.
