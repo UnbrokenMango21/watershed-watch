@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { checkViewMetadata, loadConfig, PAGES, pageMatches } from '../../scripts/ops/public_monitor.mjs';
+import { checkViewMetadata, countProblem, loadConfig, PAGES, pageMatches } from '../../scripts/ops/public_monitor.mjs';
 
 const { views, neverPublic } = loadConfig();
 
@@ -55,4 +55,11 @@ test('the Collector check accepts the title this checkout builds and the one liv
   assert.ok(pageMatches('<title>Field observations | Watershed Watch</title>', expect));
   assert.equal(pageMatches('<title>Watershed Watch | Research workspace</title>', expect), false);
   assert.equal(pageMatches('<title>404</title>', 'Watershed Watch'), false);
+});
+
+test('fewer published records than the verified baseline fails, and growth passes', () => {
+  assert.equal(countProblem('sites', 5), null);
+  assert.equal(countProblem('observations', 140), null);
+  assert.match(countProblem('measurements', 967), /Only 967 records, expected at least 968/);
+  assert.match(countProblem('unknown', 5), /No expected count/);
 });

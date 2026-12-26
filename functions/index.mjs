@@ -45,9 +45,20 @@ const publisherConfigured = process.env.FUNCTIONS_EMULATOR !== 'true'
 const ARCGIS_OAUTH_CLIENT_ID = publisherConfigured ? defineSecret('ARCGIS_OAUTH_CLIENT_ID') : null;
 const ARCGIS_OAUTH_CLIENT_SECRET = publisherConfigured ? defineSecret('ARCGIS_OAUTH_CLIENT_SECRET') : null;
 
+// A brief outage must not leave a submission waiting forever, so a failed check is tried again. It stops after
+// an hour: by then the cause is not brief, the record is back in its submitted state and the log says so.
+const VALIDATION_RETRY_MS = 60 * 60 * 1000;
+export function validationExpired(eventTime, now = Date.now()) {
+  const started = Date.parse(eventTime ?? '');
+  return Number.isFinite(started) && now - started > VALIDATION_RETRY_MS;
+}
+
 export async function handleSubmissionStatusChange({ before, after, submissionId, db = getFirestore() }) {
   if (!after || !submissionId) return { skipped: 'missing-event-data' };
   if (!CLAIMABLE.has(after.status) || before?.status === after.status) return { skipped: 'not-newly-submitted' };
+  // After a failure the server itself puts the record back to submitted. That is not a new submission: without
+  // this line a lasting fault would start the check again, without end. The function's own retry handles it.
+  if (before?.status === 'VALIDATING') return { skipped: 'released-after-failure' };
 
   try {
     return await runValidationForSubmission({ db, Timestamp, submissionId });
@@ -208,9 +219,14 @@ export const validateSubmittedObservation = onDocumentUpdated(
     timeoutSeconds: 120,
     memory: '512MiB',
     maxInstances: 10,
+    retry: true,
   },
   async (event) => {
     const submissionId = event.params.submissionId;
+    if (validationExpired(event.time)) {
+      logger.error('Observation validation gave up after an hour of retries', { submissionId });
+      return { skipped: 'retry-window-passed' };
+    }
     const result = await handleSubmissionStatusChange({
       before: event.data?.before.data(),
       after: event.data?.after.data(),
