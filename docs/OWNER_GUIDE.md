@@ -12,8 +12,8 @@ For the lab member who takes over. No programming needed for anything on this pa
 
 | Job | Where |
 | --- | --- |
-| Change words or photos on the website | Wix, open the site, Edit site, then Publish |
-| Add a publication, project, photograph or update | Wix, CMS, pick the collection, add an item |
+| Change words or photos on the website | Wix, then Publish. [Website guide](WEBSITE_GUIDE.md) |
+| Add a publication, project or photograph | Wix, CMS, pick the collection, add a row |
 | Add a lab workbook | Workspace, Data, Import. Good rows become drafts. Held rows say why |
 | Give someone access | Workspace, People. Choose a level. If their email never arrives, confirm them there |
 | Take someone's access away | Workspace, People. Set them to Volunteer. They keep only their own phone visits. Closing an account completely needs a developer |
