@@ -21,10 +21,10 @@ PHONE = '900 / 1957'
 def svgid(f):
     i = IDS.get(f)
     return f"svgId={{svg(media.getShapeUrl('wix:image://v1/{i}').url, '{i}')}}" if i else f"svgId={{svg('/icons/{f}', '/icons/{f}')}}"
-def copy(b, c, head, body, d, m, hs='heading-2', tag='h2', extra=None, on=None, gap=18):
+def copy(b, c, head, body, d, m, hs='heading-2', tag='h2', extra=None, on=None, gap=18, pw='100%'):
     """A heading, its text and at most one action, in one box."""
     kids = [b.text(c+'-t', f'<{tag}>{head}</{tag}>', hs, stk(n=1, b=gap), sm(n=1, b=14), color=on)]
-    if body: kids.append(b.text(c+'-p', body, 'paragraph-1', stk(n=2, b=28 if extra else 0), sm(n=2, b=24 if extra else 0), color=on))
+    if body: kids.append(b.text(c+'-p', body, 'paragraph-1', stk(pw, n=2, b=28 if extra else 0), sm(n=2, b=24 if extra else 0), color=on))
     if extra: kids.append(extra)
     return b.box(c, b.ic(c+'-in', kids, '1fr', None, (0,0,0,0), (0,0,0,0), section=False, stack=True), d, m)
 def cap(p, c, t, d, m, on=None): return p.text(c, f'<p>{t}</p>', 'paragraph-3', d, m, color=on or MUTED)
@@ -58,7 +58,7 @@ def home():
     p.section('flow', p.ic('flow-ic', [p.box('flow-copy', inner, put(v='end'), pm(v='end'))], '1fr', p.bg('flow-photo', '#0A1F1E', 'wading', focal=(50,34)), (0,0,0,0), (0,0,0,0)))
     # 4. The sample and the phone
     kids = [p.image('kit-i', 'bottle', put('68.5%', row=1, l=-72, b=0), {**pm('114%', row=1, l=-24, b=32)}, '4 / 3', '1 / 1'),
-            copy(p, 'kit', 'Fill the bottle, log the visit', P('Temperature, pH and oxygen are measured on the spot. The app keeps the visit on the phone until there’s a signal.'), put('47%', row=2, t=48), pm(row=2, b=36), extra=p.text('kit-l', f'<p>{al("/field-app", "How the field app works")}</p>', 'paragraph-2', stk(n=3), sm(n=3), color='var(--wst-accent-1-color)')),
+            copy(p, 'kit', 'Fill the bottle, log the visit', P('Temperature, pH and oxygen are measured on the spot. The app keeps the visit on the phone until there’s a signal.'), put('62%', row=2, t=48), pm(row=2, b=36), pw='76%', extra=p.text('kit-l', f'<p>{al("/field-app", "How the field app works")}</p>', 'paragraph-2', stk(n=3), sm(n=3), color='var(--wst-accent-1-color)')),
             phone(p, 'kit-1', 'i_visit', put('20%', row=1, span=2, h='end', r=300, t=96), pm('46%', row=3, h='start')),
             phone(p, 'kit-2', 'i_status', put('20%', row=1, span=2, h='end', r=24, t=196), pm('46%', row=3, h='end', t=46)),
             cap(p, 'kit-c', 'iPhone app, with practice records.', put('20%', row=1, span=2, h='end', r=24, t=712), pm(row=4, t=18))]

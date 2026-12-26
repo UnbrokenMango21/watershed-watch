@@ -23,7 +23,7 @@ IMG = {k: (IDS.get(f, RAW+f), w, h, a) for k, (f, w, h, a) in {
  'i_review': ('ww-iphone-10-review.jpg',900,1957,'The iPhone app’s last check before a practice visit is sent.'),
  'i_status': ('ww-iphone-11-status.jpg',900,1957,'A practice visit on the iPhone, saved, received and waiting for a reviewer.'),
  'dash': ('ww-dashboard-home.jpg',2600,1444,'The public dashboard, with sampling sites on a map of Central Pennsylvania, a chart of water temperature and the latest readings at one site.'),
- 'chart': ('ww-dashboard-temperature.jpg',1596,1368,'A dashboard chart of water temperature at five sites from February to September 2025. It climbs through spring, peaks in summer and falls again.'),
+ 'chart': ('ww-dashboard-temperature-2.jpg',1596,1368,'A dashboard chart of water temperature at five sites from February to September 2025. It climbs through spring, peaks in summer and falls again.'),
 }.items()}
 IMG['android'] = ('898234_1737c20bea8b4a1bb604837c0e4b542c~mv2.png',1080,2400,'The Android app on a phone, showing a practice water temperature of 11.4 degrees Celsius.')
 IMG['sheet'] = ('898234_d7ebd34c5a8246da9b2c273de5260d38~mv2.png',2488,1244,'The lab spreadsheet, with a row for each practice visit and a column for each measurement.')
