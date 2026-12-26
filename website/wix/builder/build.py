@@ -52,13 +52,13 @@ def home():
             cap(p, 'why-c', 'Farmland below a wooded ridge.', put('31.5%', row=4, h='end', t=12), pm(row=4, t=10))]
     p.section('why', p.ic('why-ic', kids, 'min-content min-content 1fr min-content', p.bg('why-bg', LIME), (132,72,124,72), (72,24,64,24), rowsm='min-content min-content min-content 1fr'), 'Why')
     # 3. The flow
-    inner = p.ic('flow-ic2', [p.text('flow-t', '<h2>How deep, and how fast?</h2>', 'heading-2', {**stk('35%', 1, 16), 'margin-left': '63%'}, sm(n=1, b=12), color=LIME),
-        p.text('flow-p', '<p>A tape, a wading rod and two people in the current. Depth and speed give us the flow, and every other reading makes more sense once we know it.</p>', 'paragraph-1', {**stk('34%', 2), 'margin-left': '63%'}, sm(n=2), color=LIME)], '1fr',
+    inner = p.ic('flow-ic2', [p.text('flow-t', '<h2>How deep, and how fast?</h2>', 'heading-2', {**stk('32%', 1, 16), 'margin-left': '68%'}, sm(n=1, b=12), color=LIME),
+        p.text('flow-p', '<p>A tape, a wading rod and two people in the current. Depth and speed give us the flow, and every other reading makes more sense once we know it.</p>', 'paragraph-1', {**stk('32%', 2), 'margin-left': '68%'}, sm(n=2), color=LIME)], '1fr',
         p.bg('flow-shade', 'transparent', gradient='linear-gradient(90deg, rgba(7,25,27,0) 48%, rgba(7,25,27,0.62) 72%, rgba(7,25,27,0.8) 100%)', mgradient='linear-gradient(180deg, rgba(7,25,27,0) 34%, rgba(7,25,27,0.78) 72%, rgba(7,25,27,0.92) 100%)'), (420,72,84,72), (430,24,44,24), section=False, stack=True)
     p.section('flow', p.ic('flow-ic', [p.box('flow-copy', inner, put(v='end'), pm(v='end'))], '1fr', p.bg('flow-photo', '#0A1F1E', 'wading', focal=(50,34)), (0,0,0,0), (0,0,0,0)))
     # 4. The sample and the phone
     kids = [p.image('kit-i', 'bottle', put('68.5%', row=1, l=-72, b=0), {**pm('114%', row=1, l=-24, b=32)}, '4 / 3', '1 / 1'),
-            copy(p, 'kit', 'Fill the bottle, log the visit', P('Temperature, pH and oxygen are measured on the spot. The app keeps the visit on the phone until there’s a signal.'), put('44%', row=2, t=48), pm(row=2, b=36), extra=p.text('kit-l', f'<p>{al("/field-app", "How the field app works")}</p>', 'paragraph-2', stk(n=3), sm(n=3), color='var(--wst-accent-1-color)')),
+            copy(p, 'kit', 'Fill the bottle, log the visit', P('Temperature, pH and oxygen are measured on the spot. The app keeps the visit on the phone until there’s a signal.'), put('47%', row=2, t=48), pm(row=2, b=36), extra=p.text('kit-l', f'<p>{al("/field-app", "How the field app works")}</p>', 'paragraph-2', stk(n=3), sm(n=3), color='var(--wst-accent-1-color)')),
             phone(p, 'kit-1', 'i_visit', put('20%', row=1, span=2, h='end', r=300, t=96), pm('46%', row=3, h='start')),
             phone(p, 'kit-2', 'i_status', put('20%', row=1, span=2, h='end', r=24, t=196), pm('46%', row=3, h='end', t=46)),
             cap(p, 'kit-c', 'iPhone app, with practice records.', put('20%', row=1, span=2, h='end', r=24, t=712), pm(row=4, t=18))]
@@ -66,7 +66,7 @@ def home():
     # 5. The lab and the second person. The section edge is a stream channel in cross-section.
     p.lay('edge', {**put('112.68%', row=1, l=-72), 'height':'auto', 'aspect-ratio':'1280 / 132'}, {**pm('114.04%', row=1, l=-24), 'height':'auto', 'aspect-ratio':'1280 / 210'}); p.sty('.edge', {'--opacity': 1})
     kids = ['<SvgImage id="edge" className="edge" displayMode={"stretch"} decorative={true} '+svgid('channel.svg')+' />',
-        copy(p, 'lab', 'Back at the lab', P('Nitrate, phosphate, sulfate, chloride and sediment take longer. Each result goes back to the visit it came from.'), put('31%', row=2, t=84), pm(row=2, t=52, b=32), on=LIME),
+        copy(p, 'lab', 'In the lab', P('Nitrate, phosphate, sulfate, chloride and sediment take longer. Each result goes back to the visit it came from.'), put('31%', row=2, t=84), pm(row=2, t=52, b=32), on=LIME),
         p.image('lab-i', 'sheet', put('72%', row=2, span=2, h='end', r=-150, t=76), pm('160%', row=3), '2488 / 1244', radius=8, shadow=SHADOW),
         p.image('rev-i', 'panel', put('24%', row=2, span=2, h='end', r=72, t=270), pm('80%', row=5, h='center'), '1260 / 2040', radius=12, shadow=SHADOW),
         copy(p, 'rev', 'Someone else checks it', P('Whoever collected a visit can’t approve it. A second person looks at every number, and sends it back if something seems off.'), put('31%', row=3, t=64), pm(row=4, t=72, b=32), on=LIME),
@@ -115,12 +115,12 @@ def research():
     # Method
     M = [('At the stream','The team measures temperature, pH, oxygen, conductivity, dissolved solids, depth and flow, and notes the weather and how clear the water is.'),('In the lab','Nitrate, phosphate, sulfate, chloride and sediment come from the bottle. Every result keeps its unit, its method and the time it was analyzed.'),('In review','Someone who didn’t collect or edit the visit approves it, asks for a correction or rejects it. A correction makes a new version. The first one is kept.'),('In public','Approved readings go on the dashboard with their units and sample dates.')]
     kids = [p.image('mt-i', 'meter', put('50%', row=1, span=5, l=-72, v='stretch'), {**pm('114%', row=1, l=-24, b=40)}, '4 / 4.9', '4 / 3'),
-            p.text('mt-t', '<h2>How a reading is made</h2>', 'heading-2', put('46%', row=1, h='end', b=22), pm(row=2, b=18), color=LIME)]
-    for i,(h,t) in enumerate(M): kids.append(copy(p, f'mt{i}', h, P(t), put('46%', row=i+2, h='end', b=26 if i<3 else 0), pm(row=i+3, b=24 if i<3 else 0), hs='heading-5', tag='h3', on=LIME, gap=6))
+            p.text('mt-t', '<h2>How a reading is made</h2>', 'heading-2', put('51%', row=1, h='end', b=22), pm(row=2, b=18), color=LIME)]
+    for i,(h,t) in enumerate(M): kids.append(copy(p, f'mt{i}', h, P(t), put('51%', row=i+2, h='end', b=26 if i<3 else 0), pm(row=i+3, b=24 if i<3 else 0), hs='heading-5', tag='h3', on=LIME, gap=6))
     p.section('method', p.ic('method-ic', kids, 'min-content '*4+'1fr', p.bg('method-bg', POOL), (96,72,96,72), (0,24,56,24), rowsm='min-content '*5+'1fr'))
     # Limits
     kids = [copy(p, 'use', 'What a reading can tell you', P(f'Each reading is one sample from one visit. It shows what the water was like that day, and it isn’t continuous monitoring. It can’t tell you whether a stream is safe to drink from or swim in. For official assessments, see the EPA’s {a("https://mywaterway.epa.gov/","How’s My Waterway")}.'), put('40%', v='center'), pm(row=1, b=40), extra=p.button('use-b', 'See the readings', ext(DASH), stk('max-content', 3), sm('max-content', 3))),
-            p.image('use-i', 'chart', put('56%', h='end', v='center'), pm(row=2), '1548 / 1318', radius=8, shadow=SHADOW, link=ext(DASH)), cap(p, 'use-c', 'Published water temperature readings on the dashboard.', put('56%', row=2, h='end', t=16), pm(row=3, t=12))]
+            p.image('use-i', 'chart', put('56%', h='end', v='center'), pm(row=2), '1596 / 1368', radius=8, shadow=SHADOW, link=ext(DASH)), cap(p, 'use-c', 'Published water temperature readings on the dashboard.', put('56%', row=2, h='end', t=16), pm(row=3, t=12))]
     p.section('limits', p.ic('limits-ic', kids, 'min-content 1fr', p.bg('limits-bg', SILT), (110,72,100,72), (60,24,56,24), rowsm='min-content min-content 1fr'))
     # Projects
     item = p.ic('pj-i', [bound(p,'pj-t','title','heading-5',put('36%'),pm(row=1,b=6),'Project','h3'), bound(p,'pj-s','summary','paragraph-1',put('58%',h='end'),pm(row=2),'What the project looks at.')], '1fr', None, (26,0,28,0), (18,0,20,0), rowsm='min-content 1fr', section=False); rule(p, 'pj-i')

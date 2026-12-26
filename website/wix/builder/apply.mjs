@@ -10,7 +10,7 @@ for(const [k,v] of Object.entries(D)) d=set(d,k,v);
 const font=(w,n,l)=>`normal normal ${w} --spx(${n})/${l}em ${F}`;
 const C='clarendon-w01-medium-692107', fnt=(k,w,n,l,u)=>`normal normal ${w} ${u?n+'px':`--spx(${n})`}/${l}em ${/heading-[1-4]/.test(k)?C:F}`;
 const T={'heading-1':[400,92,1.02,46,1.04],'heading-2':[400,50,1.12,34,1.14],'heading-3':[400,38,1.15,28,1.18],'heading-4':[400,27,1.25,23,1.28],'heading-5':[600,21,1.32,19,1.35],'heading-6':[600,18,1.35,17,1.35],'paragraph-1':[400,19.5,1.52,18,1.52],'paragraph-2':[500,17,1.6,17,1.6],'paragraph-3':[400,14.5,1.5,14.5,1.5]};
-for(const [k,[w,n,l,mn,ml]] of Object.entries(T)){ d=set(d,'wst-'+k+'-font',fnt(k,w,n,l)); m=set(m,'wst-'+k+'-font',fnt(k,w,mn,ml,1)); }
+for(const [k,[w,n,l,mn,ml]] of Object.entries(T)){ d=set(d,'wst-'+k+'-font',fnt(k,w,n,l)); m=set(m,'wst-'+k+'-font',fnt(k,w,mn,ml,k!=='heading-1')); }
 for(const [k,v] of Object.entries({'heading-1':'-0.025em','heading-2':'-0.015em','heading-3':'-0.012em','heading-4':'-0.005em','heading-5':'-0.005em','heading-6':'0em','paragraph-1':'0em','paragraph-2':'0em','paragraph-3':'0em'})) d=set(d,'wst-'+k+'-letter-spacing',v);
 for(const b of ['primary','secondary']){ for(const c of ['top-left','top-right','bottom-left','bottom-right']) d=set(d,`wst-button-${b}-border-${c}-radius`,'2px'); for(const [s,v] of [['top',15],['bottom',15],['left',26],['right',26]]) d=set(d,`wst-button-${b}-padding-${s}`,v+'px'); }
 for(const s of ['left','right','top','bottom']) d=set(d,`wst-button-secondary-border-${s}-width`,'0px');
@@ -24,7 +24,7 @@ let l=rd(H+'layout.css'); const q=l.indexOf('@media'); let ld=l.slice(0,q), lm=l
 const rule=(s,c,e)=>s.replace(new RegExp('(\\.'+c+' \\{)([^}]*)'),(_,a,b)=>{for(const [k,v] of Object.entries(e)) b=b.replace(new RegExp('(\\n\\s*'+k+':)[^;\\n]*;?'),(_,x)=>x+' '+v+';'); return a+b});
 ld=rule(ld,'comp-mvjn9k3a',{'width':'14.6%','aspect-ratio':'1 / 0.20457','margin-top':'--spx(20)','margin-bottom':'--spx(20)','margin-left':'--spx(72)'});
 ld=rule(ld,'comp-mu1byz6d',{'width':'max-content','align-self':'center','margin-top':'--spx(0)','margin-bottom':'--spx(0)','margin-right':'--spx(56)'});
-lm=rule(lm,'comp-mvjn9k3a',{'width':'48%','aspect-ratio':'1 / 0.20457','margin-top':'18px','margin-bottom':'18px'}); lm=rule(lm,'comp-mu1byz6d',{'align-self':'center','margin-top':'0px','margin-bottom':'0px'});
+lm=rule(lm,'comp-mvjn9k3a',{'width':'48%','max-width':'200px','aspect-ratio':'1 / 0.20457','margin-top':'18px','margin-bottom':'18px'}); lm=rule(lm,'comp-mu1byz6d',{'align-self':'center','margin-top':'0px','margin-bottom':'0px'});
 wr(H+'layout.css',ld+lm);
 let s=rd(H+'style.css').replaceAll('var(--wst-base-1-color)','var(--wst-accent-2-color)').replaceAll('var(--wst-base-2-color)','var(--wst-base-1-color)').replaceAll('var(--wst-paragraph-2-color)','var(--wst-base-1-color)').replace(/--overlay-background: #[0-9A-Fa-f]+/g,'--overlay-background: #0B2A2D');
 if(rd(H+'style.css').includes('--overlay-background: #0B2A2D')) s=rd(H+'style.css');
