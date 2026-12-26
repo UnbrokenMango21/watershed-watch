@@ -67,7 +67,7 @@ Checked against live services and code. Plans and evidence: [handover plan](HAND
 | One person owns everything | VERIFIED. OWNER DECISION | Transfer order written |
 | App Check off | VERIFIED. OWNER DECISION | Phones have it, the web does not. Five stages written |
 | No second sign-in step | VERIFIED. OWNER DECISION | Administrators and supervisors first |
-| Failed validation could repeat without end | FIXED in #106 | Not in Gemini's review |
+| Failed validation could repeat without end | TESTED, merged in #106, **not live**. OWNER DECISION | Not in Gemini's review. Deploy only `validateSubmittedObservation`. The Firebase tool asks one question about retries, answer yes. If it asks to delete anything, stop |
 | Function failures and cost | VERIFIED | 203 publisher retries on November 30, all visits published. No others in 30 days |
 | Backup restore, alerts | OWNER DECISION | See the audit |
 | GitHub access list, recovery contacts, budget | BLOCKED | Not readable from here |
