@@ -21,7 +21,7 @@ From the [audit](ENGINEERING_LEDGER.md#audit-against-december-16-december-26-202
 | 11 | Two results for one measurement, and published ND | Engineering, after 5 | Data format change with its own review |
 | 12 | A person tries the workspace with a screen reader | Lab | Findings fixed or recorded |
 
-Six visits returned in August have had no change since. The lab decides whether to finish or close them.
+Six visits have not moved since August: two resubmitted, one submitted and three approved. The lab decides whether to finish or close them.
 
 ## What the team can use
 
