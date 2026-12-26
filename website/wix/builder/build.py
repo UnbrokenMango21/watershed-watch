@@ -188,7 +188,7 @@ def accessibility():
     prose(p, [('The map', PG('Every site on the map is also in a list beside it, so you never need the map to find a reading.')),
         ('Charts', PG('Choose Table to read any chart as a table. Each site has its own shape as well as its own color. In a chart, the arrow keys move through it one reading at a time. You can also download the numbers.')),
         ('Photographs and screens', PG('Each one has a text description. No video or sound plays by itself.')),
-        ('What we haven’t checked', PG('We test with automatic tools and by keyboard. Nobody has yet done a full review with a screen reader, so we don’t claim to meet every requirement.')),
+        ('What we haven’t checked', PG('We test with automatic tools and check the menus from a keyboard. Nobody has yet done a full review with a screen reader, so we don’t claim to meet every requirement.')),
         ('Tell us', PG(f'If something doesn’t work for you, contact {a(LAB,"the lab")}. Say which page you were on and what you were trying to do.'))])
     return p
 
