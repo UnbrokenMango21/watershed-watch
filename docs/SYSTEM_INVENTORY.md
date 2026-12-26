@@ -17,6 +17,7 @@ Firestore holds the record. ArcGIS holds only approved copies. The public site c
 | Wix website | Wix Studio, "Watershed Watch" | New public pages, edited in Wix. Not published. Holds no research data |
 | iPhone app | `Phone App/iPhone App/` | Next build 22 |
 | Android app | `Phone App/Android App/` | Next build 10003 |
+| Oldest supported phone build | `firebase/remoteconfig.template.json` | Prepared, not published. [Versions](HANDOVER_PLAN.md#2-phone-versions-and-data-formats) |
 | Server functions | `functions/index.mjs`, code in `profile/`, `validation/`, `publication/` | The only place roles and reviews are enforced, with the rules |
 | Database rules | `firebase/firestore.rules` | Refuse anything the functions do not allow |
 | Research database | Firestore `(default)` | Weekly backups, deletion protection |
@@ -28,7 +29,7 @@ Firestore holds the record. ArcGIS holds only approved copies. The public site c
 
 ## Collections
 
-`users`, `reviewerDisplayProfiles`, `reviewerAccessRequests`, `siteCatalog`, `siteCoordinateProposals`, and `submissions` with `revisions` (`measurements`, `attachments`, `validationFlags`), `audit`, `messages` and `internalNotes`. Anything else is refused.
+`users`, `reviewerDisplayProfiles`, `reviewerAccessRequests`, `siteCatalog`, `siteCoordinateProposals`, and `submissions` with `revisions` (`measurements`, `attachments`, `validationFlags`), `audit`, `messages` and `internalNotes`. The server also keeps `identityAudit`, invitations and `publicationSiteLocks`. Clients are refused everything not named in the rules.
 
 ## Who can do what
 

@@ -55,6 +55,23 @@ An outside review by Gemini said both websites still served August builds. They 
 
 **To undo.** Redeploy the affected part from `f965901`, the December 16 release. Functions and rules go back together. Never touch records to undo a release.
 
+## Second Gemini review, December 26, 2026
+
+Checked against live services and code. Plans and evidence: [handover plan](HANDOVER_PLAN.md).
+
+| Finding | Status | Result |
+| --- | --- | --- |
+| Websites locked to August | VERIFIED, wrong | Both serve the December 25 build of `41896af` |
+| Older phone formats are rejected | VERIFIED, wrong | 0.1.0, 0.2.0 and 0.3.0 are accepted. Only corrections from old builds are refused |
+| No minimum version | TESTED | Update notice in both apps, draft #107. Needs Remote Config turned on |
+| One person owns everything | VERIFIED. OWNER DECISION | Transfer order written |
+| App Check off | VERIFIED. OWNER DECISION | Phones have it, the web does not. Five stages written |
+| No second sign-in step | VERIFIED. OWNER DECISION | Administrators and supervisors first |
+| Failed validation could repeat without end | FIXED in #106 | Not in Gemini's review |
+| Function failures and cost | VERIFIED | 203 publisher retries on November 30, all visits published. No others in 30 days |
+| Backup restore, alerts | OWNER DECISION | See the audit |
+| GitHub access list, recovery contacts, budget | BLOCKED | Not readable from here |
+
 ## Open decisions
 
 1. What a negative sediment result means: reject, keep with a note, or treat as below detection.

@@ -22,7 +22,7 @@ For the lab member who takes over. No programming needed for anything on this pa
 
 ## Accounts that keep it running
 
-Each needs an owner who stays after Parth graduates, and a second person who can get in.
+Each needs an owner who stays after Parth graduates, and a second person who can get in. The order for handing them over is in the [handover plan](HANDOVER_PLAN.md).
 
 | Service | What stops without it |
 | --- | --- |
