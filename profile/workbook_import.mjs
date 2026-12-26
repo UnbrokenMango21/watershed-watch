@@ -50,9 +50,9 @@ export async function catalogSites(db) {
 }
 
 /** Distinct (workbook site ID, site name) pairs with their row counts, in first-seen order. */
-export function workbookSites(rows) {
+export function workbookSites(rows, columns = {}) {
   const [header, ...body] = rows;
-  const { mapping } = mapColumns(header ?? []);
+  const { mapping } = mapColumns(header ?? [], columns);
   let idCol = -1; let nameCol = -1;
   for (const [index, spec] of mapping) { if (spec.key === 'site_id') idCol = index; if (spec.key === 'site_name') nameCol = index; }
   const found = new Map();

@@ -628,6 +628,21 @@ service cloud.firestore {
       }
     }
 
+    // Laboratory samples, their history and held import rows. Read by the lab, written only by the server.
+    match /labSamples/{sampleId} {
+      allow read: if labMember() || isReviewer() || isAdmin();
+      allow write: if false;
+      match /history/{entryId} {
+        allow read: if labMember() || isReviewer() || isAdmin();
+        allow write: if false;
+      }
+    }
+
+    match /importHolds/{rowId} {
+      allow read: if labMember() || isReviewer() || isAdmin();
+      allow write: if false;
+    }
+
     match /submissions/{submissionId} {
       allow create: if signedIn()
         && notPaused()

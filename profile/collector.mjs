@@ -6,6 +6,7 @@ import { editScience, editable, eastern, formConfig, fail, only, text } from './
 import { checkDay, visitDay } from '../workbook/visits.mjs';
 import { collectorImport } from './collector_import.mjs';
 import { sheetWorkbook } from './sheet_workbook.mjs';
+import { createLab } from './lab.mjs';
 
 const allowedStates = new Set(['DRAFT', 'NEEDS_CORRECTION', 'PUBLISHED']);
 const denied = () => fail('This observation is unavailable to this account.', 'permission-denied');
@@ -194,7 +195,7 @@ async function openVisit(tx, record) {
   };
 }
 
-async function saveVisit({ tx, db, account, data, now }) {
+async function saveVisit({ tx, db, account, data, now, links = {}, editors = [] }) {
   const uid = account.uid;
   const ref = db.collection('submissions').doc(id(data.id));
   const old = await readVisit(tx, ref);
@@ -223,7 +224,7 @@ async function saveVisit({ tx, db, account, data, now }) {
     });
   }
   const changes = submitting ? {} : data.changes;
-  const { revision, measurements } = editScience({ base, readings, changes, site, now, submitting });
+  const { revision, measurements } = editScience({ base, readings, changes, site, now, submitting, links });
   if (revision.revision_no !== (parent.status === 'DRAFT' ? 1 : parent.current_revision_no + 1)) conflict();
   if (visitDay(revision.collected_at) !== visitDay(parent.latest_collected_at) || submitting) {
     const reserve = await checkDay(tx, db, site.site_id, revision.collected_at, ref.id);
@@ -270,7 +271,7 @@ async function saveVisit({ tx, db, account, data, now }) {
     // Server-owned and never cleared: the phone rules refuse any later write to this visit, also
     // after submit clears the temporary desktop lock and a reviewer returns it for correction.
     web_owned: true,
-    science_editors: [...new Set([...(parent.science_editors ?? []), uid])],
+    science_editors: [...new Set([...(parent.science_editors ?? []), uid, ...editors])],
     ...(submitting || parent.status === 'DRAFT' ? { latest_collected_at: revision.collected_at } : {}),
   };
   if (submitting)
@@ -309,10 +310,13 @@ async function saveVisit({ tx, db, account, data, now }) {
   return { id: ref.id, status };
 }
 
+const lab = createLab({ siteFor, readVisit, saveVisit, id });
+
 export async function collectorWorkspace({ db, auth, uid, data, now = new Date() }) {
   const account = await currentAccount(auth, uid);
   if (!data || typeof data.action !== 'string') fail('Choose an action.');
   const accessFor = (tx) => permissions(tx, db, account);
+  if (data.action.startsWith('lab.')) return lab({ db, auth, account, data, now, accessFor });
   if (data.action === 'import') {
     await db.runTransaction(accessFor);
     return collectorImport({ db, uid, data, now, accessFor, createDraft, siteFor });

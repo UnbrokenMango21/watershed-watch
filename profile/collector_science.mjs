@@ -118,6 +118,7 @@ export function editable(rev, measurements) {
       analyzed: eastern(m.analyzed_at),
       exception: m.field_exception_reason ?? '',
       notes: m.notes ?? '',
+      ...(m.lab_sample_id ? { sample: m.lab_sample_id } : {}),
     };
   }
   return data;
@@ -132,7 +133,7 @@ function temperature(rev, prefix) {
   if (n == null) rev[prefix + 'temp_entered_unit'] = null;
   if (!prefix) rev.temp_f = c == null ? null : unit === 'F' ? n : (c * 9) / 5 + 32;
 }
-export function editScience({ base, readings, changes, site, now, submitting = false }) {
+export function editScience({ base, readings, changes, site, now, submitting = false, links = {} }) {
   only(changes, [...fields, 'collected', 'readings']);
   const rev = { ...base };
   const legacy = base.schema_version === '0.2.0';
@@ -210,7 +211,7 @@ export function editScience({ base, readings, changes, site, now, submitting = f
       byCode.delete(code);
       continue;
     }
-    only(entry, ['value', 'unit', 'method', 'instrument', 'stage', 'analyzed', 'exception', 'notes']);
+    only(entry, ['value', 'unit', 'method', 'instrument', 'stage', 'analyzed', 'exception', 'notes', 'sample']);
     if (p.retired && !previous && !legacy) fail('ORP is retired for new observations.');
     const value = number(entry.value, p.name);
     if (value == null || !p.units.includes(entry.unit)) fail('Check the value and unit for ' + p.name + '.');
@@ -223,8 +224,15 @@ export function editScience({ base, readings, changes, site, now, submitting = f
     const exception = text(entry.exception, 1000);
     if (exception && (!p.lab || stage !== 'FIELD'))
       fail('A field exception applies only to a lab result measured in the field.');
+    // A result typed over by hand no longer speaks for the lab sample it came from.
+    const kept = { ...previous };
+    if (previous && (previous.entered_value !== value || previous.entered_unit_code !== entry.unit)) {
+      delete kept.lab_sample_id;
+      delete kept.lab_result_id;
+    }
     const m = {
-      ...previous,
+      ...kept,
+      ...links[code],
       measurement_id: previous?.measurement_id ?? randomUUID(),
       parameter_code: code,
       display_name: p.name,

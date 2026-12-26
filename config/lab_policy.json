@@ -1,0 +1,29 @@
+{
+  "about": "Open scientific decisions the lab workspace must not make by itself. While a decision is null, the rule beside it applies: nothing is converted, dropped or published on a guess. Changing a rule needs the lab's decision in writing, a code review and a test.",
+  "negativeResults": {
+    "question": "What does a negative result mean, above all for sediment: reject, keep with a note, or below detection?",
+    "decision": null,
+    "rule": "HOLD",
+    "exceptParameters": ["ORP_MV"]
+  },
+  "notDetected": {
+    "question": "What do ND and a stated detection limit mean for means, charts and publication?",
+    "decision": null,
+    "rule": "NOTE_ONLY"
+  },
+  "belowStatedLimit": {
+    "question": "Is a number under the method's stated detection limit a result?",
+    "decision": null,
+    "rule": "HOLD"
+  },
+  "replicates": {
+    "question": "Which replicate, or which average, represents the sample?",
+    "decision": null,
+    "rule": "PERSON_CHOOSES_ONE"
+  },
+  "fieldAndLab": {
+    "question": "When a visit has a field reading and a lab result for the same measurement, which one is published?",
+    "decision": null,
+    "rule": "FIELD_READING_STAYS"
+  }
+}
