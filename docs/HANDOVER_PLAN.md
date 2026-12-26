@@ -62,7 +62,7 @@ Turning on enforcement today would lock out every person on the web.
 | Stage | What | Go on when |
 | --- | --- | --- |
 | 1 | Turn on the service. Register both apps and the workspace. Enforce nothing | Registration shows for all three |
-| 2 | Add the web part, and send the App Check header on the iPhone's direct server calls, which it lacks today | Tests pass, builds are out |
+| 2 | Add the web part, and send the App Check header on the iPhone's direct server calls, which it lacks today. Add Apple's App Attest capability, also missing, and make a new signing profile | Tests pass, builds are out |
 | 3 | Watch for four weeks, including a real field week | Nearly all requests are verified, and the rest are explained |
 | 4 | Enforce on the database | No one reports a refusal for a week |
 | 5 | Enforce on functions | As above |
