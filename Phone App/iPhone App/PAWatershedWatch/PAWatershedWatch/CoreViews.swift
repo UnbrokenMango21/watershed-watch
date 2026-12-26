@@ -94,6 +94,7 @@ struct SavedVisitsPanel: View {
             if visit.fieldCollected || state == .onWeb {
                 DeliveryLine(state: state, message: model.deliveryMessage(for: visit.id))
             }
+            if state == .ready || state == .onWeb { SavedVisitBottles(submissionID: visit.id) }
             HStack(spacing: 20) {
                 if state != .onWeb {
                     Button("Resume · Step \(visit.currentStep) of 6") { model.openVisit(visit.id) }
@@ -111,6 +112,19 @@ struct SavedVisitsPanel: View {
         }
         .padding(FieldTheme.m)
         .frame(maxWidth: .infinity, alignment: .leading)
+    }
+}
+
+/// The same bottle list for a visit that is still open on this phone.
+private struct SavedVisitBottles: View {
+    let submissionID: UUID
+    @State private var bottles: [LabBottle] = []
+
+    var body: some View {
+        VStack(alignment: .leading) {
+            if !bottles.isEmpty { LabBottlesSection(bottles: bottles) }
+        }
+        .labBottles(of: submissionID, into: $bottles)
     }
 }
 

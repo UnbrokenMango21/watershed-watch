@@ -54,6 +54,20 @@ const SHORT = {
   DISCHARGE_M3_S: 'Discharge',
 };
 
+export const PINNED_COLUMNS = ['site', 'collected'];
+const LAB_VIEW = new Set(['lab_analyzed', 'lab_method', 'collection_stage', 'field_notes_original', 'revision_note']);
+const isLab = (c) => Boolean(c.lab) || c.kind === 'lab';
+export const BUILT_IN_VIEWS = [
+  { name: 'Everything', hidden: () => [] },
+  { name: 'Field visit', hidden: (columns) => columns.filter(isLab).map((c) => c.key) },
+  { name: 'Laboratory', hidden: (columns) => columns.filter((c) => !isLab(c) && !LAB_VIEW.has(c.key) && !PINNED_COLUMNS.includes(c.key)).map((c) => c.key) },
+];
+/** The columns to draw. A column that is filtered, or holds a mistake or a conflict, is never hidden. */
+export function visibleColumns(columns, hidden, needed = []) {
+  const off = new Set(hidden), keep = new Set([...PINNED_COLUMNS, ...needed]);
+  return columns.filter((c) => !off.has(c.key) || keep.has(c.key));
+}
+
 export const copyScience = (s) => ({ fields: { ...s.fields }, readings: Object.fromEntries(Object.entries(s.readings).map(([k, r]) => [k, { ...r }])) });
 const labReadings = (science, columns) => columns.filter((c) => c.lab && science.readings[c.key]).map((c) => science.readings[c.key]);
 const unitOf = (science, column) =>

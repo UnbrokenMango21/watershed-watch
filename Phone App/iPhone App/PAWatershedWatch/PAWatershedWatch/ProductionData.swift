@@ -1601,6 +1601,10 @@ extension RemoteMobileRepository {
     func listen(ownerUID: String, onWeb: @escaping @MainActor (UUID, Int, WorkflowState) -> Void, onChange: @escaping @MainActor (UUID, WorkflowState, String?, ValidationSummary?, [ValidationFlag]) -> Void) -> ListenerRegistration {
         firestore.collection("submissions").whereField("collector_user_id", isEqualTo: ownerUID).addSnapshotListener(includeMetadataChanges: true) { snapshot, _ in
             guard let snapshot, !snapshot.metadata.isFromCache else { return }
+            let returned = Set(snapshot.documents.filter { $0.get("status") as? String == "NEEDS_CORRECTION" }
+                .map { ReturnedVisits.key(submission: $0.documentID, revision: $0.get("current_revision_id") as? String ?? "") })
+            // Only while the collector can see it. A background check starts this listener too.
+            Task { @MainActor in if UIApplication.shared.applicationState == .active { ReturnedVisits.markKnown(returned) } }
             for document in snapshot.documents {
                 guard !document.metadata.hasPendingWrites, let id = UUID(uuidString: document.documentID),
                       let status = document.get("status") as? String else { continue }

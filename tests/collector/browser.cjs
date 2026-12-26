@@ -3,7 +3,9 @@ const { strict: assert } = require('node:assert');
 const { randomUUID } = require('node:crypto');
 const path = require('node:path');
 const fs = require('node:fs');
-const { chromium } = require('playwright');
+const playwright = require('playwright');
+// chrome (default), firefox, or webkit, the engine in Safari.
+const ENGINE = process.env.COLLECTOR_ENGINE || 'chrome';
 const { initializeApp, deleteApp } = require('firebase-admin/app');
 const { getAuth } = require('firebase-admin/auth');
 const { getFirestore, GeoPoint } = require('firebase-admin/firestore');
@@ -532,12 +534,17 @@ async function spreadsheet(page) {
   await page.keyboard.press('Enter');
   assert.equal(await shown(page, ...creek, 'TDS'), '41.5');
   await pick(...creek, 'Nitrate');
-  await page.keyboard.type('BDL');
+  await page.keyboard.type('about 3');
   await page.keyboard.press('Tab');
   // The only unsaved visit has a cell to fix, so nothing can save and the button says so.
   assert.equal(await button(page, 'Not saved').isDisabled(), true, 'a visit with a cell to fix does not save');
   await page.keyboard.press('Meta+z');
   assert.equal(await shown(page, ...creek, 'Nitrate'), '');
+  // What the lab writes when nothing was found stays in its words. A number typed over it takes its place.
+  await pick(...creek, 'Nitrate');
+  await page.keyboard.type('<0.05');
+  await page.keyboard.press('Tab');
+  assert.equal(await shown(page, ...creek, 'Nitrate'), '<0.05');
   // A block copied from Excel fills neighbouring cells.
   await pick(...creek, 'Chloride');
   await page.evaluate(() => {
@@ -638,6 +645,29 @@ async function spreadsheet(page) {
   await button(page, 'Check data').click();
   await view(page, 'sheet-checks');
   await button(page, 'Hide checks').click();
+  // Columns: a ready-made view, one column back, a named view, and everything again.
+  await button(page, 'Columns').click();
+  const views = page.getByRole('dialog', { name: 'Columns and views' });
+  await views.getByRole('button', { name: 'Laboratory' }).click();
+  await views.getByLabel('pH', { exact: true }).check();
+  await views.getByLabel('Save these columns', { exact: false }).fill('Nitrate check');
+  await button(views, 'Save view').click();
+  await wait(page, views.getByText('Saved “Nitrate check” in this browser.'));
+  await view(page, 'sheet-views');
+  await button(views, 'Done').click();
+  const titles = () => page.locator('.sheet-title span').allTextContents();
+  assert.ok((await titles()).includes('pH') && (await titles()).includes('Nitrate') && !(await titles()).includes('Weather'));
+  await page.reload();
+  await page.waitForFunction(() => document.querySelectorAll('.sheet-row').length === 11);
+  assert.ok(!(await titles()).includes('Weather'), 'the choice survives a refresh');
+  await page.getByRole('button', { name: /^Columns/ }).click();
+  await views.getByRole('button', { name: 'Everything' }).click();
+  await views.getByRole('button', { name: 'Nitrate check', exact: true }).click();
+  assert.ok(!(await titles()).includes('Weather'), 'the named view came back');
+  await page.getByRole('button', { name: /^Columns/ }).click();
+  await views.getByRole('button', { name: 'Everything' }).click();
+  await button(views, 'Done').click();
+  assert.ok((await titles()).includes('Weather'));
   // Sediment for several visits from filter masses.
   await pick(...cedar, 'Sediment');
   await button(page, 'Sediment…').click();
@@ -904,7 +934,7 @@ async function accountEmails(browser) {
 }
 async function main(inspectPrivateWorkbook) {
   await seed();
-  const browser = await chromium.launch({ channel: 'chrome', headless: true });
+  const browser = await (ENGINE === 'chrome' ? playwright.chromium.launch({ channel: 'chrome', headless: true }) : playwright[ENGINE].launch({ headless: true }));
   try {
     await accountEmails(browser);
     const page = await exercise(browser);

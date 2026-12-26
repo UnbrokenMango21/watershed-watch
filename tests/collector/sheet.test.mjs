@@ -151,3 +151,14 @@ test('a not-detected mark fills the cell, replaces a number and gives way to one
   const merged = mergeIncoming({ canEdit: true, status: 'DRAFT', number: 1, schema: '0.3.0' }, nd, { readings: { SULFATE_MG_L: { value: 2, unit: 'mg-l' } } }, columns);
   assert.deepEqual([merged.readings.SULFATE_MG_L.value, markOf(merged, c)], [2, null]);
 });
+
+test('hidden columns stay out of the way, except where something needs attention', async () => {
+  const { BUILT_IN_VIEWS, visibleColumns } = await import('../../web/lib/sheet.mjs');
+  const keys = (hidden, needed) => visibleColumns(columns, hidden, needed).map((c) => c.key);
+  const [all, field, lab] = BUILT_IN_VIEWS.map((v) => keys(v.hidden(columns)));
+  assert.equal(all.length, columns.length);
+  assert.ok(field.includes('PH') && !field.includes('NITRATE_MG_L') && !field.includes('lab_method'));
+  assert.ok(lab.includes('NITRATE_MG_L') && lab.includes('lab_analyzed') && !lab.includes('PH') && !lab.includes('weather_condition'));
+  for (const view of [field, lab]) assert.deepEqual(view.slice(0, 2), ['site', 'collected']);
+  assert.deepEqual(keys(columns.map((c) => c.key), ['PH']), ['site', 'collected', 'PH'], 'a filtered or broken column cannot be hidden');
+});

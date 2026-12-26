@@ -89,3 +89,12 @@
   .sheet-foot { flex-wrap: wrap; }
 }
 @media (prefers-reduced-motion: no-preference) { .sheet-cell[data-tone='flash'] { transition: background-color 0.4s; } }
+.cw dialog.sheet-views { width: min(620px, 94vw); max-width: none; }
+.cw .sheet-views fieldset { border: 0; margin: 18px 0 0; padding: 0; }
+.cw .sheet-views :is(legend, h3) { font-size: 15px; font-weight: 620; margin: 18px 0 8px; padding: 0; }
+.sheet-views-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); gap: 2px 14px; }
+.cw .sheet-views-list label { display: flex; flex-direction: row; align-items: center; gap: 8px; min-height: 34px; font-size: 14px; }
+.cw .sheet-views-list input { width: 18px; height: 18px; min-height: 0; margin: 0; }
+.cw dialog.sheet-dialog .sheet-views-saved { list-style: none; margin: 0 0 12px; padding: 0; }
+.sheet-views-saved li { display: flex; justify-content: space-between; gap: 16px; min-height: 40px; align-items: center; border-top: 1px solid var(--line); }
+.cw .sheet-views form { align-items: end; }

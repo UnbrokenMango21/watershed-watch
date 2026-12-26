@@ -215,6 +215,7 @@ fun ObservationDetailScreen(model: AppViewModel, recordId: String, onBack: () ->
                 TextButton(onClick = { model.editRefused(record.id, onEdit) }, modifier = Modifier.heightIn(min = 48.dp)) { Text("Edit visit") }
                 model.reopenError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
             }
+            LabBottles(model, record.id)
             DiscussionSection(model, record)
             DetailSection("Measurements") {
                 record.measurements.forEach { value ->

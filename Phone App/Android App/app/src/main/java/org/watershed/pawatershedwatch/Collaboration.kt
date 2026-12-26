@@ -192,6 +192,8 @@ interface CollaborationRepository {
     suspend fun initializeAccount(displayName: String): Result<String>
     suspend fun updateDisplayName(displayName: String): Result<String>
     fun observeMessages(submissionId: String, onChange: (List<SubmissionMessage>) -> Unit, onError: (String) -> Unit): AutoCloseable
+    /** Where this visit's bottles are. A visit the lab has none from gives an empty list, and so does no connection. */
+    fun observeBottles(submissionId: String, onChange: (List<LabBottle>) -> Unit): AutoCloseable
     suspend fun sendCollectorComment(submissionId: String, revisionId: String, messageId: String, text: String): Result<Unit>
     suspend fun proposeCoordinates(request: CoordinateProposalRequest): Result<ProposalStatus>
     fun observeProposals(uid: String, onChange: (List<CoordinateProposal>) -> Unit, onError: (String) -> Unit): AutoCloseable
@@ -221,6 +223,16 @@ class FirebaseCollaborationRepository(
                 if (error != null) onError(error.readMessage("The discussion"))
                 else if (snapshot != null) onChange(snapshot.documents.mapNotNull { it.toMessage() })
             }
+        return AutoCloseable { registration.remove() }
+    }
+
+    override fun observeBottles(submissionId: String, onChange: (List<LabBottle>) -> Unit): AutoCloseable {
+        val registration = firestore.collection("submissions").document(submissionId).collection("labStatus").addSnapshotListener { snapshot, _ ->
+            if (snapshot != null) onChange(snapshot.documents.mapNotNull { bottle ->
+                val label = bottle.getString("code") ?: return@mapNotNull null
+                LabBottle(label, bottle.getString("status").orEmpty(), bottle.getTimestamp("received_at")?.toDate()?.time)
+            }.sortedBy { it.label })
+        }
         return AutoCloseable { registration.remove() }
     }
 
