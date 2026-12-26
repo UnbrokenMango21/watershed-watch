@@ -193,7 +193,7 @@ test('the sheet and the importer agree on what counts as below detection', () =>
   const no3 = sheetColumns(formConfig).find((c) => c.key === 'NITRATE_MG_L');
   const s = { fields: {}, readings: {} };
   const disagreements = ['ND', 'nd', '<0.05', '<LOD', 'BDL', '<DL', '<MDL', 'below detection limit', 'NA', '-'].filter((text) => {
-    const sheetBelow = /below-detection/i.test(editCell(s, no3, text).error ?? '');
+    const sheetBelow = Boolean(editCell(s, no3, text).science?.fields['mark:NITRATE_MG_L']);
     const importBelow = parseCell(text).state === 'below_detection';
     return sheetBelow !== importBelow;
   });

@@ -174,19 +174,20 @@ async function openPage(browser, who, options = {}) {
     ...options,
   });
   page.setDefaultTimeout(12000);
-  page.on('pageerror', (e) => failures.push({ pageerror: e.message.slice(0, 200) }));
+  page.on('pageerror', (e) => {
+    // WebKit reports the database's open connection as an error each time a page is left.
+    if (ENGINE === 'webkit' && /Firestore\/(Listen|Write)\/channel/.test(e.message)) return;
+    failures.push({ pageerror: e.message.slice(0, 200) });
+  });
   page.on('console', (msg) => {
     if (msg.type() === 'error') console.warn('Browser', msg.text().slice(0, 170));
   });
   await page.route('**/*', (r) => {
     const u = new URL(r.request().url());
-    if (
-      u.hostname === '127.0.0.1' ||
-      (u.hostname === 'watershedwatch.app' &&
-        u.pathname.startsWith('/media/field/') &&
-        r.request().method() === 'GET')
-    )
-      return r.continue();
+    if (u.hostname === '127.0.0.1') return r.continue();
+    // The public site's photographs come from this checkout, so the test needs no internet.
+    if (u.hostname === 'watershedwatch.app' && /^\/media\/field\/[\w.-]+$/.test(u.pathname))
+      return r.fulfill({ path: path.join(__dirname, '../../public-dashboard/public', u.pathname) });
     if (
       who === 'review' &&
       r.request().method() === 'GET' &&
@@ -241,9 +242,10 @@ async function exercise(browser) {
   await page.getByRole('row').filter({ hasText: 'Mill Creek' }).first().getByRole('button').click();
   await wait(page, button(page, 'Lab and flow'));
   await view(page, 'editor');
-  await page.context().grantPermissions(['clipboard-read', 'clipboard-write'], { origin: root });
+  if (ENGINE === 'chrome') await page.context().grantPermissions(['clipboard-read', 'clipboard-write'], { origin: root });
   await button(page, 'Copy visit link').click();
-  assert.equal(await page.evaluate(() => navigator.clipboard.readText()), root + '/collect#' + id);
+  // Only Chrome lets a test read the clipboard back.
+  if (ENGINE === 'chrome') assert.equal(await page.evaluate(() => navigator.clipboard.readText()), root + '/collect#' + id);
   await button(page, 'Observations').last().click();
   await page.waitForFunction(() => document.activeElement.id.startsWith('visit-'));
   await page.keyboard.press('Enter');
@@ -382,7 +384,20 @@ async function exercise(browser) {
     await page.waitForTimeout(500);
   }
   assert.equal((await ref.get()).get('status'), 'PENDING_REVIEW');
+  // The bottle behind this visit, with replicates that disagree a little, and the blank from its batch.
+  const at = new Date('2026-08-12T15:00Z');
+  const bottle = (sample_id, more) => db.doc('labSamples/' + sample_id).set({ sample_id, status: 'DONE', open: false, held: false, outstanding: [], requested: ['CHLORIDE_MG_L'], batch: 'IC run 9', received_at: at, condition: null, results: [], ...more });
+  const run = (replicate, more) => ({ result_id: 'r' + replicate, parameter_code: 'CHLORIDE_MG_L', replicate, outcome: 'MEASURED', entered_unit_code: 'mg-l', method_name: 'Ion chromatography', analyzed_at: at, detection_limit: null, notes: null, hold: null, visit: null, ...more });
+  await bottle('proof-1', { code: 'Bottle 12', kind: 'SAMPLE', submission_id: id, results: [run(1, { entered_value: 4.1 }), run(2, { entered_value: 4.35 })] });
+  await bottle('proof-2', { code: 'Blank 3', kind: 'BLANK', submission_id: null, results: [run(1, { outcome: 'NOT_DETECTED', entered_value: null, mark: 'ND' })] });
+  const reviewed = await ref.get();
+  await ref.collection('revisions').doc(reviewed.get('current_revision_id')).update({ below_detection: { SULFATE_MG_L: { mark: '<0.05' } } });
   await review.goto(root + '/review/' + id);
+  const evidence = review.getByRole('region', { name: 'Results for sample Bottle 12' });
+  await wait(review, evidence.getByText('0.25 mg/L'));
+  await wait(review, review.getByRole('region', { name: 'Results for sample Blank 3' }).getByText('ND'));
+  await wait(review, review.getByText('Sulfate (<0.05)', { exact: false }));
+  await view(review, 'review-lab-evidence', true);
   await decision('APPROVE', 'Approve submission');
   const current = await ref.get();
   assert.equal(current.get('status'), 'APPROVED');
@@ -550,7 +565,7 @@ async function spreadsheet(page) {
   await page.evaluate(() => {
     const data = new DataTransfer();
     data.setData('text/plain', '9.1\t8.2\t0.48 mg/L as NO3');
-    document.querySelector('.sheet-grid').dispatchEvent(new ClipboardEvent('paste', { clipboardData: data, bubbles: true, cancelable: true }));
+    document.querySelector('.sheet-grid').dispatchEvent(Object.defineProperty(new ClipboardEvent('paste', { bubbles: true, cancelable: true }), 'clipboardData', { value: data }));
   });
   assert.equal(await shown(page, ...creek, 'Sulfate'), '8.2');
   assert.equal(await shown(page, ...creek, 'Nitrate'), '0.48 mg/L as NO₃');
@@ -744,7 +759,7 @@ async function laboratory(page) {
   await page.getByRole('textbox', { name: 'Chloride, Tape 7' }).evaluate((el) => {
     const data = new DataTransfer();
     data.setData('text/plain', 'Sample\tCl\tTSS\nTape 7\t5.5\t3\nW01-20260921-1\t9.2\t-1.4\nTape 40\t1\t1\nW01-20260920-1\tND\t2.5');
-    el.dispatchEvent(new ClipboardEvent('paste', { clipboardData: data, bubbles: true, cancelable: true }));
+    el.dispatchEvent(Object.defineProperty(new ClipboardEvent('paste', { bubbles: true, cancelable: true }), 'clipboardData', { value: data }));
   });
   await wait(page, page.getByText('Not in this list, so left out: Tape 40.', { exact: false }));
   assert.equal(await page.getByRole('textbox', { name: 'Chloride, W01-20260921-1' }).inputValue(), '9.2');

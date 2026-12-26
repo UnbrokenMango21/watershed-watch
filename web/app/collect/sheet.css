@@ -98,3 +98,6 @@
 .cw dialog.sheet-dialog .sheet-views-saved { list-style: none; margin: 0 0 12px; padding: 0; }
 .sheet-views-saved li { display: flex; justify-content: space-between; gap: 16px; min-height: 40px; align-items: center; border-top: 1px solid var(--line); }
 .cw .sheet-views form { align-items: end; }
+.cw .sheet-views .cw-row { justify-content: flex-start; }
+.cw .sheet-views .cw-row:last-child { justify-content: flex-end; }
+.cw .sheet-views form label { flex: 1; }

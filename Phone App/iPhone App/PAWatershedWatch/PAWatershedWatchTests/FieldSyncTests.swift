@@ -346,6 +346,7 @@ final class FieldSyncTests: XCTestCase {
         XCTAssertTrue(center.scheduled.isEmpty, "seen in the open app")
     }
 
+    @MainActor
     func testABottleSaysWhereItIsWithoutAResult() {
         let bottle = { (status: String, date: Date?) in LabBottle(id: "1", label: "W01-1", status: status, receivedAt: date) }
         XCTAssertEqual(bottle("EXPECTED", nil).line, "Not at the lab yet")
