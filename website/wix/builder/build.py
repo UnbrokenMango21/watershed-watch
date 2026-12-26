@@ -13,6 +13,7 @@ page = lambda slug: {'target': '_self', 'href': slug}
 U = lambda x: f'<span style="text-decoration:underline">{x}</span>'
 a = lambda url, t: U(f'<a href="{url}" target="_blank" rel="noreferrer noopener">{t}</a>')
 al = lambda url, t: U(f'<a href="{url}" target="_self">{t}</a>')
+PG = lambda *x: '<p>&nbsp;</p>'.join(f'<p>{t}</p>' for t in x)
 P = lambda *x: ''.join(f'<p>{t}</p>' for t in x)
 SHADOW = '0px 18px 44px 0px rgba(7,25,27,0.28)'
 PHONE = '900 / 1957'
@@ -31,7 +32,7 @@ def phone(p, c, key, d, m, radius=26): return p.image(c, key, d, m, PHONE, frame
 
 def head(p, title, lead, extra=None):
     """Every inside page opens on the same dark water as Home."""
-    kids = [p.text('head-t', f'<h1>{title}</h1>', 'heading-1', put('86%', row=1, b=26), {**pm(row=1, b=18)}, color=LIME),
+    kids = [p.text('head-t', f'<h1>{title}</h1>', 'heading-1', put('100%', row=1, b=26), {**pm(row=1, b=18)}, color=LIME),
             p.text('head-p', lead, 'paragraph-1', put('52%', row=2, b=30 if extra else 0), {**pm(row=2, b=26 if extra else 0), 'max-width':'620px'}, color=HAZE)]
     if extra: kids.append(extra)
     p.section('head', p.ic('head-ic', kids, 'min-content min-content 1fr' if extra else 'min-content 1fr', p.bg('head-bg', POOL), (56,72,72,72), (36,24,48,24)))
@@ -54,38 +55,36 @@ def home():
     inner = p.ic('flow-ic2', [p.text('flow-t', '<h2>How deep, and how fast?</h2>', 'heading-2', {**stk('35%', 1, 16), 'margin-left': '63%'}, sm(n=1, b=12), color=LIME),
         p.text('flow-p', '<p>A tape, a wading rod and two people in the current. Depth and speed give us the flow, and every other reading makes more sense once we know it.</p>', 'paragraph-1', {**stk('34%', 2), 'margin-left': '63%'}, sm(n=2), color=LIME)], '1fr',
         p.bg('flow-shade', 'transparent', gradient='linear-gradient(90deg, rgba(7,25,27,0) 48%, rgba(7,25,27,0.62) 72%, rgba(7,25,27,0.8) 100%)', mgradient='linear-gradient(180deg, rgba(7,25,27,0) 34%, rgba(7,25,27,0.78) 72%, rgba(7,25,27,0.92) 100%)'), (420,72,84,72), (430,24,44,24), section=False, stack=True)
-    p.section('flow', p.ic('flow-ic', [p.box('flow-copy', inner, put(v='end'), pm(v='end'))], '1fr', p.bg('flow-photo', '#0A1F1E', 'wading', focal=(50,58)), (0,0,0,0), (0,0,0,0)))
+    p.section('flow', p.ic('flow-ic', [p.box('flow-copy', inner, put(v='end'), pm(v='end'))], '1fr', p.bg('flow-photo', '#0A1F1E', 'wading', focal=(50,34)), (0,0,0,0), (0,0,0,0)))
     # 4. The sample and the phone
-    kids = [p.image('kit-i', 'bottle', put('62%', row=1, l=-72, b=0), {**pm('114%', row=1, l=-24, b=32)}, '4 / 3', '1 / 1'),
+    kids = [p.image('kit-i', 'bottle', put('68.5%', row=1, l=-72, b=0), {**pm('114%', row=1, l=-24, b=32)}, '4 / 3', '1 / 1'),
             copy(p, 'kit', 'Fill the bottle, log the visit', P('Temperature, pH and oxygen are measured on the spot. The app keeps the visit on the phone until there’s a signal.'), put('44%', row=2, t=48), pm(row=2, b=36), extra=p.text('kit-l', f'<p>{al("/field-app", "How the field app works")}</p>', 'paragraph-2', stk(n=3), sm(n=3), color='var(--wst-accent-1-color)')),
-            phone(p, 'kit-1', 'i_visit', put('20%', row=1, span=2, h='end', r=262, t=112), pm('46%', row=3, h='start')),
-            phone(p, 'kit-2', 'i_status', put('20%', row=1, span=2, h='end', t=216), pm('46%', row=3, h='end', t=46)),
-            cap(p, 'kit-c', 'iPhone app, with practice records.', put('43%', row=3, h='end', t=20, r=0), pm(row=4, t=16))]
-    p.section('kit-s', p.ic('kit-ic', kids, 'min-content min-content 1fr', p.bg('kit-bg', LIME), (124,72,120,72), (0,24,64,24), rowsm='min-content min-content min-content 1fr'))
+            phone(p, 'kit-1', 'i_visit', put('20%', row=1, span=2, h='end', r=300, t=96), pm('46%', row=3, h='start')),
+            phone(p, 'kit-2', 'i_status', put('20%', row=1, span=2, h='end', r=24, t=196), pm('46%', row=3, h='end', t=46)),
+            cap(p, 'kit-c', 'iPhone app, with practice records.', put('20%', row=1, span=2, h='end', r=24, t=712), pm(row=4, t=18))]
+    p.section('kit-s', p.ic('kit-ic', kids, 'min-content min-content 1fr', p.bg('kit-bg', LIME), (124,72,120,72), (56,24,64,24), rowsm='min-content min-content min-content 1fr'))
     # 5. The lab and the second person. The section edge is a stream channel in cross-section.
     p.lay('edge', {**put('112.68%', row=1, l=-72), 'height':'auto', 'aspect-ratio':'1280 / 132'}, {**pm('114.04%', row=1, l=-24), 'height':'auto', 'aspect-ratio':'1280 / 210'}); p.sty('.edge', {'--opacity': 1})
     kids = ['<SvgImage id="edge" className="edge" displayMode={"stretch"} decorative={true} '+svgid('channel.svg')+' />',
-        copy(p, 'lab', 'Then to the lab', P('Nitrate, phosphate, sulfate, chloride and sediment take longer. Each result goes back to the visit it came from.'), put('31%', row=2, t=92), pm(row=2, t=52, b=32), on=LIME),
-        p.image('lab-i', 'sheet', put('70%', row=2, h='end', r=-110, t=76), pm('160%', row=3), '2488 / 1244', radius=8, shadow=SHADOW),
-        p.image('rev-i', 'panel', put('29%', row=3, l=96, t=104), pm('80%', row=5, h='center'), '1260 / 2040', radius=12, shadow=SHADOW),
-        copy(p, 'rev', 'Someone else checks it', P('Whoever collected a visit can’t approve it. A second person looks at every number, and sends it back if something seems off.'), put('42%', row=3, h='end', v='center', t=104), pm(row=4, t=72, b=32), on=LIME),
-        cap(p, 'lab-c', 'The lab’s spreadsheet and review screen, with practice records.', put('60%', row=4, t=36), pm(row=6, t=20), on=HAZE)]
+        copy(p, 'lab', 'Back at the lab', P('Nitrate, phosphate, sulfate, chloride and sediment take longer. Each result goes back to the visit it came from.'), put('31%', row=2, t=84), pm(row=2, t=52, b=32), on=LIME),
+        p.image('lab-i', 'sheet', put('72%', row=2, span=2, h='end', r=-150, t=76), pm('160%', row=3), '2488 / 1244', radius=8, shadow=SHADOW),
+        p.image('rev-i', 'panel', put('24%', row=2, span=2, h='end', r=72, t=270), pm('80%', row=5, h='center'), '1260 / 2040', radius=12, shadow=SHADOW),
+        copy(p, 'rev', 'Someone else checks it', P('Whoever collected a visit can’t approve it. A second person looks at every number, and sends it back if something seems off.'), put('31%', row=3, t=64), pm(row=4, t=72, b=32), on=LIME),
+        cap(p, 'lab-c', 'The lab’s spreadsheet and review screen, with practice records.', put('50%', row=4, h='start', t=-20), pm(row=6, t=20), on=HAZE)]
     p.section('lab-s', p.ic('lab-ic', kids, 'min-content min-content min-content 1fr', p.bg('lab-bg', POOL), (0,72,96,72), (0,24,56,24), rowsm='min-content '*5+'1fr'))
     # 6. The public dashboard
     btn = p.button('pub-b', 'Open the dashboard', ext(DASH), put('max-content', row=2, h='end', v='end', b=52), pm('max-content', row=3, b=36))
-    kids = [p.text('pub-t', '<h2>Then it’s public</h2>', 'heading-2', put('60%', row=1, b=16), pm(row=1, b=12)),
-            p.text('pub-p', '<p>Reviewed readings go on a map anyone can open, with charts for every site and a download for Excel.</p>', 'paragraph-1', put('47%', row=2, b=52), {**pm(row=2, b=24), 'max-width':'620px'}), btn,
-            p.image('pub-i', 'dash', put('100%', row=3), pm('190%', row=4), '1500 / 800', '1500 / 940', link=ext(DASH), shadow=SHADOW)]
+    kids = [p.text('pub-t', '<h2>Open to anyone</h2>', 'heading-2', put('60%', row=1, b=16), pm(row=1, b=12)),
+            p.text('pub-p', '<p>Approved readings go on a public map, with charts for every site and a download for Excel.</p>', 'paragraph-1', put('47%', row=2, b=52), {**pm(row=2, b=24), 'max-width':'620px'}), btn,
+            p.image('pub-i', 'dash', put('100%', row=3), pm('190%', row=4), '2600 / 1444', '2600 / 1444', link=ext(DASH), shadow=SHADOW)]
     p.section('pub', p.ic('pub-ic', kids, 'min-content min-content 1fr', p.bg('pub-bg', SILT), (120,72,0,72), (68,24,0,24), rowsm='min-content '*3+'1fr'))
     # 7. Who
     btn = p.button('who-b', 'About the research', page('/research'), stk('max-content', 3), sm('max-content', 3), 'secondary')
-    inner = p.ic('who-ic2', [p.text('who-t', '<h2>A small team, close to the water</h2>', 'heading-2', stk('46%', 1, 16), sm(n=1, b=12), color=LIME),
-        p.text('who-p', '<p>This is the Water Quality Management Lab at Penn State, led by Dr. Femeena Pandara Valappil.</p>', 'paragraph-1', stk('38%', 2, 28), sm(n=2, b=24), color=LIME), btn], '1fr',
+    inner = p.ic('who-ic2', [p.text('who-t', '<h2>The lab behind it</h2>', 'heading-2', stk('46%', 1, 16), sm(n=1, b=12), color=LIME),
+        p.text('who-p', '<p>Watershed Watch belongs to the Water Quality Management Lab at Penn State, led by Dr. Femeena Pandara Valappil.</p>', 'paragraph-1', stk('43%', 2, 28), sm(n=2, b=24), color=LIME), btn], '1fr',
         p.bg('who-shade', 'transparent', gradient='linear-gradient(0deg, rgba(7,25,27,0.86) 0%, rgba(7,25,27,0.62) 36%, rgba(7,25,27,0) 78%)', mgradient='linear-gradient(0deg, rgba(7,25,27,0.92) 0%, rgba(7,25,27,0.72) 46%, rgba(7,25,27,0) 82%)'), (420,72,80,72), (330,24,52,24), section=False, stack=True)
     p.section('who', p.ic('who-ic', [p.box('who-copy', inner, put(v='end'), pm(v='end'))], '1fr', p.bg('who-photo', '#0A1F1E', 'buffer', focal=(50,64)), (0,0,0,0), (0,0,0,0)))
-    p.fade('why-i', 'kit-i', 'lab-i', 'rev-i', 'pub-i')
-    for c, sp in (('kit-1', 0.1), ('kit-2', 0.2)):
-        p.anim.append({'trigger':'viewProgress','key':c,'selector':'.'+c,'effects':[{'key':c,'selector':'.'+c,'effectId':f'effects-{c}-par','fill':'both','rangeStart':{'name':'cover','offset':{'value':0,'unit':'percentage'}},'rangeEnd':{'name':'cover','offset':{'value':100,'unit':'percentage'}},'namedEffect':{'type':'ParallaxScroll','speed':sp}}]})
+    p.fade('kit-1', 'kit-2', 'lab-i', 'rev-i', 'pub-i')
     return p
 
 def repeater(p, c, prov, cols, item, gap=0, rowgap=0, sort=None):
@@ -115,25 +114,25 @@ def research():
     p.section('themes', p.ic('themes-ic', kids, 'min-content '*3+'1fr', p.bg('themes-bg', LIME), (110,72,104,72), (60,24,48,24), rowsm='min-content '*4+'1fr'))
     # Method
     M = [('At the stream','The team measures temperature, pH, oxygen, conductivity, dissolved solids, depth and flow, and notes the weather and how clear the water is.'),('In the lab','Nitrate, phosphate, sulfate, chloride and sediment come from the bottle. Every result keeps its unit, its method and the time it was analyzed.'),('In review','Someone who didn’t collect or edit the visit approves it, asks for a correction or rejects it. A correction makes a new version. The first one is kept.'),('In public','Approved readings go on the dashboard with their units and sample dates.')]
-    kids = [p.image('mt-i', 'rinse', put('50%', row=1, span=5, l=-72, v='stretch'), {**pm('114%', row=1, l=-24, b=40)}, '4 / 4.9', '4 / 3'),
+    kids = [p.image('mt-i', 'meter', put('50%', row=1, span=5, l=-72, v='stretch'), {**pm('114%', row=1, l=-24, b=40)}, '4 / 4.9', '4 / 3'),
             p.text('mt-t', '<h2>How a reading is made</h2>', 'heading-2', put('46%', row=1, h='end', b=22), pm(row=2, b=18), color=LIME)]
     for i,(h,t) in enumerate(M): kids.append(copy(p, f'mt{i}', h, P(t), put('46%', row=i+2, h='end', b=26 if i<3 else 0), pm(row=i+3, b=24 if i<3 else 0), hs='heading-5', tag='h3', on=LIME, gap=6))
     p.section('method', p.ic('method-ic', kids, 'min-content '*4+'1fr', p.bg('method-bg', POOL), (96,72,96,72), (0,24,56,24), rowsm='min-content '*5+'1fr'))
     # Limits
-    kids = [copy(p, 'use', 'What a reading can tell you', P(f'Each reading is one sample from one visit. It shows what the water was like that day, and it isn’t continuous monitoring. It can’t tell you whether a stream is safe to drink from or swim in. For official assessments, see the EPA’s {a("https://mywaterway.epa.gov/","How’s My Waterway")}.'), put('38%', v='center'), pm(row=1, b=40), extra=p.button('use-b', 'See the readings', ext(DASH), stk('max-content', 3), sm('max-content', 3))),
-            p.image('use-i', 'chart', put('56%', h='end', v='center'), pm(row=2), '2600 / 1629', radius=8, shadow=SHADOW, link=ext(DASH)), cap(p, 'use-c', 'Published water temperature readings on the dashboard.', put('56%', row=2, h='end', t=16), pm(row=3, t=12))]
+    kids = [copy(p, 'use', 'What a reading can tell you', P(f'Each reading is one sample from one visit. It shows what the water was like that day, and it isn’t continuous monitoring. It can’t tell you whether a stream is safe to drink from or swim in. For official assessments, see the EPA’s {a("https://mywaterway.epa.gov/","How’s My Waterway")}.'), put('40%', v='center'), pm(row=1, b=40), extra=p.button('use-b', 'See the readings', ext(DASH), stk('max-content', 3), sm('max-content', 3))),
+            p.image('use-i', 'chart', put('56%', h='end', v='center'), pm(row=2), '1548 / 1318', radius=8, shadow=SHADOW, link=ext(DASH)), cap(p, 'use-c', 'Published water temperature readings on the dashboard.', put('56%', row=2, h='end', t=16), pm(row=3, t=12))]
     p.section('limits', p.ic('limits-ic', kids, 'min-content 1fr', p.bg('limits-bg', SILT), (110,72,100,72), (60,24,56,24), rowsm='min-content min-content 1fr'))
     # Projects
     item = p.ic('pj-i', [bound(p,'pj-t','title','heading-5',put('36%'),pm(row=1,b=6),'Project','h3'), bound(p,'pj-s','summary','paragraph-1',put('58%',h='end'),pm(row=2),'What the project looks at.')], '1fr', None, (26,0,28,0), (18,0,20,0), rowsm='min-content 1fr', section=False); rule(p, 'pj-i')
     wrap, rep = repeater(p, 'pj', 'Projects', 1, item)
     cms(p, 'projects', p.ic('projects-ic', [p.text('pj-h','<h2>Current projects</h2>','heading-2',put('60%',row=1,b=36),pm(row=1,b=20)), rep], 'min-content 1fr', p.bg('projects-bg',LIME), (110,72,64,72), (60,24,32,24)), wrap)
     # Publications
-    p.lay('pb-b', put('max-content', row=1, h='end', v='start'), pm('max-content', row=4)); p.st.append('.pb-b {\n    --preset: baseButton;\n    @apply --button-tertiary;\n}\n.pb-b .label {\n    @apply --button-tertiary-label;\n}\n')
+    p.lay('pb-b', put('max-content', row=1, h='end', v='start'), pm('max-content', row=4, l=-16)); p.st.append('.pb-b {\n    --preset: baseButton;\n    @apply --button-tertiary;\n}\n.pb-b .label {\n    @apply --button-tertiary-label;\n}\n')
     pbtn = '''<Button id="pb-b" className="pb-b" label={"Read"} link={item.fields.link.value ?? { target: '_blank', href: 'https://doi.org' }} />'''
     item = p.ic('pb-i', [bound(p,'pb-t','title','heading-5',put('80%',row=1,b=8),pm(row=1,b=8),'Publication','h3'), bound(p,'pb-a','authors','paragraph-2',put('80%',row=2,b=2),pm(row=2,b=2),'Authors',color=MUTED), bound(p,'pb-j','journal','paragraph-2',put('80%',row=3),pm(row=3,b=10),'Journal',color=MUTED), pbtn], 'min-content min-content 1fr', None, (26,0,28,0), (18,0,20,0), rowsm='min-content min-content min-content 1fr', section=False); rule(p, 'pb-i')
     wrap, rep = repeater(p, 'pb', 'Publications', 1, item, sort=[{'fieldName':'year','order':'DESC'}])
     cms(p, 'pubs', p.ic('pubs-ic', [p.text('pb-h','<h2>Selected publications</h2>','heading-2',put('60%',row=1,b=36),pm(row=1,b=20)), rep], 'min-content 1fr', p.bg('pubs-bg',LIME), (64,72,96,72), (32,24,48,24)), wrap)
-    p.section('about', p.ic('about-ic', [copy(p, 'ab', 'About this project', P('Watershed Watch is how the lab records and shares its stream visits. Parth Chougule designed and built it in the lab, with guidance from Dr. Pandara Valappil.', f'For people and news, visit the {a(LAB, "lab’s website")}.'), put('52%'), pm())], '1fr', p.bg('about-bg', SILT), (84,72,84,72), (48,24,48,24)))
+    p.section('about', p.ic('about-ic', [copy(p, 'ab', 'About this project', PG('Watershed Watch is how the lab records and shares its stream visits. Parth Chougule designed and built it in the lab, with guidance from Dr. Pandara Valappil.', f'For people and news, visit the {a(LAB, "lab’s website")}.'), put('52%'), pm())], '1fr', p.bg('about-bg', SILT), (84,72,84,72), (48,24,48,24)))
     p.fade('mt-i', 'use-i')
     return p
 
@@ -154,7 +153,6 @@ def prose(p, blocks, bg=LIME, c='bl', sec='body'):
         ic = p.ic(k+'-ic', [p.text(k+'-t', f'<h2>{h}</h2>', 'heading-4', put('32%'), pm(row=1, b=10)), p.text(k+'-p', t, 'paragraph-1', put('62%', h='end'), {**pm(row=2),'max-width':'620px'})], '1fr', None, (34,0,44,0), (24,0,30,0), rowsm='min-content 1fr', section=False); rule(p, k+'-ic')
         kids.append(p.box(k, ic, put(row=i+1), pm(row=i+1)))
     p.section(sec, p.ic(sec+'-ic', kids, 'min-content '*(n-1)+'1fr', p.bg(sec+'-bg',bg), (72,72,84,72), (32,24,40,24)))
-PG = lambda *x: '<p>&nbsp;</p>'.join(f'<p>{t}</p>' for t in x)
 
 def fieldapp():
     p = Page('field-app', 'pgfieldapp', 'Field app', ('Field app | Watershed Watch', 'How the field team records a stream visit on iPhone and Android, and how to get the app.'))
@@ -171,7 +169,7 @@ def fieldapp():
         ('On a computer', PG('Lab members finish the visit in the workspace, with the same account. Volunteers finish on the phone.','Found a mistake after sending? Message the reviewer from the visit. They can return it to you, and the first version stays on record.')),
         ('Your account', PG(f'You can delete your account in the app, under Account. {al("/privacy","Privacy")} explains what is kept.'))])
     kids = [copy(p, 'desk', 'Finish at a desk', P('Add lab results to a visit, bring in a spreadsheet or see what’s waiting for review.'), put('34%', v='center'), pm(row=1, b=36), on=LIME, extra=p.button('desk-b', 'Sign in to the workspace', ext(WORK), stk('max-content', 3), sm('max-content', 3), 'secondary')),
-            p.image('desk-i', 'sheet', put('66%', h='end', v='center', r=-120), pm('150%', row=2), '2488 / 1244', radius=8, shadow=SHADOW), cap(p, 'desk-c', 'The lab’s spreadsheet, with practice records.', put('60%', row=2, l=456, t=18), pm(row=3, t=16), on=HAZE)]
+            p.image('desk-i', 'sheet', put('66%', h='end', v='center', r=-120), pm('150%', row=2), '2488 / 1244', radius=8, shadow=SHADOW), cap(p, 'desk-c', 'The lab’s spreadsheet, with practice records.', put('50%', row=2, l=506, t=18), pm(row=3, t=16), on=HAZE)]
     p.section('desk-s', p.ic('desk-ic0', kids, 'min-content 1fr', p.bg('desk-bg', POOL), (104,72,88,72), (56,24,48,24), rowsm='min-content min-content 1fr'))
     return p
 
@@ -187,9 +185,9 @@ def privacy():
 def accessibility():
     p = Page('accessibility', 'pgaccess', 'Accessibility', ('Accessibility | Watershed Watch', 'How to use Watershed Watch with a keyboard, a screen reader or larger text, and what we haven’t checked yet.'))
     head(p, 'Accessibility', '<p>Everyone should be able to read the science. We work toward WCAG 2.2 level AA on this website and the dashboard.</p>')
-    prose(p, [('The map', PG('Every site on the map is also in a list beside it, so you never need the map to find a reading. Each site has its own shape as well as its own color.')),
-        ('Charts', PG('Choose Table to read any chart as a table. In a chart, the arrow keys move through it one reading at a time. You can also download the numbers.')),
-        ('Photographs and screens', PG('Each one has a text description. Movement on this website is slight, and nothing plays by itself.')),
+    prose(p, [('The map', PG('Every site on the map is also in a list beside it, so you never need the map to find a reading.')),
+        ('Charts', PG('Choose Table to read any chart as a table. Each site has its own shape as well as its own color. In a chart, the arrow keys move through it one reading at a time. You can also download the numbers.')),
+        ('Photographs and screens', PG('Each one has a text description. No video or sound plays by itself.')),
         ('What we haven’t checked', PG('We test with automatic tools and by keyboard. Nobody has yet done a full review with a screen reader, so we don’t claim to meet every requirement.')),
         ('Tell us', PG(f'If something doesn’t work for you, contact {a(LAB,"the lab")}. Say which page you were on and what you were trying to do.'))])
     return p
