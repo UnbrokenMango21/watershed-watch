@@ -33,12 +33,18 @@ Each needs an owner who stays after Parth graduates, and a second person who can
 | GitHub | The code and its checks |
 | Apple Developer and Google Play | Phone app updates. Apple renews yearly |
 
+Today only one person can open the Firebase project as owner. Add the second before graduation.
+
 ## If something breaks
 
 1. Open the dashboard and the workspace in a private window. If one loads, the other is the problem.
 2. Do not delete or edit records to fix a screen.
 3. Records are backed up every week. Restoring is a job for a developer, into a separate copy first. [Backup and recovery](BACKUP_AND_RECOVERY.md).
 4. Give a developer this folder. They start with [HANDOFF.md](HANDOFF.md).
+
+## If a report says the site is out of date
+
+Open the site's address with `/release.json` at the end. It names the version being served, from the next release on. In Firebase, only the current traffic split counts. Older versions stay listed with no visitors, and the date on the traffic settings is not a release date.
 
 ## Never
 

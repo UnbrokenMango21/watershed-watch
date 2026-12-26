@@ -25,6 +25,16 @@ export const PAGES = [
   { name: 'Review console', url: 'https://review.watershedwatch.app/review', expect: 'Watershed Watch' },
 ];
 
+// Published records are kept, so these counts should only grow. Fewer means data went missing. Lower a
+// number only after a reviewed correction or withdrawal explains it, and say so in the commit.
+export const LOWEST_COUNT = { sites: 5, observations: 103, measurements: 968, latest: 5 };
+
+export function countProblem(kind, count) {
+  const lowest = LOWEST_COUNT[kind];
+  if (lowest === undefined) return `No expected count is set for the ${kind} view.`;
+  return count < lowest ? `Only ${count} records, expected at least ${lowest}.` : null;
+}
+
 function capabilitySet(value) {
   return new Set(String(value ?? '').split(',').map(part => part.trim()).filter(Boolean));
 }
@@ -86,7 +96,11 @@ async function checkView({ kind, url, dataset }, neverPublic) {
     else if (caps.size !== 1 || !caps.has('Query')) problems.push(`Service capabilities are "${service.capabilities}", expected only Query.`);
     const counted = await getJson(`${url}/query?where=1%3D1&returnCountOnly=true&f=json`);
     if (counted.error || !Number.isInteger(counted.count)) problems.push('The record count query failed.');
-    else count = counted.count;
+    else {
+      count = counted.count;
+      const short = countProblem(kind, count);
+      if (short) problems.push(short);
+    }
   } catch (error) {
     problems.push(`Could not be read: ${error?.message ?? error}`);
   }

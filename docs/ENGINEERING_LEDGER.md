@@ -24,7 +24,7 @@ Also asked for:
 | --- | --- | --- |
 | Review console | **live** | A second person decides. Editors of a visit cannot review it |
 | Sampling calendar | **live** | Flags sites with no visit in a chosen number of weeks. Off until chosen, because the lab sets the interval |
-| ArcGIS publishing | **live**, unchanged | The publisher was not redeployed on December 25. Its next change is a separate step in the [release runbook](RELEASE_RUNBOOK.md) |
+| ArcGIS publishing | **live** | Publisher redeployed December 26. It now refuses, by itself, an approval by someone who collected or edited the visit |
 
 ## Production on December 25, 2026
 
@@ -42,6 +42,16 @@ Released from `8e65a24`, then the workspace and public site again from `41896af`
 The second release had all 17 checks passing. It changed no function, rule or index.
 
 No research records, roles, DNS or billing changed.
+
+## Production on December 26, 2026
+
+An outside review by Gemini said both websites still served August builds. They did not. Details, and everything else checked, are in the [production audit](PRODUCTION_AUDIT_2026-12-26.md).
+
+| Part | Result |
+| --- | --- |
+| Six functions behind `main` | Deployed: `sendSubmissionMessage`, `proposeSiteCoordinates`, `decideSiteCoordinates`, `lookupSiteGeography`, `requestMyReviewerAccess`, then `publishApprovedObservation`. All 14 functions active, publisher secrets and retry unchanged |
+| Automatic rollouts | Turned off on both websites. They followed old branches, so a push there could have replaced the live site with August code |
+| Records | Same counts before and after, public and private |
 
 **To undo.** Redeploy the affected part from `f965901`, the December 16 release. Functions and rules go back together. Never touch records to undo a release.
 
