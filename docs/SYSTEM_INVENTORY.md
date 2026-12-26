@@ -1,6 +1,6 @@
 # System inventory
 
-What Watershed Watch is made of, checked December 25, 2026. Status of each request: [engineering ledger](ENGINEERING_LEDGER.md).
+What Watershed Watch is made of, checked December 26, 2026. Status of each request: [engineering ledger](ENGINEERING_LEDGER.md).
 
 ## Where a reading goes
 
@@ -51,8 +51,21 @@ The server checks each call. Older phone builds meet the same rules.
 | `firebase/storage.rules` and photo attachments | No bucket exists. Photos are not collected |
 | `design/stream-homepage` branch | Reference for the Wix design. Not for merging |
 | Seven older Wix sites | Not part of this project's website. Untouched |
-| Backend IDs ending in `-dev` | They are production. Renaming them would break addresses |
+| Project and backend names ending in `-dev` | They are production, and the only Firebase project. There is no separate test project. Tests use emulators |
+
+## Settings that live outside this repository
+
+A rebuild from Git alone would miss these.
+
+| Setting | Where |
+| --- | --- |
+| Six `NEXT_PUBLIC_FIREBASE_*` values for the workspace | App Hosting, `qc-console-dev`, environment. Not secret. The public site keeps its values in `public-dashboard/apphosting.yaml` |
+| Publisher switch, service address and portal address | Private function environment on the release computer |
+| ArcGIS sign-in | Secret Manager, two secrets, read only by the publisher |
+| Automatic rollouts, off | App Hosting, each backend, Deployment |
+| Backup schedule and deletion protection | Firestore |
+| Sign-in providers, allowed domains, mail sender | Firebase Authentication |
 
 ## Automatic checks
 
-`PA Watershed Watch CI`, `Android native`, `Public Dashboard CI` and `Visual QA`, `ArcGIS Publication CI`, `Journey rehearsal`, `Backup and Restore Drill`, `CodeQL`, and `Public safety and uptime`, which watches the live public data. Merging never deploys.
+`PA Watershed Watch CI`, `Android native`, `Public Dashboard CI` and `Visual QA`, `ArcGIS Publication CI`, `Journey rehearsal`, `Backup and Restore Drill`, `CodeQL`, and `Public safety and uptime`, which watches the live public data and fails if fewer records are published than the known baseline. Merging never deploys. `node scripts/ops/live_state.mjs` shows what production serves.

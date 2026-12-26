@@ -190,7 +190,7 @@ Which deployed code changed was read from each function's imports on the integra
 | `firestore:indexes` | `sender_uid` on `messages` and `internalNotes`. Without it the new `deleteMyAccount` stops part way, after drafts are already deleted |
 | `firestore:rules`, `storage` | Desk-owned visits, paused accounts, lab reads of attachments |
 
-The other functions import `profile/access.mjs`, but the lines they use did not change.
+The other functions import `profile/access.mjs`. Correction, December 26: some of the lines they use had changed, so five of them and the publisher were deployed that day.
 
 **Exact change, step 1: index.** Harmless on its own, and it must be ready first.
 

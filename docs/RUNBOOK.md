@@ -50,7 +50,9 @@ Use the [disposable collector and device tests](DELIVERY.md#desktop-acceptance--
 
 A successful merge may leave production unchanged. [Deploy workflow](../.github/workflows/deploy-web.yml) starts only by hand, and skips unless both repository identity variables exist. It targets both backends and selected functions. Keep it disabled unless the owner has reviewed the identity, permissions and full target list. It does not release every backend change.
 
-For a single approved web rollout, use a signed-in Firebase CLI and a reviewed archive. Set `RELEASE_SHA` to a full merge SHA, `FIREBASE_PROJECT` to the independently verified project, `APP_DIR` to `web` or `public-dashboard` and `BACKEND` to the corresponding ID from [firebase.json](../firebase.json). Confirm SDK settings are supplied by the backend and the public reader uses approved views. Do not pass untrusted input.
+For a single approved web rollout, run `bash scripts/ops/release_app.sh <full SHA> <web|public-dashboard>`. It releases that commit from `main` and waits until the site itself states it at `/release.json`. Run `node scripts/ops/live_state.mjs` before and after. Automatic rollouts are off on both backends. Keep them off.
+
+The same steps by hand: use a signed-in Firebase CLI and a reviewed archive. Set `RELEASE_SHA` to a full merge SHA, `FIREBASE_PROJECT` to the independently verified project, `APP_DIR` to `web` or `public-dashboard` and `BACKEND` to the corresponding ID from [firebase.json](../firebase.json). Confirm SDK settings are supplied by the backend and the public reader uses approved views. Do not pass untrusted input.
 
 ```sh
 set -eu
@@ -80,7 +82,7 @@ Set `PRIVATE_EVIDENCE` to an absolute restricted directory outside Git. Use Chro
 
 ### Functions and security rules
 
-Compare live rules, indexes, functions, secret bindings and the publisher configuration with the intended change. Run the relevant emulator suites and reviewer preflight. Use only the named deployment targets in [firebase.json](../firebase.json), for example `firestore:rules` or `functions:validation:collectorWorkspace`. Avoid whole-project deployment and forced deletion. Preserve the active publisher switch, service endpoint and existing secret references using the approved private release environment. A disabled local publisher must never replace a working deployment. Update readers before enabling a new publication format. Recheck the active rules bytes, index readiness, trigger status, signed-out rejection and previous public counts.
+Compare live rules, indexes, functions, secret bindings and the publisher configuration with the intended change. Run the relevant emulator suites and reviewer preflight. Use only the named deployment targets in [firebase.json](../firebase.json), for example `firestore:rules` or `functions:validation:collectorWorkspace`. Avoid whole-project deployment and forced deletion. After any change in `profile/`, `validation/` or `publication/`, deploy every function that imports it. Six functions stayed behind for weeks because only the obvious ones were released. Preserve the active publisher switch, service endpoint and existing secret references using the approved private release environment. A disabled local publisher must never replace a working deployment. Update readers before enabling a new publication format. Recheck the active rules bytes, index readiness, trigger status, signed-out rejection and previous public counts.
 
 If publication fails, inspect the failed attempt, current revision, decision, lease, partial writes and service access. With explicit operational authorization, `node scripts/retry_arcgis_publication.mjs <submission_id> <approved_revision_id>` requests a retry for the same failed approval. Confirm the subsequent status and public readback. Keep identifiers and diagnostics private.
 
