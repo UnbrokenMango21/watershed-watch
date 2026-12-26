@@ -20,6 +20,8 @@ import type { User } from 'firebase/auth';
 import { Icon, type IconName } from '@/components/icons';
 import SampleLocationMap from '@/components/SampleLocationMap';
 import ReviewActions from '@/components/ReviewActions';
+import LabEvidence from '@/components/LabEvidence';
+import { MARKED } from '@/lib/csvExport.mjs';
 import DiscussionPanel from '@/components/DiscussionPanel';
 import { ReadingContextCell, RevisionCompare, useSiteContext, type SiteContextState } from '@/components/ReviewContext';
 import {
@@ -735,7 +737,18 @@ export default function RecordView({ detail, user }: { detail: SubmissionDetail;
             }
           >
             <MeasurementsTable measurements={measurements} context={siteContext} collectedAt={currentRevision?.collected_at} />
+            {Object.keys(currentRevision?.below_detection ?? {}).length > 0 && (
+              <p className="panel-body reported-marks">
+                <strong>Reported as not detected:</strong>{' '}
+                {Object.entries(currentRevision!.below_detection!)
+                  .map(([code, entry]) => `${MARKED[code] ?? code} (${entry.mark}${entry.detection_limit != null ? `, limit ${entry.detection_limit} ${formatUnit(entry.unit_code)}` : ''})`)
+                  .join(', ')}
+                . These have no number and are not published.
+              </p>
+            )}
           </Panel>
+
+          <LabEvidence submissionId={submission.submission_id} />
 
           <Panel
             title="Validation findings"

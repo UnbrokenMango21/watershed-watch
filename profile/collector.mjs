@@ -219,7 +219,7 @@ async function changeLog(tx, db, record) {
     const changes = [];
     if (before && after) {
       // Attribution is not in the before-image, so that deleting an account can remove it everywhere.
-      for (const key of Object.keys(after)) if (!['readings', 'data_collected_by', 'collector_organization'].includes(key) && (before[key] ?? '') !== (after[key] ?? '')) changes.push({ field: key, before: before[key] ?? null, after: after[key] ?? null });
+      for (const key of new Set([...Object.keys(before), ...Object.keys(after)])) if (!['readings', 'data_collected_by', 'collector_organization'].includes(key) && (before[key] ?? '') !== (after[key] ?? '')) changes.push({ field: key, before: before[key] ?? null, after: after[key] ?? null });
       for (const code of new Set([...Object.keys(before.readings), ...Object.keys(after.readings)]))
         if (JSON.stringify(before.readings[code] ?? null) !== JSON.stringify(after.readings[code] ?? null)) changes.push({ field: 'reading:' + code, before: before.readings[code] ?? null, after: after.readings[code] ?? null });
     }
@@ -236,7 +236,7 @@ async function changeLog(tx, db, record) {
   return { entries: entries.filter((e) => e.changes.length).sort((a, b) => b.at.localeCompare(a.at)) };
 }
 
-async function saveVisit({ tx, db, account, data, now, links = {}, editors = [] }) {
+async function saveVisit({ tx, db, account, data, now, links = {}, marks = {}, editors = [] }) {
   const uid = account.uid;
   const ref = db.collection('submissions').doc(id(data.id));
   const old = await readVisit(tx, ref);
@@ -265,7 +265,7 @@ async function saveVisit({ tx, db, account, data, now, links = {}, editors = [] 
     });
   }
   const changes = submitting ? {} : data.changes;
-  const { revision, measurements } = editScience({ base, readings, changes, site, now, submitting, links });
+  const { revision, measurements } = editScience({ base, readings, changes, site, now, submitting, links, marks });
   if (revision.revision_no !== (parent.status === 'DRAFT' ? 1 : parent.current_revision_no + 1)) conflict();
   if (visitDay(revision.collected_at) !== visitDay(parent.latest_collected_at) || submitting) {
     const reserve = await checkDay(tx, db, site.site_id, revision.collected_at, ref.id);

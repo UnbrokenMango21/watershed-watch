@@ -310,6 +310,20 @@ export function checkIntegrity({ docs, missingParents = new Set() }) {
       }
     }
   }
+  // Laboratory samples: a bottle matched to a visit needs that visit, and a reading that names a bottle
+  // needs that bottle and the same visit.
+  const labelled = new Set([...docs].filter(([path]) => collectionPattern(path) === 'labSampleCodes').map(([, claim]) => claim.sample_id));
+  for (const [path, sample] of docs) {
+    if (collectionPattern(path) === 'labSamples') {
+      if (sample.submission_id && !docs.has(`submissions/${sample.submission_id}`)) add('LAB_SAMPLE_VISIT_MISSING', path, `visit ${sample.submission_id} not found`);
+      if (!labelled.has(path.split('/')[1])) add('LAB_SAMPLE_LABEL_NOT_RESERVED', path, 'another bottle could take the same label');
+    } else if (collectionPattern(path) === 'submissions/*/revisions/*/measurements' && sample.lab_sample_id) {
+      const bottle = docs.get(`labSamples/${sample.lab_sample_id}`);
+      if (!bottle) add('LAB_RESULT_SAMPLE_MISSING', path, `sample ${sample.lab_sample_id} not found`);
+      else if (bottle.submission_id !== path.split('/')[1]) add('LAB_RESULT_SAMPLE_MISMATCH', path, 'the sample belongs to another visit');
+    }
+  }
+
   return findings;
 }
 

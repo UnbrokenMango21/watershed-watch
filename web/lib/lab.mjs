@@ -51,6 +51,21 @@ export function placePaste(text, labels, start = { r: 0, c: 0 }, width = Infinit
   return { byLabel: false, cells, unmatched: [], repeated: [] };
 }
 
+/**
+ * A sample's results grouped by measurement, with the difference between its highest and lowest replicate.
+ * The difference is plain arithmetic on two or more numbers in one unit, and null otherwise. It is not a verdict.
+ */
+export function resultsByMeasurement(results) {
+  const groups = new Map();
+  for (const r of results) groups.set(r.parameter_code, [...(groups.get(r.parameter_code) ?? []), r]);
+  return [...groups].map(([code, list]) => {
+    const sorted = [...list].sort((a, b) => a.replicate - b.replicate), unit = sorted[0].entered_unit_code;
+    const numbers = sorted.filter((r) => r.outcome === 'MEASURED').map((r) => r.entered_value);
+    const comparable = numbers.length > 1 && sorted.every((r) => r.outcome !== 'MEASURED' || r.entered_unit_code === unit);
+    return { code, unit, results: sorted, spread: comparable ? Number((Math.max(...numbers) - Math.min(...numbers)).toPrecision(10)) : null };
+  });
+}
+
 const millis = (value) => (value == null ? null : typeof value.toMillis === 'function' ? value.toMillis() : +value);
 /** Whole days a sample has been, or was, in the lab. Null before it arrives. */
 export function labDays(sample, now = Date.now()) {

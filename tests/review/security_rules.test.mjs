@@ -114,6 +114,18 @@ test('lab samples, their history and held import rows: the lab reads, volunteers
   await assertFails(getDoc(doc(as('lab', verified), 'labSampleCodes/c1')));
 });
 
+test('bottle status: the collector reads it beside their own visit, other volunteers do not, and no client writes', async () => {
+  for (const [uid, lab] of [['mine', false], ['other', false], ['lab', true]]) await seed('users/' + uid, { active: true, role: 'COLLECTOR', lab_access: lab });
+  await seed('submissions/bottle-visit', { collector_user_id: 'mine', status: 'DRAFT' });
+  await seed('submissions/bottle-visit/labStatus/s1', { status: 'RECEIVED' });
+  const at = (uid) => doc(as(uid, { email_verified: true }), 'submissions/bottle-visit/labStatus/s1');
+  await assertSucceeds(getDoc(at('mine')));
+  await assertSucceeds(getDocs(collection(as('mine', { email_verified: true }), 'submissions/bottle-visit/labStatus')));
+  await assertSucceeds(getDoc(at('lab')));
+  await assertFails(getDoc(at('other')));
+  for (const uid of ['mine', 'lab']) { await assertFails(setDoc(at(uid), { status: 'DONE' })); await assertFails(deleteDoc(at(uid))); }
+});
+
 test('no client can write membership, invitations, receipts, audit, draft history or publication state', async () => {
   const admin = as('admin', { role: 'ADMIN', email_verified: true });
   await seed('users/admin', { active: true, role: 'ADMIN' });

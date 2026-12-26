@@ -92,6 +92,8 @@ export interface RevisionDoc {
   collected_at: Nullable<Timestamp>;
   time_known: Nullable<boolean>;
   time_imputed: Nullable<boolean>;
+  /** Results the lab reported as not detected, in its words. Never a number. */
+  below_detection?: Record<string, { mark: string; detection_limit?: number | null; unit_code?: string }>;
   latitude: Nullable<number>;
   longitude: Nullable<number>;
   location: Nullable<GeoPoint>;

@@ -4,6 +4,7 @@ import type { MeasurementDoc, RevisionDoc, SiteDoc, SubmissionDoc } from './type
 export type ExportScope = 'approved' | 'all';
 export const APPROVED_STATUSES: string[];
 export const EXPORT_COLUMNS: string[];
+export const MARKED: Record<string, string>;
 export function isApprovedRevision(submission: SubmissionDoc | null | undefined, revisionId: string | null | undefined): boolean;
 export function protectFormula(text: string): string;
 export function isoUtc(value: unknown): string;

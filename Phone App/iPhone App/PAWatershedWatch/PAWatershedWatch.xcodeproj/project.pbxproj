@@ -23,6 +23,7 @@
 		AA0000000000000000000023 /* FirebaseFirestore in Frameworks */ = {isa = PBXBuildFile; productRef = AA0000000000000000000013 /* FirebaseFirestore */; };
 		AA0000000000000000000025 /* FirebaseAppCheck in Frameworks */ = {isa = PBXBuildFile; productRef = AA0000000000000000000015 /* FirebaseAppCheck */; };
 		AA0000000000000000000026 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = AA0000000000000000000027 /* Assets.xcassets */; };
+		AA00000000000000000000F1 /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = AA00000000000000000000F2 /* PrivacyInfo.xcprivacy */; };
 		BB0000000000000000000001 /* GoogleSignIn in Frameworks */ = {isa = PBXBuildFile; productRef = BB0000000000000000000011 /* GoogleSignIn */; };
 		BB0000000000000000000002 /* GoogleSignInSwift in Frameworks */ = {isa = PBXBuildFile; productRef = BB0000000000000000000012 /* GoogleSignInSwift */; };
 		CC0000000000000000000002 /* OnboardingAuthViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = CC0000000000000000000001 /* OnboardingAuthViews.swift */; };
@@ -70,6 +71,7 @@
 		AA0000000000000000000005 /* mobile_golden.json */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.json; name = mobile_golden.json; path = "../../../tests/mobile-contract-fixtures/mobile_golden.json"; sourceTree = SOURCE_ROOT; };
 		AA0000000000000000000007 /* PAWatershedWatch.entitlements */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.plist.entitlements; path = PAWatershedWatch.entitlements; sourceTree = "<group>"; };
 		AA0000000000000000000027 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
+		AA00000000000000000000F2 /* PrivacyInfo.xcprivacy */ = {isa = PBXFileReference; lastKnownFileType = text.xml; path = PrivacyInfo.xcprivacy; sourceTree = "<group>"; };
 		BB0000000000000000000003 /* Info.plist */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
 		CC0000000000000000000001 /* OnboardingAuthViews.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = OnboardingAuthViews.swift; sourceTree = "<group>"; };
 		CC0000000000000000000003 /* AccountViews.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = AccountViews.swift; sourceTree = "<group>"; };
@@ -150,6 +152,7 @@
 				AA0000000000000000000007 /* PAWatershedWatch.entitlements */,
 				BB0000000000000000000003 /* Info.plist */,
 				AA0000000000000000000027 /* Assets.xcassets */,
+				AA00000000000000000000F2 /* PrivacyInfo.xcprivacy */,
 				AA0000000000000000000003 /* GoogleService-Info.plist */,
 				DA25B6C5C207E46EAE523F30 /* CoreViews.swift */,
 				090C161F36EDE07CE012ADB4 /* DesignSystem.swift */,
@@ -302,6 +305,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				AA0000000000000000000026 /* Assets.xcassets in Resources */,
+				AA00000000000000000000F1 /* PrivacyInfo.xcprivacy in Resources */,
 				AA0000000000000000000004 /* GoogleService-Info.plist in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;

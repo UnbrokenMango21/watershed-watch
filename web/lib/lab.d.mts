@@ -13,6 +13,7 @@ export const SAMPLE_STATUS: Record<string, string>;
 export const SAMPLE_KINDS: Record<string, string>;
 export const HOLD_REASONS: Record<string, string>;
 export function readResult(text: unknown): { state: 'empty' } | { state: 'measured'; value: number } | { state: 'not-detected'; mark: string } | { state: 'problem'; message: string };
+export function resultsByMeasurement(results: SampleResult[]): { code: string; unit: string; results: SampleResult[]; spread: number | null }[];
 export function resultText(result?: SampleResult | null): string;
 export function placePaste(text: string, labels: string[], start?: { r: number; c: number }, width?: number): { byLabel: boolean; cells: { r: number; c: number; text: string }[]; unmatched: string[]; repeated: string[] };
 export function labDays(sample: Sample, now?: number): number | null;

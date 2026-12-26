@@ -10,11 +10,15 @@ export type Finding = { id: string; key: string; message: string };
 type LockRow = { canEdit: boolean; isNew?: boolean; schema: string; status?: string; number?: number };
 export const SHEET_UNITS: Record<string, string>;
 export function sheetColumns(config: object, options?: { orp?: boolean; units?: Record<string, string> }): SheetColumn[];
+export const PINNED_COLUMNS: string[];
+export const BUILT_IN_VIEWS: { name: string; hidden: (columns: SheetColumn[]) => string[] }[];
+export function visibleColumns(columns: SheetColumn[], hidden: string[], needed?: string[]): SheetColumn[];
 export function copyScience(science: SheetScience): SheetScience;
 export function locked(row: LockRow, column: SheetColumn): boolean;
 export function cellText(science: SheetScience, column: SheetColumn, columns?: SheetColumn[], siteName?: string): string;
 export function convertTemperature(value: number | string, from: string | null | undefined, to: 'C' | 'F'): number;
 export function exportDateTime(collected: unknown): [string, string | null];
+export function markOf(science: SheetScience, column: SheetColumn): string | null;
 export function cellKey(science: SheetScience, column: SheetColumn, columns: SheetColumn[], siteName: string): number | string | null;
 export function editCell(science: SheetScience, column: SheetColumn, text: string, context?: { columns?: SheetColumn[]; sites?: { id: string; name: string; code: string }[] }):
   { science: SheetScience; siteId?: string; error?: undefined } | { error: string; science?: undefined; siteId?: undefined };

@@ -94,6 +94,7 @@ internal fun DeliveryStatus(model: AppViewModel, id: SubmissionId, state: Delive
                     "It's ready on the web for the lab. Once someone saves it there, it is finished there."
                 else "The lab is working on this visit on the web, so this phone won't change it. Your copy stays here to read.",
                     style = MaterialTheme.typography.bodyMedium)
+                LabBottles(model, id.value)
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     TextButton(onClick = { openCollector(context, link ?: COLLECTOR_WEB) }, modifier = Modifier.heightIn(min = 48.dp)) {
                         Text(if (link == null) "Open Collector" else "Open on the web")

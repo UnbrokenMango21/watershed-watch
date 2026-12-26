@@ -364,6 +364,8 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         )
     }
 
+    fun observeBottles(submissionId: String, onChange: (List<LabBottle>) -> Unit): AutoCloseable = graph.collaboration.observeBottles(submissionId, onChange)
+
     fun stopDiscussion() {
         discussionListener?.close()
         discussionListener = null
@@ -824,6 +826,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
 
     private fun listenForUpdates(value: AuthAccount) {
         remoteListener?.close()
+        Reminders.watchReturned(getApplication())
         remoteListener = graph.sync.observe(value.uid, onWeb = { id, number, state ->
             viewModelScope.launch {
                 val local = drafts.loadDraft(value.uid, id) ?: return@launch
@@ -838,6 +841,8 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                     value.uid, remote.submissionId, remote.workflow, SyncState.Synced,
                     remote.correctionReason, remote.validation, remote.flags, remote.revisionId,
                 )
+                // Seen here, so the background check does not say it again.
+                if (remote.workflow == WorkflowState.NeedsCorrection) ReturnedVisits.markKnown(getApplication(), remote.submissionId.value, remote.revisionId.value)
                 if (before != null && before != WorkflowState.NeedsCorrection && remote.workflow == WorkflowState.NeedsCorrection &&
                     observations.loadRecords(value.uid).any { it.id == remote.submissionId.value && it.workflow == WorkflowState.NeedsCorrection }) {
                     Reminders.returned(getApplication(), remote.submissionId)

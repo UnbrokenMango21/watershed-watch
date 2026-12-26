@@ -150,6 +150,7 @@ struct ObservationDetailView: View {
 struct ObservationDetailContent: View {
     let model: AppModel
     let record: ObservationRecord
+    @State private var bottles: [LabBottle] = []
 
     var body: some View {
         ScrollView {
@@ -174,6 +175,7 @@ struct ObservationDetailContent: View {
                 DetailVisitSection(record: record)
                 DetailNotesMediaSection(notes: record.notes, attachments: record.attachments)
                 RevisionHistorySection(revisions: record.revisions)
+                if !bottles.isEmpty { LabBottlesSection(bottles: bottles) }
                 if record.sync == .synced {
                     SubmissionDiscussionSection(model: model, record: record)
                 }
@@ -183,6 +185,7 @@ struct ObservationDetailContent: View {
             .padding(.bottom, FieldTheme.xl)
         }
         .fieldScreen()
+        .labBottles(of: record.id, into: $bottles)
         .navigationTitle("Observation Detail")
         .navigationBarTitleDisplayMode(.inline)
         .safeAreaInset(edge: .bottom) {
@@ -671,6 +674,84 @@ enum DiscussionMessageRequest {
             "messageId": messageID.uuidString.lowercased(), "kind": DiscussionKind.collectorComment.rawValue,
             "text": text.trimmingCharacters(in: .whitespacesAndNewlines),
         ]
+    }
+}
+
+/// One bottle from this visit, as the lab last recorded it. It carries no result.
+struct LabBottle: Identifiable, Equatable, Sendable {
+    let id: String
+    let label: String
+    let status: String
+    let receivedAt: Date?
+
+    /// Where it is, in words. A status this version does not know says nothing about the bottle.
+    var place: String {
+        switch status {
+        case "EXPECTED": String(localized: "Not at the lab yet")
+        case "RECEIVED": String(localized: "Received by the lab")
+        case "IN_ANALYSIS": String(localized: "Being analyzed")
+        case "DONE": String(localized: "Analysis finished")
+        case "CANCELLED": String(localized: "Not being analyzed")
+        default: String(localized: "At the lab")
+        }
+    }
+
+    var line: String {
+        guard let receivedAt, status != "EXPECTED" else { return place }
+        return String(localized: "\(place) · arrived \(receivedAt.fieldTimestamp)")
+    }
+}
+
+/// Where the bottles from one visit are. Most visits have none, and then a screen leaves this out.
+struct LabBottlesSection: View {
+    let bottles: [LabBottle]
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: FieldTheme.s) {
+            Text("Lab samples").font(.headline).foregroundStyle(FieldTheme.ink)
+            ForEach(bottles) { bottle in
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(verbatim: bottle.label).font(.subheadline.weight(.semibold)).foregroundStyle(FieldTheme.ink)
+                    Text(verbatim: bottle.line).font(.subheadline).foregroundStyle(FieldTheme.inkMuted)
+                }
+                .accessibilityElement(children: .combine)
+            }
+        }
+    }
+}
+
+/// Keeps a screen's list of bottles current while the screen is open.
+private struct LabBottleListener: ViewModifier {
+    let submissionID: UUID
+    @Binding var bottles: [LabBottle]
+    @State private var listener: ListenerRegistration?
+
+    func body(content: Content) -> some View {
+        content
+            .onAppear(perform: listen)
+            .onDisappear { listener?.remove(); listener = nil }
+    }
+
+    private func listen() {
+        guard listener == nil else { return }
+        listener = Firestore.firestore().collection("submissions").document(submissionID.uuidString.lowercased())
+            .collection("labStatus").addSnapshotListener { snapshot, _ in
+                guard let snapshot else { return }
+                let loaded = snapshot.documents.compactMap { document -> LabBottle? in
+                    guard let label = document.get("code") as? String else { return nil }
+                    return LabBottle(
+                        id: document.documentID, label: label, status: document.get("status") as? String ?? "",
+                        receivedAt: (document.get("received_at") as? Timestamp)?.dateValue()
+                    )
+                }.sorted { $0.label < $1.label }
+                Task { @MainActor in bottles = loaded }
+            }
+    }
+}
+
+extension View {
+    func labBottles(of submissionID: UUID, into bottles: Binding<[LabBottle]>) -> some View {
+        modifier(LabBottleListener(submissionID: submissionID, bottles: bottles))
     }
 }
 

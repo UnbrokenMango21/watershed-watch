@@ -2,9 +2,55 @@
 
 The record of what was asked for, what exists and how it was checked. Status words: **live** (serving in production), **merged** (on `main`, not in people's hands yet), **partly**, **blocked** (needs a named person). What each part is and who controls it: [system inventory](SYSTEM_INVENTORY.md).
 
+## Audit against December 16, December 26, 2026
+
+The live system and the merged code were checked again after #108, against each December 16 request and the later brief. Gaps that needed no decision were closed on `feat/december-16-gaps`, [#109](https://github.com/UnbrokenMango21/watershed-watch/pull/109). **#109 is not live.**
+
+### Release of #108
+
+| Check | Result |
+| --- | --- |
+| Deployed | `collectorWorkspace`, Firestore rules, then the workspace, all from `599c402` |
+| Untouched | The other 13 functions, 4 indexes, public site and publisher |
+| Site states its commit | `review.watershedwatch.app/release.json` gives `599c402` |
+| Public data | 5 sites, 103 visits, 968 readings, 5 latest. Same as before |
+| Private records | 127 visits in the same states as before |
+| Record integrity | Read-only, counts only: 127 visits, 133 revisions, 997 measurements. No orphan, broken chain or publication without approval. Two September decisions, one rejection and one return, were made by the visit's own collector, before the rule existed. Neither visit is published |
+| Signed out | Lab and Data show only the sign-in page |
+
+### Findings
+
+| Area | Finding | Status | Evidence |
+| --- | --- | --- | --- |
+| Data model | A not-detected result existed only as a sentence in the notes, and sheet exports left it out | **FIXED** | `below_detection` on the revision. Typed in the sheet or form, imported, or sent from a sample. `lab.test.mjs`, `sheet.test.mjs` |
+| Data model | Deleting an account could delete a phone draft whose bottle was already in the lab | **FIXED** | `profile/account_deletion.mjs`, `redaction.test.mjs` |
+| Data model | A sample kept its old date after the visit's date was corrected | **FIXED** | `lab.test.mjs` |
+| Data model | The change list could miss a value that was removed | **FIXED** before it could happen live | `lab.test.mjs` |
+| Data model | Backup checks did not know about samples | **FIXED** | `scripts/backup/lib.mjs`, 27 tests |
+| Review | A reviewer could not see the bottle, replicates or blanks behind a lab result | **FIXED** | `LabEvidence.tsx`, journey |
+| Phones | A collector could not see where a bottle is | **FIXED** on both, needs new builds | `labStatus`, rules test, unit tests |
+| Notifications | iPhone never told anyone about a returned visit. Android did only while running | **FIXED** on both, needs new builds. The phone decides when to look, so it can be hours late | `ReturnedVisits`, unit tests. **Not tested on a real phone** |
+| Permissions | No single test covered every server action | **TESTED** | `permissions.test.mjs`: 18 actions, 10 kinds of account, including paused, stale and half-granted. No hole found |
+| Browsers | Only Chrome had ever been tested | **TESTED** | The whole journey passes in Chrome, Firefox and WebKit, and CI runs all three |
+| Spreadsheet | No way to hide columns or keep a view | **FIXED** | `Views.tsx`. Files still export every column |
+| iPhone release | No privacy manifest | **FIXED** | `PrivacyInfo.xcprivacy`. The store's own privacy answers stay with the owner |
+| Accessibility | | **TESTED** | Automated scan of every page in Chrome and WebKit. **No person using a screen reader has tried it** |
+
+Firefox 159 crashes in a page with date fields after the test's accessibility scanner has run there. Without the scanner the same steps work, so the scan runs in the other two browsers only.
+
+### Not closed
+
+38 published visits from the first workbook have a below-detection sentence and no structured mark. Exports read the sentence. Adding the mark would change approved records, so it was not done. **REQUIRES OWNER DECISION.**
+
+Everything else that is open, in order, is in the [roadmap](ROADMAP.md).
+
+### To put #109 live
+
+`functions:validation:collectorWorkspace` and `functions:validation:deleteMyAccount`, then `firestore:rules`, then the workspace. No index and no change to stored records. New phone builds follow separately. To undo, release the same parts from `599c402`. Marks saved meanwhile stay stored, and the older pages ignore them.
+
 ## Research workspace, December 26, 2026
 
-Requested in the workspace brief. Branch `feat/research-workspace`, [#108](https://github.com/UnbrokenMango21/watershed-watch/pull/108), from `main` `a8a7bd8`. **Tested, not merged and not live.** Everything was tested with invented records on emulators, except the counts-only dry run of the December workbook.
+Requested in the workspace brief. Branch `feat/research-workspace`, [#108](https://github.com/UnbrokenMango21/watershed-watch/pull/108), from `main` `a8a7bd8`. **Merged as `599c402` and live since December 26, 19:47 UTC.** Before release everything was tested with invented records on emulators, except the counts-only dry run of the December workbook.
 
 ### What existed before
 
@@ -56,9 +102,9 @@ No other library was added. The existing sheet already handles the data, and a c
 ### Still open
 
 - **Lab decisions**, kept in `config/lab_policy.json`, each with the careful rule used until then: negative results, what ND means, numbers below a stated limit, which replicate counts, and field or lab when both exist.
-- A visit still holds one value for each measurement, and ND only as a sentence in its notes. Publishing both, or publishing ND, needs a data format change and those decisions.
+- A visit holds one value for each measurement. Publishing two, or publishing ND, needs those decisions.
 - Imported visits need an analysis time, a method and a position accuracy before review, because the workbook has none. Fill down works on many rows. Up to 100 can be submitted at a time from the sheet.
-- Phones do not show sample status. Alerts show while the workspace is open. Email and push still need the owner's accounts.
+- Alerts show while the workspace is open. Email and push still need the owner's accounts.
 - One spreadsheet loads up to 200 finished visits at a time. A search covers what is loaded, or a whole site when one is chosen.
 
 ### To put it live
@@ -74,7 +120,7 @@ Checked against code, tests and production on December 25, 2026. [#103](https://
 | 1 | Set the field location later, elsewhere or on the web | Phones **merged**. Web **live** | Type, paste or place on a map. A position not read by GPS needs the collector's own estimate and says so in the notes, in the same words everywhere | `Position.kt`, `web/lib/position.mjs`, `PositionMap.tsx`; unit tests and the Collector journey in Chrome | New phone builds in testers' hands |
 | 2 | Field app as good offline | **merged** | Whole visit offline, saved on the phone, sent later, reminder after 4 hours unsent | `FieldSync`, `Reminders.kt`; simulator, emulator and unit tests | One real outing on real phones with airplane mode |
 | 3 | Dashboard downloads as proper CSV or Excel, by site and date | **live** | Sites, dates and measurements, as an Excel workbook or CSV files | `DownloadDialog.tsx`, `dataset.ts`, `xlsx.ts`; opened by a second reader in tests, tried on the 103 live visits | None |
-| 4 | Notifications across the board | **partly** | Phone reminders on the phone. Live counts in the workspace. Desktop alerts while it is open (#104) | `Reminders.kt`, `WorkspaceBar.tsx` | Push needs an Apple key. Email needs a mail provider. Both are owner choices |
+| 4 | Notifications across the board | **partly** | Phone reminders on the phone. Live counts in the workspace. Desktop alerts while it is open (#104). Returned visits noticed on phones while the app is closed (#109, not in a build yet) | `Reminders.kt`, `FieldSync.swift`, `WorkspaceBar.tsx` | Push needs an Apple key. Email needs a mail provider. Both are owner choices |
 | 5 | Sign-in is broken | Server and web **live**, phones **merged** | An account works without waiting for email. Shared lab access still needs a confirmed address, or an administrator's confirmation. Mail now comes from Firebase's own address | `b0f4063`, `access.mjs`, `people.mjs`; emulator tests | A real sign-up with a real inbox |
 | 6 | Collector ready so the lab can add its own data | **live** | Spreadsheet, form and import in one private workspace | `web/app/collect`; Chrome journey with accessibility scan | The lab member's account and access, granted by name |
 | 7 | GPS polished: any location, offline, bypass | **merged** | Location never blocks a visit. Same choices as item 1 | As item 1 | Outdoor check on real phones |

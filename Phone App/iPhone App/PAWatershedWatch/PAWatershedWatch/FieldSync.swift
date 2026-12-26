@@ -1,6 +1,10 @@
 @preconcurrency import FirebaseFirestore
+import BackgroundTasks
+import FirebaseAuth
+import FirebaseFirestore
 import Foundation
 import SwiftData
+import UserNotifications
 @preconcurrency import UserNotifications
 
 // Offline field collection: where each unsubmitted visit stands with the server, why a send stopped,
@@ -364,6 +368,59 @@ enum SyncRetrySchedule {
     func requestAuthorization() async -> Bool { allows }
     func schedule(identifier: String, title: String, body: String, after seconds: TimeInterval) { scheduled[identifier] = (title, body, seconds) }
     func cancel(identifier: String) { scheduled[identifier] = nil }
+}
+
+/// Looks for returned visits while the app is closed. iOS chooses the moment, and may not run it for a phone
+/// that rarely opens the app, so this is a convenience beside the app's own live view.
+@MainActor enum ReturnedVisits {
+    nonisolated static let task = "org.centralpawatershed.mobile.returned-visits"
+    static let every: TimeInterval = 6 * 60 * 60
+    private static let knownKey = "returnedVisits.known"
+
+    /// One return of one revision. The same visit returned again later is a new key.
+    static func key(submission: String, revision: String) -> String { "\(submission)|\(revision)" }
+
+    /// What to announce. The first look has nothing to compare with, so it only takes note.
+    static func fresh(found: Set<String>, known: Set<String>?) -> Set<String> {
+        guard let known else { return [] }
+        return found.subtracting(known)
+    }
+
+    /// Seen in the open app, so the background check does not say it again.
+    static func markKnown(_ keys: Set<String>, defaults: UserDefaults = .standard) {
+        guard !keys.isEmpty else { return }
+        defaults.set(Array(known(defaults).map { $0.union(keys) } ?? keys), forKey: knownKey)
+    }
+
+    static func known(_ defaults: UserDefaults = .standard) -> Set<String>? {
+        defaults.stringArray(forKey: knownKey).map(Set.init)
+    }
+
+    static func plan() {
+        let request = BGAppRefreshTaskRequest(identifier: task)
+        request.earliestBeginDate = Date(timeIntervalSinceNow: every)
+        try? BGTaskScheduler.shared.submit(request)
+    }
+
+    static func check(center: any ReminderCenter = SystemReminderCenter(), defaults: UserDefaults = .standard) async {
+        guard VisitReminders(center: center, defaults: defaults).enabled, await center.authorized() else { return }
+        plan()
+        guard let uid = Auth.auth().currentUser?.uid,
+              let snapshot = try? await Firestore.firestore().collection("submissions")
+                .whereField("collector_user_id", isEqualTo: uid).whereField("status", isEqualTo: "NEEDS_CORRECTION")
+                .getDocuments(source: .server) else { return }
+        announce(Set(snapshot.documents.map { key(submission: $0.documentID, revision: $0.get("current_revision_id") as? String ?? "") }), center: center, defaults: defaults)
+    }
+
+    static func announce(_ found: Set<String>, center: any ReminderCenter, defaults: UserDefaults) {
+        for key in fresh(found: found, known: known(defaults)) {
+            center.schedule(
+                identifier: "returned-" + key, title: String(localized: "A visit needs a correction"),
+                body: String(localized: "Open Watershed Watch to see what the reviewer asked."), after: 60
+            )
+        }
+        defaults.set(Array(found), forKey: knownKey)
+    }
 }
 
 /// Notifications made on this phone only; there is no push service. They start when the collector turns

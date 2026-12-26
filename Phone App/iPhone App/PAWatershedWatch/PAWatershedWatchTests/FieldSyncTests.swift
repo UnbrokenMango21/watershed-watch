@@ -329,6 +329,33 @@ final class FieldSyncTests: XCTestCase {
     }
 
     @MainActor
+    func testAReturnIsAnnouncedOnceAndAgainOnlyForALaterRevision() throws {
+        let center = SilentReminderCenter()
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: "tests.\(UUID().uuidString)"))
+        let first = ReturnedVisits.key(submission: "visit", revision: "r1"), later = ReturnedVisits.key(submission: "visit", revision: "r2")
+        ReturnedVisits.announce([first], center: center, defaults: defaults)
+        XCTAssertTrue(center.scheduled.isEmpty, "the first look only takes note")
+        ReturnedVisits.announce([later], center: center, defaults: defaults)
+        XCTAssertEqual(center.scheduled.count, 1)
+        XCTAssertFalse(try XCTUnwrap(center.scheduled.values.first).body.contains("visit|"), "no identifier on the lock screen")
+        center.scheduled.keys.forEach(center.cancel)
+        ReturnedVisits.announce([later], center: center, defaults: defaults)
+        XCTAssertTrue(center.scheduled.isEmpty, "said once")
+        ReturnedVisits.markKnown([first], defaults: defaults)
+        ReturnedVisits.announce([first, later], center: center, defaults: defaults)
+        XCTAssertTrue(center.scheduled.isEmpty, "seen in the open app")
+    }
+
+    @MainActor
+    func testABottleSaysWhereItIsWithoutAResult() {
+        let bottle = { (status: String, date: Date?) in LabBottle(id: "1", label: "W01-1", status: status, receivedAt: date) }
+        XCTAssertEqual(bottle("EXPECTED", nil).line, "Not at the lab yet")
+        XCTAssertEqual(bottle("DONE", nil).line, "Analysis finished")
+        XCTAssertEqual(bottle("SOMETHING_NEW", nil).line, "At the lab")
+        XCTAssertTrue(bottle("IN_ANALYSIS", .now).line.hasPrefix("Being analyzed · arrived "))
+    }
+
+    @MainActor
     func testTheReminderKeepsItsTimeAndNamesNoSiteOrPerson() async throws {
         let center = SilentReminderCenter()
         let defaults = try XCTUnwrap(UserDefaults(suiteName: "tests.\(UUID().uuidString)"))

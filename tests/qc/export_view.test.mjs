@@ -34,6 +34,8 @@ test('not detected survives an export, and the rest of the private notes does no
   const notes = 'Met the landowner. Below detection limit: Nitrate (<0.05, sheet "2" row 4), Phosphate (ND, lab sample LS1-1). Muddy.';
   assert.equal(belowDetection(notes), 'Nitrate (<0.05, sheet "2" row 4), Phosphate (ND, lab sample LS1-1)');
   assert.equal(belowDetection('Nothing here'), null);
+  assert.equal(belowDetection('Nothing here', { SULFATE_MG_L: { mark: 'ND' } }), 'Sulfate (ND)', 'a mark typed in the sheet has no sentence');
+  assert.equal(belowDetection(notes, { PHOSPHATE_MG_L: { mark: 'ND' } }), belowDetection(notes), 'one already in the sentence is not repeated');
 });
 
 test('stored choices are checked before use', () => {

@@ -153,6 +153,69 @@ test('not detected goes to the visit in words, never as a number', async () => {
   const { data } = await call('bench', { action: 'open', id: visitId });
   assert.equal(data.readings.NITRATE_MG_L, undefined);
   assert.match(data.field_notes_original, /Below detection limit: Nitrate \(ND, lab sample /);
+  assert.equal(data['mark:NITRATE_MG_L'], 'ND');
+  const stored = (await db.collection(`submissions/${visitId}/revisions`).get()).docs[0].get('below_detection').NITRATE_MG_L;
+  assert.deepEqual([stored.mark, stored.detection_limit, stored.unit_code, stored.lab_sample_id], ['ND', 0.05, 'mg-n-l', id]);
+});
+
+test('a mark typed into the visit: kept as written, replaced by a number, refused beside one, carried into a correction', async () => {
+  const id = await visit();
+  const open = () => call('bench', { action: 'open', id });
+  const save = async (changes) => call('bench', { action: 'save', id, version: (await open()).version, changes });
+  await assert.rejects(save({ 'mark:SULFATE_MG_L': 'none' }), /how the lab reported Sulfate/);
+  await assert.rejects(save({ 'mark:SULFATE_MG_L': '0' }), /how the lab reported Sulfate/);
+  await assert.rejects(save({ 'mark:NOT_A_CODE': 'ND' }), /Unsupported fields/);
+  await assert.rejects(save({ 'mark:PH': 'ND' }), /has a number for pH/);
+  await save({ 'mark:SULFATE_MG_L': '<0.05', 'mark:CHLORIDE_MG_L': 'BDL' });
+  assert.equal((await open()).data['mark:SULFATE_MG_L'], '<0.05');
+  assert.equal((await db.collectionGroup('measurements').get()).docs.some((d) => d.ref.path.includes(id) && d.get('parameter_code') === 'SULFATE_MG_L'), false, 'no number is made from the mark');
+  const sulfate = { value: 4, unit: 'mg-l', stage: 'LAB', method: 'IC', analyzed: '' };
+  await save({ readings: { SULFATE_MG_L: sulfate } });
+  let { data } = await open();
+  assert.equal(data['mark:SULFATE_MG_L'], undefined, 'the number replaced the mark');
+  assert.equal(data['mark:CHLORIDE_MG_L'], 'BDL', 'and only that one');
+  await save({ 'mark:SULFATE_MG_L': 'ND', readings: { SULFATE_MG_L: null } });
+  await save({ 'mark:CHLORIDE_MG_L': null });
+  ({ data } = await open());
+  assert.deepEqual([data['mark:SULFATE_MG_L'], data['mark:CHLORIDE_MG_L'], data.readings.SULFATE_MG_L], ['ND', undefined, undefined]);
+  const log = (await call('bench', { action: 'changes', id })).entries.flatMap((e) => e.changes.map((c) => c.field));
+  assert.ok(log.filter((f) => f === 'mark:SULFATE_MG_L').length >= 3, 'every step is in the change list');
+  // A submitted and returned visit opens its correction with the mark.
+  await save({ collection_stage: 'LAB_COMPLETED' });
+  await call('bench', { action: 'submit', id, version: (await open()).version });
+  await db.doc('submissions/' + id).update({ status: 'NEEDS_CORRECTION' });
+  await save({ revision_note: 'Checked again.' });
+  assert.equal((await open()).data['mark:SULFATE_MG_L'], 'ND');
+  assert.equal((await open()).number, 2);
+});
+
+test('the collector can see where a bottle is, never its results, and only beside its own visit', async () => {
+  const first = await visit(), second = await visit();
+  const beside = async (visitId) => (await db.collection(`submissions/${visitId}/labStatus`).get()).docs.map((d) => d.data());
+  const { ids: [id] } = await register('bench', [{ submissionId: first, requested: ['NITRATE_MG_L'] }]);
+  await register('bench', [{ submissionId: first, kind: 'BLANK' }]);
+  assert.deepEqual((await beside(first)).map((s) => s.status), ['EXPECTED'], 'blanks are the lab\'s own checks');
+  await call('bench', { action: 'lab.receive', ids: [id] });
+  await call('bench', { action: 'lab.results', entries: [nitrate(id)] });
+  const [status] = await beside(first);
+  assert.equal(status.status, 'DONE');
+  assert.deepEqual(Object.keys(status).sort(), ['code', 'received_at', 'sample_id', 'status', 'updated_at']);
+  await call('bench', { action: 'lab.update', id, version: (await sample(id)).version, changes: { submissionId: second }, reason: 'Matched to the wrong visit.' });
+  assert.equal((await beside(first)).length, 0);
+  assert.equal((await beside(second)).length, 1);
+  await call('bench', { action: 'lab.update', id, version: (await sample(id)).version, changes: { kind: 'DUPLICATE' }, reason: 'It is the second bottle.' });
+  assert.equal((await beside(second)).length, 0);
+});
+
+test('a sample takes the visit\'s corrected date when its results go in', async () => {
+  const visitId = await visit();
+  const { ids: [id] } = await register('bench', [{ submissionId: visitId, requested: ['NITRATE_MG_L'], received: true }]);
+  await call('bench', { action: 'lab.results', entries: [nitrate(id)] });
+  const { version } = await call('crew', { action: 'open', id: visitId });
+  await call('crew', { action: 'save', id: visitId, version, changes: { collected: '2026-07-15T09:00' } });
+  const s = await sample(id);
+  await call('bench', { action: 'lab.send', id, version: s.version, results: [s.results[0].result_id] });
+  assert.equal((await sample(id)).collected_at.toDate().toISOString(), '2026-07-15T13:00:00.000Z');
 });
 
 test('a bottle without a visit waits, and matching checks site and day', async () => {

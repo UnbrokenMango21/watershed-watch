@@ -165,6 +165,12 @@ The dashboard and any public hosted feature-layer view must **not expose** `site
 | `measurement_notes` | string(1000) | No | Parameter-specific notes |
 | `schema_version` | string(20) | Yes | Measurement schema version |
 
+### 6.0 Results reported as not detected
+
+`revisions/{id}.below_detection` is a map from `parameter_code` to `{ mark, entered_at, detection_limit?, unit_code?, lab_sample_id?, lab_result_id?, source? }`. `mark` holds the lab's own words, such as `ND`, `BDL` or `<0.05`. A revision never has both a mark and a measurement for one parameter. No number is stored or worked out from a mark, and the publisher does not read this field. Visits saved before December 26, 2026 have only the sentence "Below detection limit: ..." in `field_notes_original`. Exports read both. What a mark means scientifically is a lab decision (`config/lab_policy.json`).
+
+`submissions/{id}/labStatus/{sampleId}` is `{ sample_id, code, status, received_at, updated_at }`, written by the lab server for the phone. It has no result.
+
 ### 6.1 Stable entered-unit IDs
 
 These IDs are shared by the current production iOS and Android domain models:

@@ -46,7 +46,7 @@ export async function sheetWorkbook(data, now) {
     'Includes drafts and visits that have not been approved. Do not publish it or share it outside the lab.',
     'Dates and times are US Eastern. An empty Time cell means that only the date was recorded.',
     'Each heading states its unit. Results entered in another unit were converted for this file. The original stays in Watershed Watch.',
-    'An empty cell means no result was recorded. It does not mean zero or below detection.',
+    'An empty cell means no result was recorded. It does not mean zero. A result reported as not detected is written as the lab wrote it, such as ND.',
   ]) about.addRow([line]);
   about.getRow(1).font = { bold: true };
   return Buffer.from(await book.xlsx.writeBuffer()).toString('base64');
