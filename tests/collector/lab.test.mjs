@@ -251,3 +251,18 @@ test('a whole workbook: usable rows go in, doubtful rows are kept for a decision
   assert.equal(made.length, good);
   assert(made.every((d) => d.get('status') === 'DRAFT'), 'imported visits are private drafts');
 });
+
+test('the change list says who changed what, when, from what to what', async () => {
+  const id = await visit({ PH: { value: 7, unit: 'ph-standard' }, TDS_MG_L: { value: 90, unit: 'mg-l' } });
+  const open = () => call('bench', { action: 'open', id });
+  await call('bench', { action: 'save', id, version: (await open()).version, changes: { readings: { PH: { value: 7.2, unit: 'ph-standard' } } } });
+  await call('bench2', { action: 'save', id, version: (await open()).version, changes: { weather_condition: 'Partly Cloudy', readings: { TDS_MG_L: null } } });
+  const { entries } = await call('crew', { action: 'changes', id });
+  assert.equal(entries.length, 2);
+  const by = (name) => entries.find((e) => e.by === name).changes;
+  const ph = by('bench').find((c) => c.field === 'reading:PH');
+  assert.deepEqual([ph.before.value, ph.after.value], [7, 7.2]);
+  assert.deepEqual(by('bench2').map((c) => c.field).sort(), ['reading:TDS_MG_L', 'weather_condition']);
+  assert.equal(by('bench2').find((c) => c.field === 'reading:TDS_MG_L').before.value, 90, 'a cleared reading is still on record');
+  await assert.rejects(call('walkin', { action: 'changes', id }), { code: 'permission-denied' });
+});

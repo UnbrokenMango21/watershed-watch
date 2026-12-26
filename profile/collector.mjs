@@ -195,6 +195,47 @@ async function openVisit(tx, record) {
   };
 }
 
+/**
+ * Every saved change to a visit's drafts, newest first: who, when, and the value before and after. It is
+ * worked out from the before-image that each save already leaves, so it covers visits saved before this
+ * list existed.
+ */
+async function changeLog(tx, db, record) {
+  const { parent, revisions } = record;
+  const ref = db.collection('submissions').doc(parent.submission_id);
+  const images = (await tx.get(ref.collection('draftHistory').orderBy('saved_at', 'desc').limit(150))).docs.map((d) => d.data()).reverse();
+  const latest = new Map();
+  for (const current of revisions.docs) latest.set(current.id, editable(current.data(), (await tx.get(current.ref.collection('measurements'))).docs.map((m) => m.data())));
+  // The save that starts a correction has no before-image of its own: the revision it corrects is one.
+  const events = (await tx.get(ref.collection('audit'))).docs.map((d) => d.data());
+  const starts = revisions.docs.filter((r) => r.get('revision_no') > 1).flatMap((r) => {
+    const previous = revisions.docs.find((p) => p.get('revision_no') === r.get('revision_no') - 1 && p.get('revision_status') === 'SUBMITTED');
+    const made = events.filter((e) => e.revision_id === r.id && e.event_type === 'DESKTOP_SAVED').sort((a, b) => a.occurred_at.toMillis() - b.occurred_at.toMillis())[0];
+    return previous && made ? [{ r, previous, made }] : [];
+  });
+  const people = new Map();
+  for (const uid of new Set([...images.map((h) => h.actor), ...starts.map((s) => s.made.actor_id)])) people.set(uid, (await tx.get(db.collection('users').doc(uid))).get('display_name') || 'Former member');
+  const differences = (before, after) => {
+    const changes = [];
+    if (before && after) {
+      // Attribution is not in the before-image, so that deleting an account can remove it everywhere.
+      for (const key of Object.keys(after)) if (!['readings', 'data_collected_by', 'collector_organization'].includes(key) && (before[key] ?? '') !== (after[key] ?? '')) changes.push({ field: key, before: before[key] ?? null, after: after[key] ?? null });
+      for (const code of new Set([...Object.keys(before.readings), ...Object.keys(after.readings)]))
+        if (JSON.stringify(before.readings[code] ?? null) !== JSON.stringify(after.readings[code] ?? null)) changes.push({ field: 'reading:' + code, before: before.readings[code] ?? null, after: after.readings[code] ?? null });
+    }
+    return changes;
+  };
+  const stateAfter = (revisionId, from) => {
+    const next = images.slice(from).find((n) => n.revision.revision_id === revisionId);
+    return next ? editable(next.revision, next.readings) : latest.get(revisionId);
+  };
+  const entries = [
+    ...starts.map(({ r, previous, made }) => ({ at: made.occurred_at.toDate().toISOString(), by: people.get(made.actor_id), revision: r.get('revision_no'), changes: differences(latest.get(previous.id), stateAfter(r.id, 0)) })),
+    ...images.map((h, i) => ({ at: h.saved_at.toDate().toISOString(), by: people.get(h.actor), revision: h.revision.revision_no, changes: differences(editable(h.revision, h.readings), stateAfter(h.revision.revision_id, i + 1)) })),
+  ];
+  return { entries: entries.filter((e) => e.changes.length).sort((a, b) => b.at.localeCompare(a.at)) };
+}
+
 async function saveVisit({ tx, db, account, data, now, links = {}, editors = [] }) {
   const uid = account.uid;
   const ref = db.collection('submissions').doc(id(data.id));
@@ -351,6 +392,9 @@ export async function collectorWorkspace({ db, auth, uid, data, now = new Date()
       case 'open':
         only(data, ['action', 'id']);
         return openVisit(tx, await readVisit(tx, db.collection('submissions').doc(id(data.id))));
+      case 'changes':
+        only(data, ['action', 'id']);
+        return changeLog(tx, db, await readVisit(tx, db.collection('submissions').doc(id(data.id))));
       case 'create': {
         only(data, ['action', 'siteId', 'changes', 'requestId']);
         // Old clients may omit the key; a sheet row retains its key across retries.

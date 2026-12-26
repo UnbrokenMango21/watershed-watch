@@ -28,7 +28,8 @@ import {
   type QuerySnapshot,
 } from 'firebase/firestore';
 
-import { APPROVED_STATUSES, isApprovedRevision, type ExportRecord, type ExportScope } from './csvExport.mjs';
+import { APPROVED_STATUSES, isApprovedRevision, type ExportRecord } from './csvExport.mjs';
+import { visitMatches, type ExportFilter } from './exportView.mjs';
 import { clientDb } from './firebase-client';
 import { toDate } from './format';
 import { SITE_HISTORY_MAX_SUBMISSIONS, siteHistoryQuery } from './siteHistory.mjs';
@@ -320,23 +321,30 @@ export interface ExportProgress {
 }
 
 /**
- * Records for the private supervisor export. `approved` loads each submission's current
- * human-approved revision; `all` loads every stored revision. An optional site ID narrows the read
- * to that site. Every read is a client read that firebase/firestore.rules allow only for an active
- * QC_REVIEWER or ADMIN.
+ * Records for the private export. Lab members, supervisors and administrators may read them. `approved` loads each submission's current
+ * human-approved revision; `all` loads every stored revision. Sites narrow the query itself, and dates
+ * drop a visit before its readings are read, so a small export stays a small read.
  */
 export async function fetchExportRecords({
-  scope,
-  siteId = '',
+  filter,
   onProgress,
-}: { scope: ExportScope; siteId?: string; onProgress?: (progress: ExportProgress) => void }): Promise<ExportRecord[]> {
+}: { filter: ExportFilter; onProgress?: (progress: ExportProgress) => void }): Promise<ExportRecord[]> {
   const db = clientDb();
-  const site = siteId.trim();
-  const filters: QueryConstraint[] = site
-    ? [where(siteHistoryQuery(site).where[0].field, '==', site)]
-    : scope === 'approved' ? [where('status', 'in', APPROVED_STATUSES)] : [];
-  const { docs } = await pageSubmissions(db, filters, {
-    onPage: loaded => onProgress?.({ phase: 'submissions', loaded, total: null }),
+  const { scope, sites } = filter;
+  // One query for each site: a site and a status list together would need another index.
+  const queries: QueryConstraint[][] = sites.length
+    ? sites.map(site => [where('site_id', '==', site)])
+    : scope === 'approved' ? [[where('status', 'in', APPROVED_STATUSES)]] : [[]];
+  let found = 0;
+  const pages = await mapLimit(queries, 4, async constraints => {
+    let last = 0;
+    return (await pageSubmissions(db, constraints, {
+      onPage: loaded => { found += loaded - last; last = loaded; onProgress?.({ phase: 'submissions', loaded: found, total: null }); },
+    })).docs;
+  });
+  const docs = pages.flat().filter(d => {
+    const submission = d.data() as SubmissionDoc;
+    return visitMatches(submission, filter) && (scope === 'all' || isApprovedRevision(submission, submission.current_revision_id));
   });
   const caches: RecordCaches = { sites: new Map(), profiles: new Map() };
   let done = 0;

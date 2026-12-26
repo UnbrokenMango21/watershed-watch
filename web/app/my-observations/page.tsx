@@ -26,7 +26,7 @@ function MyObservations() {
   }, () => setError('Your observations could not be loaded. Check your connection and sign in again if needed.')), [user.uid]);
   const selected = records?.find(record => record.submission_id === selectedId);
   return <main className="record-inner" style={{ maxWidth: 1000, margin: '0 auto', overflow: 'auto' }}>
-    <h1>Messages</h1>
+    <h1>My visits</h1>
     <p className="muted">Read and answer reviewer comments on visits you collected. Make corrections in the field app, or ask the lab.</p>
     {error && <Notice kind="error" role="alert">{error}</Notice>}
     {records === null && !error && <p role="status">Loading observations…</p>}

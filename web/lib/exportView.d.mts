@@ -1,0 +1,10 @@
+import type { ExportRow, ExportScope } from './csvExport.mjs';
+import type { SubmissionDoc } from './types';
+export type ExportFilter = { scope: ExportScope; sites: string[]; from: string; to: string; parameters: string[]; layout: 'visits' | 'readings'; format: 'xlsx' | 'csv' };
+export const EMPTY_FILTER: ExportFilter;
+export const PRESETS: { id: string; name: string; note: string; filter: ExportFilter }[];
+export function cleanFilter(raw: unknown): ExportFilter;
+export function visitMatches(submission: SubmissionDoc, filter: ExportFilter): boolean;
+export function narrowRows(rows: ExportRow[], filter: ExportFilter): ExportRow[];
+export function wideRows(rows: ExportRow[]): ExportRow[];
+export function aboutLines(input: { filter: ExportFilter; rows: number; visits: number; siteNames: string[]; parameterNames: string[]; now: Date }): string[];

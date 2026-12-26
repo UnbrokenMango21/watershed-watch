@@ -2,6 +2,8 @@
 
 import { useState } from 'react';
 import { collectorAction } from '@/lib/firebase-client';
+import { toCsv } from '@/lib/csvExport.mjs';
+import { saveBlob } from '@/lib/saveFile';
 import type { Seed } from './useSheet';
 import { dayLabel, problem, type Site, type Comparison, type Incoming } from './model';
 type Entry = {
@@ -21,6 +23,8 @@ type Inspection = {
   count: number;
   errors: string[];
   sites: Entry[];
+  fields: { key: string; title: string; required: boolean }[];
+  headers: { index: number; title: string; key: string | null }[];
 };
 type Row = {
   row: number;
@@ -31,7 +35,7 @@ type Row = {
   belowDetection?: string[];
   incoming?: Incoming;
 };
-type Preview = { records: Row[]; issues: { row: number; message: string }[]; notices?: string[] };
+type Preview = { records: Row[]; issues: { row: number; message: string; siteId: string | null; day: string | null }[]; empty: number; notices?: string[] };
 type FileData = { fileName: string; fileBase64: string };
 
 export function ImportSheet({
@@ -47,6 +51,10 @@ export function ImportSheet({
   const [file, setFile] = useState<FileData>();
   const [companion, setCompanion] = useState<FileData>();
   const [info, setInfo] = useState<Inspection>();
+  /** Column choices a person made, by column number. '' leaves a column out. */
+  const [columns, setColumns] = useState<Record<string, string>>({});
+  const [matching, setMatching] = useState(false);
+  const [kept, setKept] = useState('');
   const [siteMap, setMap] = useState<Record<string, string>>({});
   const [basis, setBasis] = useState({ nitrate: '', phosphate: '' });
   const [preview, setPreview] = useState<Preview>();
@@ -57,14 +65,15 @@ export function ImportSheet({
   const [filter, setFilter] = useState('New visits');
   const [siteFilter, setSite] = useState('');
   function reset() {
+    setKept('');
     setPreview(undefined);
     select([]);
     setMessage('');
     setError('');
   }
-  async function inspect(input: FileData, sheet?: string) {
+  async function inspect(input: FileData, sheet?: string, choices: Record<string, string> = {}) {
     reset();
-    setInfo(undefined);
+    if (!Object.keys(choices).length) setInfo(undefined);
     setBusy(true);
     try {
       const result = await collectorAction<Inspection>({
@@ -72,8 +81,11 @@ export function ImportSheet({
         mode: 'inspect',
         ...input,
         ...(sheet ? { sheet } : {}),
+        columns: choices,
       });
       setInfo(result);
+      setColumns(choices);
+      if (result.errors.length) setMatching(true);
       setMap(Object.fromEntries(result.sites.map((e) => [e.key, e.suggestion || ''])));
     } catch (e) {
       setError(problem(e));
@@ -88,6 +100,8 @@ export function ImportSheet({
     setFile(undefined);
     setCompanion(undefined);
     setBasis({ nitrate: '', phosphate: '' });
+    setColumns({});
+    setMatching(false);
     setSite('');
     if (f.size > 6 * 1024 * 1024) {
       setError('Choose a spreadsheet under 6 MB.');
@@ -133,7 +147,7 @@ export function ImportSheet({
     setBusy(true);
     setError('');
     setMessage('');
-    const request = { action: 'import', ...file, sha: info.sha, sheet: info.sheet, siteMap, basis, ...(companion ? { bdlBase64: companion.fileBase64 } : {}) };
+    const request = { action: 'import', ...file, sha: info.sha, sheet: info.sheet, columns, siteMap, basis, ...(companion ? { bdlBase64: companion.fileBase64 } : {}) };
     try {
       if (stage) {
         // The server writes up to 20 visits in one all-or-nothing step, so report exactly how far it got.
@@ -167,6 +181,25 @@ export function ImportSheet({
       setBusy(false);
     }
   }
+  /** Every held row as a file, to check against the source or send to whoever made it. */
+  function report() {
+    const lines = preview!.issues.map((i) => ({ file: file!.fileName, sheet: info!.sheet, row: i.row, site: sites.find((s) => s.id === i.siteId)?.name ?? '', date: i.day ?? '', reason: i.message }));
+    saveBlob(new Blob([toCsv(lines, Object.keys(lines[0]), { bom: true })], { type: 'text/csv;charset=utf-8' }), file!.fileName.replace(/\.[^.]+$/, '') + '-held-rows.csv');
+  }
+  async function keepHeld() {
+    if (!info || !file) return;
+    setBusy(true);
+    setError('');
+    try {
+      const { kept: added, total } = await collectorAction<{ kept: number; total: number }>({ action: 'import', ...file, sha: info.sha, sheet: info.sheet, columns, siteMap, basis, ...(companion ? { bdlBase64: companion.fileBase64 } : {}), mode: 'hold' });
+      setKept(added ? added + ' of ' + total + ' rows are now kept in Lab, Held rows.' : 'These ' + total + ' rows were already kept in Lab, Held rows.');
+    } catch (e) {
+      setError(problem(e));
+    } finally {
+      setBusy(false);
+    }
+  }
+  const chosenField = (index: number, key: string | null) => (String(index) in columns ? columns[index] : key ?? 'ask');
   const categories = ['New visits', 'Existing visits', 'Held rows'];
   const records = preview?.records.filter((r) => !siteFilter || r.siteId === siteFilter) ?? [];
   const rows = records.filter((r) => (filter === categories[0] ? !r.matches.length : r.matches.length));
@@ -215,6 +248,30 @@ export function ImportSheet({
               ))}
             </details>
           )}
+          {info && (
+            <details className="cw-flags cw-columns" open={matching} onToggle={(e) => setMatching(e.currentTarget.open)}>
+              <summary>Columns in this file</summary>
+              <p>Each heading is matched to a field. Correct any that are wrong, or leave a column out. Units come from the field, so check them against the heading.</p>
+              <div className="cw-grid">
+                {info.headers.map((h) => (
+                  <label key={h.index}>
+                    {h.title}
+                    <select
+                      aria-label={'Field for ' + h.title}
+                      value={chosenField(h.index, h.key)}
+                      onChange={(e) => void inspect(file!, info.sheet, { ...columns, [h.index]: e.target.value })}
+                    >
+                      {chosenField(h.index, h.key) === 'ask' && <option value="ask" disabled>Not recognized. Choose…</option>}
+                      <option value="">Leave this column out</option>
+                      {info.fields.map((f) => (
+                        <option key={f.key} value={f.key}>{f.title}</option>
+                      ))}
+                    </select>
+                  </label>
+                ))}
+              </div>
+            </details>
+          )}
           {info?.errors.map((s, i) => (
             <p role="alert" key={i}>
               {s}
@@ -258,6 +315,7 @@ export function ImportSheet({
                 <label>
                   Nitrate
                   <select
+                    aria-label="Nitrate"
                     value={basis.nitrate}
                     onChange={(e) => {
                       setBasis({ ...basis, nitrate: e.target.value });
@@ -272,6 +330,7 @@ export function ImportSheet({
                 <label>
                   Phosphate
                   <select
+                    aria-label="Phosphate"
                     value={basis.phosphate}
                     onChange={(e) => {
                       setBasis({ ...basis, phosphate: e.target.value });
@@ -325,6 +384,9 @@ export function ImportSheet({
               </ul>
             </div>
           ) : null}
+          <p>
+            {preview.records.length} {preview.records.length === 1 ? 'visit is' : 'visits are'} ready, with {preview.records.reduce((n, r) => n + r.values, 0)} readings. {preview.issues.length} {preview.issues.length === 1 ? 'row is' : 'rows are'} held.{preview.empty ? ` ${preview.empty} ${preview.empty === 1 ? 'row has' : 'rows have'} no measurements and will be left out.` : ''} Nothing is saved until you choose it.
+          </p>
           <div className="cw-tabs">
             {categories.map((f, i) => (
               <button
@@ -341,11 +403,19 @@ export function ImportSheet({
           </div>
           {filter === categories[2] ? (
             <>
-              <p>These rows will stay out of the import. Check the source before changing a value.</p>
+              <p>These rows stay out of the import, and never stop the others. Check the source before changing a value.</p>
+              {preview.issues.length > 0 && (
+                <div className="cw-row cw-selection">
+                  <button className="btn" onClick={report}>Download the list</button>
+                  <button className="btn" disabled={busy || Boolean(kept)} onClick={() => void keepHeld()}>Keep for a lab decision</button>
+                  {kept && <span role="status">{kept} <a href="/lab#held">Open held rows</a></span>}
+                </div>
+              )}
               <table>
                 <thead>
                   <tr>
                     <th scope="col">Row</th>
+                    <th scope="col">Site and date</th>
                     <th scope="col">Reason</th>
                   </tr>
                 </thead>
@@ -353,6 +423,7 @@ export function ImportSheet({
                   {preview.issues.map((issue) => (
                     <tr key={issue.row}>
                       <td>{issue.row}</td>
+                      <td>{[sites.find((s) => s.id === issue.siteId)?.name, issue.day].filter(Boolean).join(' · ')}</td>
                       <td>{issue.message}</td>
                     </tr>
                   ))}

@@ -1,0 +1,22 @@
+.app:has(> .export) { background: var(--pww-surface); }
+.export { box-sizing: border-box; width: 100%; max-width: 980px; margin: 0 auto; padding: 36px clamp(20px, 5vw, 48px) 72px; }
+.export h1 { margin: 0 0 6px; }
+.export h2, .export legend { margin: 0 0 8px; padding: 0; font-size: 17px; font-weight: 600; }
+.export legend small { color: var(--pww-ink-muted); font-size: 14px; font-weight: 400; }
+.export section { margin-top: 30px; }
+.export-presets { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 0 32px; margin: 0; padding: 0; list-style: none; }
+.export-presets li { padding: 10px 0; border-top: 1px solid var(--pww-line); }
+.export-presets button { min-height: 24px; padding: 0; border: 0; background: none; color: var(--pww-primary); font: inherit; font-weight: 600; text-align: left; cursor: pointer; }
+.export-presets button:hover { text-decoration: underline; text-underline-offset: 3px; }
+.export-presets span { display: block; color: var(--pww-ink-muted); font-size: 15px; }
+.export fieldset { margin: 28px 0 0; padding: 0; border: 0; }
+.export-check { display: flex; align-items: center; gap: 10px; min-height: 36px; }
+.export-check input { width: 18px; height: 18px; accent-color: var(--pww-primary); }
+.export-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 0 20px; }
+.export-dates { display: flex; flex-wrap: wrap; gap: 14px 20px; }
+.export-dates label, .export-save label { display: grid; gap: 5px; font-size: 14px; }
+.export-dates :is(input, select), .export-save input { box-sizing: border-box; min-height: 44px; min-width: 190px; padding: 8px 11px; border: 1px solid var(--pww-line-input); border-radius: 7px; background: var(--pww-surface-field); color: var(--pww-ink); font: inherit; }
+.export .notice { margin-top: 22px; }
+.export-actions { display: flex; flex-wrap: wrap; align-items: end; gap: 16px 28px; margin-top: 28px; }
+.export-save { display: flex; flex-wrap: wrap; align-items: end; gap: 10px; margin-left: auto; }
+@media (max-width: 720px) { .export-save { margin-left: 0; } }

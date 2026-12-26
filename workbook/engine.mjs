@@ -117,7 +117,7 @@ export function mapColumns(headers, choices = {}) {
     const spec = choices[index] ? COLUMN_SPECS.find((s) => s.key === choices[index] && s.kind !== 'reference') : COLUMN_SPECS.find((s) => s.match.includes(norm))
       ?? COLUMN_SPECS.find((s) => s.match.some((m) => m.length > 3 && norm === m.replace(/ /g, '')));
     if (!spec) {
-      errors.push(`Column "${header}" is not recognized. Add it to the import vocabulary or remove it.`);
+      errors.push(`Column "${header}" is not recognized. Choose its field, or leave the column out.`);
       return;
     }
     if (used.has(spec.key)) {

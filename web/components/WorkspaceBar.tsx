@@ -10,20 +10,21 @@ import { clientAuth, clientDb } from '@/lib/firebase-client';
 import { canOpen, LEVEL_LABELS, type Area } from '@/lib/roles.mjs';
 import type { Session } from './AuthGate';
 
-type Link = { href: string; label: string; area?: Area; waiting?: 'corrections' | 'review' | 'requests' };
+type Link = { href: string; label: string; area?: Area; waiting?: 'corrections' | 'mine' | 'review' | 'requests'; hide?: Area };
 const links: Link[] = [
+  { href: '/', label: 'Home' },
   { href: '/collect', label: 'Data', area: 'collector', waiting: 'corrections' },
+  { href: '/lab', label: 'Lab', area: 'collector', waiting: 'mine' },
   { href: '/review', label: 'Review', area: 'review', waiting: 'review' },
   { href: '/calendar', label: 'Calendar', area: 'review' },
-  { href: '/import', label: 'Import', area: 'review' },
-  { href: '/export', label: 'Export', area: 'review' },
+  { href: '/export', label: 'Export', area: 'collector' },
   { href: '/site-locations', label: 'Sites' },
-  { href: '/my-observations', label: 'Messages' },
+  { href: '/my-observations', label: 'My visits', hide: 'review' },
   { href: '/admin/access', label: 'People', area: 'people', waiting: 'requests' },
   { href: '/help', label: 'Help' },
 ];
 const CAP = 50;
-const describe = { corrections: 'returned for changes', review: 'waiting for review', requests: 'asking for access' };
+const describe = { corrections: 'returned for changes', mine: 'samples assigned to you', review: 'waiting for review', requests: 'asking for access' };
 
 const ALERTS_KEY = 'ww-alerts';
 const canAlert = () => typeof window !== 'undefined' && 'Notification' in window;
@@ -36,7 +37,7 @@ function useAlerts(counts: Partial<Record<NonNullable<Link['waiting']>, number>>
     try { setOn(canAlert() && Notification.permission === 'granted' && localStorage.getItem(ALERTS_KEY) === 'on'); } catch { /* storage is optional */ }
   }, []);
   useEffect(() => {
-    for (const key of ['corrections', 'review', 'requests'] as const) {
+    for (const key of ['corrections', 'mine', 'review', 'requests'] as const) {
       const now = counts[key], before = seen.current[key];
       if (on && now !== undefined && before !== undefined && now > before && document.hidden) {
         try { new Notification('Watershed Watch', { body: `${now} ${describe[key]}`, tag: key, icon: '/brand/pww-mark-master.svg' }); } catch { /* some phones allow this only from an installed app */ }
@@ -55,13 +56,14 @@ function useAlerts(counts: Partial<Record<NonNullable<Link['waiting']>, number>>
 /** Live counts of work that is waiting on this person. A failed listener shows no count. */
 function useWaiting(session: Session | null) {
   const [counts, setCounts] = useState<Partial<Record<NonNullable<Link['waiting']>, number>>>({});
-  const level = session?.level;
+  const level = session?.level, uid = session?.user.uid;
   useEffect(() => {
     setCounts({});
-    if (!level) return;
+    if (!level || !uid) return;
     const db = clientDb();
     const sources = [
       ['corrections', 'collector', query(collection(db, 'submissions'), where('status', '==', 'NEEDS_CORRECTION'), limit(CAP))],
+      ['mine', 'collector', query(collection(db, 'labSamples'), where('open', '==', true), where('assigned_to', '==', uid), limit(CAP))],
       ['review', 'review', query(collection(db, 'submissions'), where('status', '==', 'PENDING_REVIEW'), limit(CAP))],
       ['requests', 'people', query(collection(db, 'reviewerAccessRequests'), where('status', '==', 'PENDING'), limit(CAP))],
     ] as const;
@@ -75,7 +77,7 @@ function useWaiting(session: Session | null) {
         ),
       );
     return () => stops.forEach((stop) => stop());
-  }, [level]);
+  }, [level, uid]);
   return counts;
 }
 
@@ -136,14 +138,14 @@ export default function WorkspaceBar({ session }: { session: Session | null }) {
           <div id="workspace-menu" className="appbar-actions" data-open={open}>
             <nav aria-label="Workspace">
               {links
-                .filter((link) => !link.area || canOpen(session.level, link.area))
+                .filter((link) => (!link.area || canOpen(session.level, link.area)) && !(link.hide && canOpen(session.level, link.hide)))
                 .map(({ href, label, waiting }) => {
                   const count = waiting ? counts[waiting] : 0;
                   return (
                     <a
                       key={href}
                       href={href}
-                      aria-current={path === href || path.startsWith(href + '/') ? 'page' : undefined}
+                      aria-current={path === href || (href !== '/' && path.startsWith(href + '/')) ? 'page' : undefined}
                     >
                       {label}
                       {waiting && count ? (

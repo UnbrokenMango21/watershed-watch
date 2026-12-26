@@ -9,7 +9,10 @@ import {
   type Comparison,
   type Science,
 } from './model';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
+import { collectorAction } from '@/lib/firebase-client';
+import { formatEastern } from '@/lib/format';
+import { problem } from './model';
 
 export function valueText(row?: Reading) {
   return !row || row.value === '' ? 'Not recorded' : String(row.value) + ' ' + (units[row.unit] || row.unit);
@@ -115,6 +118,43 @@ export function History({ detail, config, current }: { detail: Detail; config: S
           </tbody>
         </table>
       </div>
+    </section>
+  );
+}
+
+type Entry = { at: string; by: string; revision: number; changes: { field: string; before: unknown; after: unknown }[] };
+/** Every saved change to this visit, with the value before and after. */
+export function ChangeLog({ id, config }: { id: string; config: Settings }) {
+  const [entries, setEntries] = useState<Entry[]>();
+  const [error, setError] = useState('');
+  useEffect(() => {
+    let live = true;
+    collectorAction<{ entries: Entry[] }>({ action: 'changes', id }).then((r) => live && setEntries(r.entries)).catch((e) => live && setError(problem(e)));
+    return () => { live = false; };
+  }, [id]);
+  const line = ({ field, before, after }: Entry['changes'][number]) => {
+    const code = field.startsWith('reading:') ? field.slice(8) : '';
+    const show = (value: unknown) => {
+      if (value == null || value === '') return 'empty';
+      if (code) { const r = value as Reading; return [valueText(r), r.method, r.analyzed?.replace('T', ' '), r.notes].filter(Boolean).join(' · '); }
+      return field === 'collection_stage' ? stageLabels[String(value)] ?? String(value) : String(value).replace(/^(\d{4}-\d\d-\d\d)T/, '$1 ');
+    };
+    const name = code ? config.params.find((p) => p.code === code)?.name ?? code : fieldLabels[field] ?? (field.charAt(0).toUpperCase() + field.slice(1)).replaceAll('_', ' ');
+    return `${name}: ${show(before)} → ${show(after)}`;
+  };
+  return (
+    <section className="cw-section">
+      <h2>Changes in the lab workspace</h2>
+      {error ? <p role="alert">{error}</p> : !entries ? <p role="status">Opening changes…</p> : !entries.length ? <p>No draft of this visit has been changed on the web yet.</p> : (
+        <ol className="cw-changes">
+          {entries.map((e, i) => (
+            <li key={i}>
+              <strong>{e.by}</strong> · {formatEastern(e.at)} · revision {e.revision}
+              <ul>{e.changes.map((c) => <li key={c.field}>{line(c)}</li>)}</ul>
+            </li>
+          ))}
+        </ol>
+      )}
     </section>
   );
 }
