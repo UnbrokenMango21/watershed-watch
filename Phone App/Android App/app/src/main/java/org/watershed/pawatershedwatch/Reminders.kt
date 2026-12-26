@@ -27,13 +27,21 @@ import androidx.compose.ui.unit.dp
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.edit
+import androidx.work.Constraints
 import androidx.work.CoroutineWorker
+import androidx.work.ExistingPeriodicWorkPolicy
 import androidx.work.ExistingWorkPolicy
+import androidx.work.NetworkType
 import androidx.work.OneTimeWorkRequestBuilder
+import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import androidx.work.workDataOf
+import com.google.firebase.auth.FirebaseAuth
+import com.google.firebase.firestore.FirebaseFirestore
+import com.google.firebase.firestore.Source
 import java.util.concurrent.TimeUnit
+import kotlinx.coroutines.CancellationException
 
 /**
  * Notifications made on this phone only; there is no push service. They start when the collector turns
@@ -44,8 +52,10 @@ internal object Reminders {
     private const val CHANNEL = "visits"
     private const val ENABLED = "visit_reminders"
     private const val UNSENT_ID = 1
+    private const val RETURNED_WORK = "returned-visits"
+    private const val RETURNED_EVERY_HOURS = 6L
 
-    private fun preferences(context: Context) = context.getSharedPreferences("pa_watershed_watch", Context.MODE_PRIVATE)
+    internal fun preferences(context: Context) = context.getSharedPreferences("pa_watershed_watch", Context.MODE_PRIVATE)
 
     fun allowed(context: Context): Boolean =
         (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU || context.locationGranted(Manifest.permission.POST_NOTIFICATIONS)) &&
@@ -53,7 +63,20 @@ internal object Reminders {
 
     fun enabled(context: Context): Boolean = preferences(context).getBoolean(ENABLED, false) && allowed(context)
 
-    fun enable(context: Context) = preferences(context).edit { putBoolean(ENABLED, true) }
+    fun enable(context: Context) {
+        preferences(context).edit { putBoolean(ENABLED, true) }
+        watchReturned(context)
+    }
+
+    /** Looks for returned visits a few times a day while the app is closed. Android chooses the moment. */
+    fun watchReturned(context: Context) {
+        val manager = WorkManager.getInstance(context)
+        if (!enabled(context)) { manager.cancelUniqueWork(RETURNED_WORK); return }
+        val request = PeriodicWorkRequestBuilder<ReturnedVisitsWorker>(RETURNED_EVERY_HOURS, TimeUnit.HOURS)
+            .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
+            .build()
+        manager.enqueueUniquePeriodicWork(RETURNED_WORK, ExistingPeriodicWorkPolicy.KEEP, request)
+    }
 
     /** Checks once, hours from now. An earlier check that is already planned is kept. */
     fun schedule(context: Context, ownerUid: String) {
@@ -96,6 +119,43 @@ class UnsentReminderWorker(context: Context, params: WorkerParameters) : Corouti
         val ownerUid = inputData.getString("ownerUid") ?: return Result.failure()
         val count = (applicationContext as PAWatershedApplication).graph.local.unsentCount(ownerUid)
         if (count > 0) Reminders.unsent(applicationContext, count)
+        return Result.success()
+    }
+}
+
+/** Which returned visits this phone has already told its collector about. */
+internal object ReturnedVisits {
+    private const val KNOWN = "returned_visits_known"
+
+    /** One return of one revision. The same visit returned again later is a new key. */
+    fun key(submissionId: String, revisionId: String) = "$submissionId|$revisionId"
+
+    /** What to announce. The first look has nothing to compare with, so it only takes note. */
+    fun fresh(found: Set<String>, known: Set<String>?): Set<String> = if (known == null) emptySet() else found - known
+
+    fun known(context: Context): Set<String>? = Reminders.preferences(context).getStringSet(KNOWN, null)?.toSet()
+
+    fun remember(context: Context, keys: Set<String>) = Reminders.preferences(context).edit { putStringSet(KNOWN, keys) }
+
+    fun markKnown(context: Context, submissionId: String, revisionId: String) = remember(context, known(context).orEmpty() + key(submissionId, revisionId))
+}
+
+class ReturnedVisitsWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
+    override suspend fun doWork(): Result {
+        // Signed out, or notifications off since this was planned: nothing to look for.
+        val uid = FirebaseAuth.getInstance().currentUser?.uid ?: return Result.success()
+        if (!Reminders.enabled(applicationContext)) return Result.success()
+        val returned = try {
+            FirebaseFirestore.getInstance().collection("submissions").whereEqualTo("collector_user_id", uid).whereEqualTo("status", "NEEDS_CORRECTION")
+                .get(Source.SERVER).awaitResult().documents
+        } catch (error: CancellationException) {
+            throw error
+        } catch (_: Exception) {
+            return Result.success() // The next planned look tries again.
+        }
+        val keys = returned.associateBy { ReturnedVisits.key(it.id, it.getString("current_revision_id").orEmpty()) }
+        ReturnedVisits.fresh(keys.keys, ReturnedVisits.known(applicationContext)).forEach { key -> Reminders.returned(applicationContext, SubmissionId(keys.getValue(key).id)) }
+        ReturnedVisits.remember(applicationContext, keys.keys)
         return Result.success()
     }
 }

@@ -3,10 +3,11 @@
 /** The lab spreadsheet. Arrow keys, typing, copy and paste follow Excel and Google Sheets. */
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ClipboardEvent, type CSSProperties, type KeyboardEvent, type PointerEvent as ReactPointerEvent, type RefObject } from 'react';
 import { collectorAction } from '@/lib/firebase-client';
-import { canSaveEdit, cellKey, cellText, checkRows, compareKeys, convertTemperature, exportDateTime, locked, parseClipboard, passes, sheetColumns, toClipboard, SHEET_UNITS, type ColumnFilter, type Finding, type SheetColumn, type SheetScience } from '@/lib/sheet.mjs';
+import { canSaveEdit, cellKey, cellText, markOf, checkRows, compareKeys, convertTemperature, exportDateTime, locked, parseClipboard, passes, sheetColumns, toClipboard, visibleColumns, SHEET_UNITS, type ColumnFilter, type Finding, type SheetColumn, type SheetScience } from '@/lib/sheet.mjs';
 import { toCsv } from '@/lib/csvExport.mjs';
 import { label, problem, type Settings, type Site, type Visit } from './model';
 import { Batch } from './Batch';
+import { Views, readViews, writeViews } from './Views';
 import { HeaderMenu } from './HeaderMenu';
 import { SedimentCalculator } from './SedimentCalculator';
 import { useSheet, type Edit, type Row, type Seed } from './useSheet';
@@ -17,7 +18,7 @@ const PINNED = 2; // Site and date stay visible while scrolling sideways.
 type Point = { r: number; c: number };
 type Range = { a: Point; b: Point };
 const bounds = ({ a, b }: Range) => ({ top: Math.min(a.r, b.r), bottom: Math.max(a.r, b.r), left: Math.min(a.c, b.c), right: Math.max(a.c, b.c) });
-const keysOf = (c: SheetColumn) => (c.kind === 'reading' ? ['reading:' + c.key] : c.kind === 'temperature' ? [c.key, c.key.replace('value', 'unit')] : [c.key]);
+const keysOf = (c: SheetColumn) => (c.kind === 'reading' ? ['reading:' + c.key, 'mark:' + c.key] : c.kind === 'temperature' ? [c.key, c.key.replace('value', 'unit')] : [c.key]);
 const touches = (c: SheetColumn, keys: string[] | Set<string> | undefined) => Boolean(keys && keysOf(c).some((k) => (keys instanceof Set ? keys.has(k) : keys.includes(k))));
 const compact = (n: number) => String(Number(n.toPrecision(5)));
 function download(blob: Blob, name: string) {
@@ -29,10 +30,10 @@ function download(blob: Blob, name: string) {
 }
 
 type RowViewProps = {
-  row: Row; index: number; columns: SheetColumn[]; offsets: number[]; edit?: Edit; siteName: string; marks?: Map<string, string>;
+  row: Row; index: number; columns: SheetColumn[]; every: SheetColumn[]; offsets: number[]; edit?: Edit; siteName: string; marks?: Map<string, string>;
   flash?: Set<string>; message?: string; left: number; right: number; active: number; open: (id: string) => void; style: CSSProperties;
 };
-const RowView = memo(function RowView({ row, index, columns, offsets, edit, siteName, marks, flash, message, left, right, active, open, style }: RowViewProps) {
+const RowView = memo(function RowView({ row, index, columns, every, offsets, edit, siteName, marks, flash, message, left, right, active, open, style }: RowViewProps) {
   const science = edit?.science ?? row.science;
   const state = row.isNew ? 'New' : row.error ? 'Unavailable' : label(row.status, String(science.fields.collection_stage ?? ''), row.locked);
   return (
@@ -44,8 +45,8 @@ const RowView = memo(function RowView({ row, index, columns, offsets, edit, site
       </div>
       {columns.map((column, c) => {
         const error = edit?.errors[column.key];
-        const text = error?.text ?? cellText(science, column, columns, siteName);
-        const before = edit && !row.isNew ? cellText(row.science, column, columns, siteName) : text;
+        const text = error?.text ?? cellText(science, column, every, siteName);
+        const before = edit && !row.isNew ? cellText(row.science, column, every, siteName) : text;
         const conflict = edit && touches(column, edit.conflicts);
         const changed = edit && !error && (before !== text || conflict);
         const note = error?.message ?? (conflict ? `Also changed elsewhere to “${before || 'empty'}”. Resolve the conflict before saving.` : marks?.get(column.key)) ?? (changed ? `Was ${before || 'empty'}` : undefined);
@@ -83,21 +84,26 @@ export function Sheet({ uid, visits, nudges, sites, config, offline, dirty, seed
 }) {
   const [units, setUnits] = useState<Record<string, string>>({});
   const [orp, setOrp] = useState(false);
-  const columns = useMemo(() => sheetColumns(config, { orp, units }), [config, orp, units]);
+  const every = useMemo(() => sheetColumns(config, { orp, units }), [config, orp, units]);
+  const [hidden, setHiddenState] = useState<string[]>(() => readViews(uid).last ?? []);
+  const setHidden = (next: string[]) => { setHiddenState(next); writeViews(uid, { last: next }); };
+  const sheet = useSheet({ uid, visits, nudges, offline, columns: every, sites, seeds });
+  const { base, edits, apply, replace, addRows, discard, save, undo, redo } = sheet;
+  const [filters, setFilters] = useState<Record<string, ColumnFilter>>({});
+  // A string, so that typing in a cell does not rebuild the columns.
+  const needed = every.filter((c) => filters[c.key] || [...edits.values()].some((e) => e.errors[c.key] || touches(c, e.conflicts))).map((c) => c.key).join('|');
+  const columns = useMemo(() => visibleColumns(every, hidden, needed.split('|')), [every, hidden, needed]);
   const offsets = useMemo(() => columns.reduce<number[]>((all, c, i) => [...all, i ? all[i - 1] + columns[i - 1].width : 0], []), [columns]);
   const total = GUTTER + columns.reduce((sum, c) => sum + c.width, 0);
-  const sheet = useSheet({ uid, visits, nudges, offline, columns, sites, seeds });
-  const { base, edits, apply, replace, addRows, discard, save, undo, redo } = sheet;
   const siteNames = useMemo(() => new Map(sites.map((s) => [s.id, s.name])), [sites]);
 
   const [sort, setSort] = useState<{ key: string; down: boolean }>({ key: 'collected', down: true });
-  const [filters, setFilters] = useState<Record<string, ColumnFilter>>({});
   const [menu, setMenu] = useState<{ column: SheetColumn; box: DOMRect }>();
   const [range, setRange] = useState<Range>({ a: { r: 0, c: 0 }, b: { r: 0, c: 0 } });
   const [editing, setEditing] = useState<{ text: string; selectAll: boolean }>();
   const [findings, setFindings] = useState<Finding[]>();
   const [scroll, setScroll] = useState({ top: 0, height: 600 });
-  const [dialog, setDialog] = useState<'corrections' | 'sediment' | 'batch'>();
+  const [dialog, setDialog] = useState<'corrections' | 'sediment' | 'batch' | 'views'>();
   const [busy, setBusy] = useState('');
   const [status, setStatus] = useState('');
   const grid = useRef<HTMLDivElement>(null);
@@ -112,18 +118,18 @@ export function Sheet({ uid, visits, nudges, sites, config, offline, dirty, seed
   // Order follows saved values so a row never jumps away while someone is typing in it.
   const rows = useMemo(() => {
     const visible = visits.flatMap((v) => base.get(v.submission_id) ?? []);
-    const column = columns.find((c) => c.key === sort.key) ?? columns[1];
+    const column = every.find((c) => c.key === sort.key) ?? every[1];
     const name = (r: Row) => siteNames.get(r.siteId) ?? '';
-    const active = Object.entries(filters).flatMap(([key, f]) => { const c = columns.find((x) => x.key === key); return c ? [[c, f] as const] : []; });
-    const shown = visible.filter((r) => active.every(([c, f]) => passes(cellKey(r.science, c, columns, name(r)), f)));
-    const keys = new Map(shown.map((r) => [r.id, cellKey(r.science, column, columns, name(r))]));
+    const active = Object.entries(filters).flatMap(([key, f]) => { const c = every.find((x) => x.key === key); return c ? [[c, f] as const] : []; });
+    const shown = visible.filter((r) => active.every(([c, f]) => passes(cellKey(r.science, c, every, name(r)) ?? (f.empty ? markOf(r.science, c) : null), f)));
+    const keys = new Map(shown.map((r) => [r.id, cellKey(r.science, column, every, name(r))]));
     shown.sort((x, y) => {
       const a = keys.get(x.id)!, b = keys.get(y.id)!;
       const order = compareKeys(a, b);
       return (sort.down && a !== null && b !== null ? -order : order) || String(y.science.fields.collected).localeCompare(String(x.science.fields.collected));
     });
     return [...[...base.values()].filter((r) => r.isNew), ...shown];
-  }, [visits, base, columns, sort, filters, siteNames]);
+  }, [visits, base, every, sort, filters, siteNames]);
 
   const marks = useMemo(() => {
     const map = new Map<string, Map<string, string>>();
@@ -170,8 +176,8 @@ export function Sheet({ uid, visits, nudges, sites, config, offline, dirty, seed
 
   const textAt = useCallback((row: Row, column: SheetColumn) => {
     const edit = edits.get(row.id);
-    return edit?.errors[column.key]?.text ?? cellText(edit?.science ?? row.science, column, columns, siteNames.get(edit?.siteId ?? row.siteId) ?? '');
-  }, [edits, columns, siteNames]);
+    return edit?.errors[column.key]?.text ?? cellText(edit?.science ?? row.science, column, every, siteNames.get(edit?.siteId ?? row.siteId) ?? '');
+  }, [edits, every, siteNames]);
   const say = (refused: number) => setStatus(refused ? `${refused} ${refused === 1 ? 'cell is' : 'cells are'} locked and did not change.` : '');
 
   function begin(text?: string) {
@@ -328,13 +334,17 @@ export function Sheet({ uid, visits, nudges, sites, config, offline, dirty, seed
   }, []);
 
   function check() {
-    const found = checkRows(rows.map((r) => ({ id: r.id, siteId: edits.get(r.id)?.siteId ?? r.siteId, science: edits.get(r.id)?.science ?? r.science })), columns);
+    const found = checkRows(rows.map((r) => ({ id: r.id, siteId: edits.get(r.id)?.siteId ?? r.siteId, science: edits.get(r.id)?.science ?? r.science })), every);
     setFindings(found);
   }
   const goTo = (f: Finding) => {
+    // A finding can point at a hidden column. Show it first, then go there.
+    if (hidden.includes(f.key)) { setHidden(hidden.filter((k) => k !== f.key)); window.setTimeout(() => goToRef.current(f)); return; }
     const r = rows.findIndex((x) => x.id === f.id), c = columns.findIndex((x) => x.key === f.key);
     if (r >= 0 && c >= 0) { move({ r, c }); grid.current?.focus({ preventScroll: true }); }
   };
+  const goToRef = useRef(goTo);
+  goToRef.current = goTo;
 
   async function exportSheet(kind: 'xlsx' | 'csv') {
     setBusy('export');
@@ -345,10 +355,10 @@ export function Sheet({ uid, visits, nudges, sites, config, offline, dirty, seed
       const site = (r: Row) => sites.find((s) => s.id === r.siteId);
       const value = (r: Row, c: SheetColumn) => {
         if (c.kind === 'site') return site(r)?.name ?? '';
-        if (c.kind === 'lab') return cellText(r.science, c, columns).replace(' ', c.part === 'analyzed' ? 'T' : ' ');
-        if (!['reading', 'temperature', 'number'].includes(c.kind)) return cellText(r.science, c, columns);
-        const key = cellKey(r.science, c, columns, '');
-        if (key === null) return null;
+        if (c.kind === 'lab') return cellText(r.science, c, every).replace(' ', c.part === 'analyzed' ? 'T' : ' ');
+        if (!['reading', 'temperature', 'number'].includes(c.kind)) return cellText(r.science, c, every);
+        const key = cellKey(r.science, c, every, '');
+        if (key === null) return markOf(r.science, c);
         const raw = c.kind === 'reading' ? r.science.readings[c.key] : null;
         if (raw && raw.unit === EXCEL_UNIT(c)) return Number(raw.value);
         // Water temperature exports in °C and air in °F, rounded to the places entered plus one.
@@ -363,8 +373,8 @@ export function Sheet({ uid, visits, nudges, sites, config, offline, dirty, seed
         ? [{ title: heading(c), kind: 'date' }, { title: 'Time', kind: 'text' }]
         : [{ title: heading(c), kind: c.part === 'analyzed' ? 'date' : 'text' }];
       const cells = (r: Row, c: SheetColumn) => (c.kind === 'date' ? exportDateTime(r.science.fields.collected) : [value(r, c)]);
-      const head = [{ title: 'SiteID', kind: 'text' }, ...columns.flatMap(titles), { title: 'Visit status', kind: 'text' }, { title: 'Visit ID', kind: 'text' }];
-      const body = saved.map((r) => [site(r)?.code ?? '', ...columns.flatMap((c) => cells(r, c)), label(r.status, String(r.science.fields.collection_stage ?? ''), r.locked), r.id]);
+      const head = [{ title: 'SiteID', kind: 'text' }, ...every.flatMap(titles), { title: 'Visit status', kind: 'text' }, { title: 'Visit ID', kind: 'text' }];
+      const body = saved.map((r) => [site(r)?.code ?? '', ...every.flatMap((c) => cells(r, c)), label(r.status, String(r.science.fields.collection_stage ?? ''), r.locked), r.id]);
       if (!body.length) throw Error('There are no saved visits to export.');
       const name = 'watershed-watch-lab-' + new Date().toLocaleDateString('sv-SE');
       if (kind === 'csv') {
@@ -411,6 +421,7 @@ export function Sheet({ uid, visits, nudges, sites, config, offline, dirty, seed
         <button type="button" className="btn" disabled={!selectedRows.some((r) => r.canEdit)} onClick={() => setDialog('sediment')}>Sediment…</button>
         <button type="button" className="btn" aria-pressed={Boolean(findings)} onClick={() => (findings ? setFindings(undefined) : check())}>{findings ? 'Hide checks' : 'Check data'}</button>
         <button type="button" className="btn" disabled={!pickedIds.length || edits.size > 0} title={edits.size ? 'Save first' : undefined} onClick={() => setDialog('batch')}>Selected visits…</button>
+        <button type="button" className="btn" onClick={() => setDialog('views')}>{columns.length < every.length ? `Columns (${every.length - columns.length} hidden)` : 'Columns'}</button>
         <span className="sheet-gap" />
         <button type="button" className="btn" onClick={() => go('import')}>Import</button>
         <button type="button" className="btn" disabled={busy === 'export' || !rows.length} onClick={() => void exportSheet('xlsx')}>{busy === 'export' ? 'Preparing…' : 'Excel'}</button>
@@ -465,7 +476,7 @@ export function Sheet({ uid, visits, nudges, sites, config, offline, dirty, seed
           <div style={{ height: rows.length * ROW, width: total, position: 'relative' }}>
             {visible.map((row, i) => {
               const r = first + i, inside = r >= box.top && r <= box.bottom;
-              return <RowView key={row.id} row={row} index={r} columns={columns} offsets={offsets} edit={edits.get(row.id)} siteName={siteNames.get(edits.get(row.id)?.siteId ?? row.siteId) ?? ''}
+              return <RowView key={row.id} row={row} index={r} columns={columns} every={every} offsets={offsets} edit={edits.get(row.id)} siteName={siteNames.get(edits.get(row.id)?.siteId ?? row.siteId) ?? ''}
                 marks={marks.get(row.id)} flash={sheet.flash.get(row.id)} message={sheet.messages[row.id]} left={inside ? box.left : -1} right={inside ? box.right : -2}
                 active={r === cursor.r ? cursor.c : -1} open={go} style={{ top: r * ROW, height: ROW, width: total }} />;
             })}
@@ -501,7 +512,7 @@ export function Sheet({ uid, visits, nudges, sites, config, offline, dirty, seed
               const row = base.get(f.id);
               return <li key={i}><button type="button" onClick={() => goTo(f)}>
                 <strong>{siteNames.get(edits.get(f.id)?.siteId ?? row?.siteId ?? '') ?? 'New visit'} · {String((edits.get(f.id)?.science ?? row?.science)?.fields.collected ?? '').slice(0, 10)}</strong>
-                <span>{columns.find((c) => c.key === f.key)?.title}: {f.message}</span>
+                <span>{every.find((c) => c.key === f.key)?.title}: {f.message}</span>
               </button></li>;
             })}</ul>
             <button type="button" className="btn" onClick={check}>Check again</button>
@@ -537,6 +548,8 @@ export function Sheet({ uid, visits, nudges, sites, config, offline, dirty, seed
         rows={selectedRows.filter((r) => r.canEdit).slice(0, 40).map((r) => ({ id: r.id, name: `${siteNames.get(edits.get(r.id)?.siteId ?? r.siteId) ?? 'New visit'} · ${String((edits.get(r.id)?.science ?? r.science).fields.collected ?? '').slice(0, 10)}`, science: edits.get(r.id)?.science ?? r.science }))}
         close={() => setDialog(undefined)}
         use={(changes: [string, SheetScience][]) => { replace(changes); setDialog(undefined); }} />}
+      {dialog === 'views' && <Views uid={uid} columns={every} view={{ hidden, filters, sort, units }} setHidden={setHidden} close={() => setDialog(undefined)}
+        use={(v) => { setHidden(v.hidden); setFilters(v.filters); setSort(v.sort); setUnits(v.units); }} />}
       {dialog === 'batch' && <Batch ids={pickedIds} sites={new Map(sites.map((s) => [s.id, s]))} config={config} close={() => setDialog(undefined)} />}
     </section>
   );

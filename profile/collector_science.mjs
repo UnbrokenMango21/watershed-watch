@@ -4,6 +4,7 @@ import { readFileSync } from 'node:fs';
 import { randomUUID } from 'node:crypto';
 import { enteredUnitScale, loadDefaultConfigs, validateObservation } from '../validation/engine.mjs';
 import { calendarDateNoon, haversineMeters } from '../workbook/engine.mjs';
+import { resultMark } from '../workbook/qualifier.mjs';
 import { AccessError } from './access.mjs';
 
 const config = loadDefaultConfigs();
@@ -102,8 +103,12 @@ const fields = [
   'collection_stage',
   'revision_note',
 ];
+// A result the lab reported as not detected. The revision keeps the words exactly as reported, under the
+// measurement they belong to. No number is stored, none is worked out, and nothing here is published.
+const MARK = 'mark:';
 export function editable(rev, measurements) {
   const data = Object.fromEntries(fields.map((k) => [k, rev[k] ?? null]));
+  for (const [code, entry] of Object.entries(rev.below_detection ?? {})) data[MARK + code] = entry.mark;
   data.collected = eastern(rev.collected_at).slice(0, rev.time_known === false ? 10 : 16);
   data.readings = {};
   for (const m of measurements) {
@@ -133,8 +138,8 @@ function temperature(rev, prefix) {
   if (n == null) rev[prefix + 'temp_entered_unit'] = null;
   if (!prefix) rev.temp_f = c == null ? null : unit === 'F' ? n : (c * 9) / 5 + 32;
 }
-export function editScience({ base, readings, changes, site, now, submitting = false, links = {} }) {
-  only(changes, [...fields, 'collected', 'readings']);
+export function editScience({ base, readings, changes, site, now, submitting = false, links = {}, marks = {} }) {
+  only(changes, [...fields, 'collected', 'readings', ...params.map((p) => MARK + p.code)]);
   const rev = { ...base };
   const legacy = base.schema_version === '0.2.0';
   if (!legacy && base.schema_version !== '0.3.0')
@@ -251,6 +256,20 @@ export function editScience({ base, readings, changes, site, now, submitting = f
     if (!Number.isFinite(m.value)) fail('Value outside the supported range.');
     byCode.set(code, m);
   }
+  const reported = { ...base.below_detection };
+  for (const p of params) {
+    const raw = changes[MARK + p.code];
+    if (raw !== undefined) {
+      const mark = text(raw, 40);
+      if (!mark) delete reported[p.code];
+      else if (resultMark(mark) !== 'below_detection') fail('Write how the lab reported ' + p.name + ', such as ND, BDL or <0.05.');
+      else if (p.retired) fail('ORP is retired for new observations.');
+      else if (byCode.has(p.code)) fail('This visit has a number for ' + p.name + '. Clear it before recording “' + mark + '”.');
+      else if (reported[p.code]?.mark !== mark || marks[p.code]) reported[p.code] = { mark, entered_at: now, ...marks[p.code] };
+    } else if (updates[p.code] && reported[p.code]) delete reported[p.code]; // A number typed over it replaces it.
+  }
+  if (Object.keys(reported).length) rev.below_detection = reported;
+  else delete rev.below_detection;
   const measurements = [...byCode.values()];
   if (!submitting && rev.method_name)
     for (const reading of measurements) {

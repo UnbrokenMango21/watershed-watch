@@ -37,6 +37,21 @@ test('a healthy visit with a correction chain, approval and publication has no f
   assert.deepEqual(checkIntegrity({ docs: healthy() }), []);
 });
 
+test('lab samples: a missing visit, bottle or label is reported', () => {
+  const docs = healthy();
+  docs.set('labSamples/b1', { submission_id: 'v1' });
+  docs.set('labSampleCodes/c1', { sample_id: 'b1' });
+  docs.set('submissions/v1/revisions/r2/measurements/m1', { measurement_id: 'm1', value: 6.9, lab_sample_id: 'b1' });
+  assert.deepEqual(checkIntegrity({ docs }), []);
+  docs.set('labSamples/b2', { submission_id: 'gone' });
+  assert.deepEqual(codes(checkIntegrity({ docs })).sort(), ['LAB_SAMPLE_LABEL_NOT_RESERVED', 'LAB_SAMPLE_VISIT_MISSING']);
+  docs.delete('labSamples/b2');
+  docs.set('labSamples/b1', { submission_id: null });
+  assert.deepEqual(codes(checkIntegrity({ docs })), ['LAB_RESULT_SAMPLE_MISMATCH']);
+  docs.delete('labSamples/b1');
+  assert.deepEqual(codes(checkIntegrity({ docs })), ['LAB_RESULT_SAMPLE_MISSING']);
+});
+
 test('normalize is stable for Firestore types and idempotent', () => {
   const raw = { b: Timestamp.fromMillis(1_700_000_000_123), a: new GeoPoint(40.8, -77.8), c: [1, undefined, null], d: -0 };
   const once = normalize(raw);

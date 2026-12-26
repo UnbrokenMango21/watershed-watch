@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { formConfig } from '../../profile/collector_science.mjs';
-import { canSaveEdit, resolveSheetConflicts, cellKey, cellText, changedKeys, checkRows, compareKeys, editCell, locked, oxygenSaturation, parseClipboard, passes, rebase, sedimentConcentration, sheetColumns, toClipboard } from '../../web/lib/sheet.mjs';
+import { canSaveEdit, resolveSheetConflicts, cellKey, cellText, changedKeys, checkRows, markOf, mergeIncoming, compareKeys, editCell, locked, oxygenSaturation, parseClipboard, passes, rebase, sedimentConcentration, sheetColumns, toClipboard } from '../../web/lib/sheet.mjs';
 
 const columns = sheetColumns(formConfig);
 const column = (key) => columns.find((c) => c.key === key);
@@ -31,7 +31,7 @@ test('typing keeps the entered unit and never changes the original row', () => {
 });
 
 test('text that is not a number, unit, date or listed choice is refused with a reason', () => {
-  for (const [key, text] of [['PH', 'abc'], ['PH', '1.2.3'], ['PH', '7 mV'], ['NITRATE_MG_L', 'BDL'], ['NITRATE_MG_L', '<0.05'], ['collected', '2026-02-30'],
+  for (const [key, text] of [['PH', 'abc'], ['PH', '1.2.3'], ['PH', '7 mV'], ['temp_entered_value', 'BDL'], ['latitude', '<0.05'], ['collected', '2026-02-30'],
     ['collected', ''], ['weather_condition', 'Meh'], ['lab_analyzed', '2026-08-21 11:00']])
     assert.ok(editCell(blank(), column(key), text, { columns }).error, key + ' ' + text);
   assert.equal(put(blank(), 'collected', '8/5/2026 1:05 PM').fields.collected, '2026-08-05T13:05');
@@ -132,4 +132,33 @@ test('sediment uses the mass gained per volume filtered', () => {
   const saved = resolveSheetConflicts(theirs, merged.science, merged.conflicts, false);
   assert.equal(saved.fields.temp_entered_value, 68);
   assert.equal(saved.fields.temp_entered_unit, 'F');
+});
+
+test('a not-detected mark fills the cell, replaces a number and gives way to one', () => {
+  const c = column('SULFATE_MG_L');
+  const nd = put(blank(), c.key, ' < 0.05 ');
+  assert.equal(cellText(nd, c), '< 0.05');
+  assert.equal(cellKey(nd, c, columns, ''), null, 'it is not a number for sorting, statistics or checks');
+  assert.deepEqual(changedKeys(blank(), nd), ['mark:SULFATE_MG_L']);
+  assert.match(editCell(nd, c, 'NA', { columns }).error, /would remove the saved result/);
+  assert.equal(markOf(put(nd, c.key, ''), c), null, 'an empty cell clears it');
+  const number = put(nd, c.key, '3.1');
+  assert.deepEqual([number.readings.SULFATE_MG_L.value, markOf(number, c)], [3.1, null]);
+  const back = put(number, c.key, 'ND');
+  assert.deepEqual([back.readings.SULFATE_MG_L, markOf(back, c)], [undefined, 'ND']);
+  assert.ok(editCell(blank(), column('temp_entered_value'), 'ND', { columns }).error, 'a temperature is a number');
+  assert.equal(rebase(blank(), nd, put(blank(), 'PH', '7')).science.fields['mark:SULFATE_MG_L'], '< 0.05', 'another desk\'s mark survives a merge');
+  const merged = mergeIncoming({ canEdit: true, status: 'DRAFT', number: 1, schema: '0.3.0' }, nd, { readings: { SULFATE_MG_L: { value: 2, unit: 'mg-l' } } }, columns);
+  assert.deepEqual([merged.readings.SULFATE_MG_L.value, markOf(merged, c)], [2, null]);
+});
+
+test('hidden columns stay out of the way, except where something needs attention', async () => {
+  const { BUILT_IN_VIEWS, visibleColumns } = await import('../../web/lib/sheet.mjs');
+  const keys = (hidden, needed) => visibleColumns(columns, hidden, needed).map((c) => c.key);
+  const [all, field, lab] = BUILT_IN_VIEWS.map((v) => keys(v.hidden(columns)));
+  assert.equal(all.length, columns.length);
+  assert.ok(field.includes('PH') && !field.includes('NITRATE_MG_L') && !field.includes('lab_method'));
+  assert.ok(lab.includes('NITRATE_MG_L') && lab.includes('lab_analyzed') && !lab.includes('PH') && !lab.includes('weather_condition'));
+  for (const view of [field, lab]) assert.deepEqual(view.slice(0, 2), ['site', 'collected']);
+  assert.deepEqual(keys(columns.map((c) => c.key), ['PH']), ['site', 'collected', 'PH'], 'a filtered or broken column cannot be hidden');
 });

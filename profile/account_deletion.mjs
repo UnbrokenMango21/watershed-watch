@@ -5,7 +5,7 @@
 //   saved on the web (no desktop lock, no web_owned marker, no web app version), not staged from a
 //   spreadsheet (no import source or batch) and edited by nobody else (science_editors empty or only
 //   the owner). Shared lab work is never deleted: a draft the lab saved, imported or added results
-//   to is kept, with the same attribution redaction and an audit entry as a submitted record.
+//   to, or matched a laboratory sample to, is kept, with the same attribution redaction and an audit entry as a submitted record.
 //   Keeping and redacting is the safe default; reassigning such drafts to a lab owner instead is a
 //   decision left to the project owner (see docs/DELIVERY.md, 2026-12-18).
 // - Submitted records keep every measurement, timestamp, location and validation/review result.
@@ -171,7 +171,9 @@ export async function deleteOwnAccount({ db, auth, uid, role, data, serverTimest
   const owned = await db.collection('submissions').where('collector_user_id', '==', uid).get();
   let draftsDeleted = 0, submissionsRedacted = 0;
   for (const submission of owned.docs) {
-    if (personalPhoneDraft(submission.data(), uid)) {
+    // A bottle in the lab makes the visit lab work: its results would lose the place and date they belong to.
+    const sampled = !(await db.collection('labSamples').where('submission_id', '==', submission.id).limit(1).get()).empty;
+    if (!sampled && personalPhoneDraft(submission.data(), uid)) {
       // Photos and recordings of a personal draft live under the person's own Storage folder.
       await deleteDraftFiles(bucket, `users/${uid}/submissions/${submission.id}/`);
       await db.recursiveDelete(submission.ref);

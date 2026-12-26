@@ -3,7 +3,9 @@ const { strict: assert } = require('node:assert');
 const { randomUUID } = require('node:crypto');
 const path = require('node:path');
 const fs = require('node:fs');
-const { chromium } = require('playwright');
+const playwright = require('playwright');
+// chrome (default), firefox, or webkit, the engine in Safari.
+const ENGINE = process.env.COLLECTOR_ENGINE || 'chrome';
 const { initializeApp, deleteApp } = require('firebase-admin/app');
 const { getAuth } = require('firebase-admin/auth');
 const { getFirestore, GeoPoint } = require('firebase-admin/firestore');
@@ -146,7 +148,9 @@ async function view(page, name, fullPage = false, scope = null) {
   if (width) failures.push({ name, overflow: width });
   if (output)
     await page.screenshot({ path: path.join(output, name + '.png'), animations: 'disabled', fullPage });
-  if (process.env.COLLECTOR_AXE) {
+  // Not in Firefox 159: it crashes in a page with date fields once the scanner has run there. The same steps
+  // without the scanner work. Chrome and WebKit scan every page.
+  if (process.env.COLLECTOR_AXE && ENGINE !== 'firefox') {
     await page.evaluate(require('axe-core').source);
     const problems = await page.evaluate(async (scope) =>
       (
@@ -172,19 +176,20 @@ async function openPage(browser, who, options = {}) {
     ...options,
   });
   page.setDefaultTimeout(12000);
-  page.on('pageerror', (e) => failures.push({ pageerror: e.message.slice(0, 200) }));
+  page.on('pageerror', (e) => {
+    // WebKit reports the database's open connection as an error each time a page is left.
+    if (ENGINE === 'webkit' && /Firestore\/(Listen|Write)\/channel/.test(e.message)) return;
+    failures.push({ pageerror: e.message.slice(0, 200) });
+  });
   page.on('console', (msg) => {
     if (msg.type() === 'error') console.warn('Browser', msg.text().slice(0, 170));
   });
   await page.route('**/*', (r) => {
     const u = new URL(r.request().url());
-    if (
-      u.hostname === '127.0.0.1' ||
-      (u.hostname === 'watershedwatch.app' &&
-        u.pathname.startsWith('/media/field/') &&
-        r.request().method() === 'GET')
-    )
-      return r.continue();
+    if (u.hostname === '127.0.0.1') return r.continue();
+    // The public site's photographs come from this checkout, so the test needs no internet.
+    if (u.hostname === 'watershedwatch.app' && /^\/media\/field\/[\w.-]+$/.test(u.pathname))
+      return r.fulfill({ path: path.join(__dirname, '../../public-dashboard/public', u.pathname) });
     if (
       who === 'review' &&
       r.request().method() === 'GET' &&
@@ -239,9 +244,10 @@ async function exercise(browser) {
   await page.getByRole('row').filter({ hasText: 'Mill Creek' }).first().getByRole('button').click();
   await wait(page, button(page, 'Lab and flow'));
   await view(page, 'editor');
-  await page.context().grantPermissions(['clipboard-read', 'clipboard-write'], { origin: root });
+  if (ENGINE === 'chrome') await page.context().grantPermissions(['clipboard-read', 'clipboard-write'], { origin: root });
   await button(page, 'Copy visit link').click();
-  assert.equal(await page.evaluate(() => navigator.clipboard.readText()), root + '/collect#' + id);
+  // Only Chrome lets a test read the clipboard back.
+  if (ENGINE === 'chrome') assert.equal(await page.evaluate(() => navigator.clipboard.readText()), root + '/collect#' + id);
   await button(page, 'Observations').last().click();
   await page.waitForFunction(() => document.activeElement.id.startsWith('visit-'));
   await page.keyboard.press('Enter');
@@ -380,7 +386,21 @@ async function exercise(browser) {
     await page.waitForTimeout(500);
   }
   assert.equal((await ref.get()).get('status'), 'PENDING_REVIEW');
+  // The bottle behind this visit, with replicates that disagree a little, and the blank from its batch.
+  const at = new Date('2026-08-12T15:00Z');
+  const bottle = (sample_id, more) => db.doc('labSamples/' + sample_id).set({ sample_id, status: 'DONE', open: false, held: false, outstanding: [], requested: ['CHLORIDE_MG_L'], batch: 'IC run 9', received_at: at, condition: null, results: [], ...more });
+  const run = (replicate, more) => ({ result_id: 'r' + replicate, parameter_code: 'CHLORIDE_MG_L', replicate, outcome: 'MEASURED', entered_unit_code: 'mg-l', method_name: 'Ion chromatography', analyzed_at: at, detection_limit: null, notes: null, hold: null, visit: null, ...more });
+  await bottle('proof-1', { code: 'Bottle 12', kind: 'SAMPLE', submission_id: id, results: [run(1, { entered_value: 4.1 }), run(2, { entered_value: 4.35 })] });
+  await bottle('proof-2', { code: 'Blank 3', kind: 'BLANK', submission_id: null, results: [run(1, { outcome: 'NOT_DETECTED', entered_value: null, mark: 'ND' })] });
+  const reviewed = await ref.get();
+  await ref.collection('revisions').doc(reviewed.get('current_revision_id')).update({ below_detection: { SULFATE_MG_L: { mark: '<0.05' } } });
   await review.goto(root + '/review/' + id);
+  const evidence = review.getByRole('region', { name: 'Results for sample Bottle 12' });
+  await wait(review, evidence.getByText('0.25 mg/L'));
+  await wait(review, review.getByRole('region', { name: 'Results for sample Blank 3' }).getByText('ND'));
+  await wait(review, review.getByText('Sulfate (<0.05)', { exact: false }));
+  await evidence.scrollIntoViewIfNeeded();
+  await view(review, 'review-lab-evidence');
   await decision('APPROVE', 'Approve submission');
   const current = await ref.get();
   assert.equal(current.get('status'), 'APPROVED');
@@ -532,18 +552,23 @@ async function spreadsheet(page) {
   await page.keyboard.press('Enter');
   assert.equal(await shown(page, ...creek, 'TDS'), '41.5');
   await pick(...creek, 'Nitrate');
-  await page.keyboard.type('BDL');
+  await page.keyboard.type('about 3');
   await page.keyboard.press('Tab');
   // The only unsaved visit has a cell to fix, so nothing can save and the button says so.
   assert.equal(await button(page, 'Not saved').isDisabled(), true, 'a visit with a cell to fix does not save');
   await page.keyboard.press('Meta+z');
   assert.equal(await shown(page, ...creek, 'Nitrate'), '');
+  // What the lab writes when nothing was found stays in its words. A number typed over it takes its place.
+  await pick(...creek, 'Nitrate');
+  await page.keyboard.type('<0.05');
+  await page.keyboard.press('Tab');
+  assert.equal(await shown(page, ...creek, 'Nitrate'), '<0.05');
   // A block copied from Excel fills neighbouring cells.
   await pick(...creek, 'Chloride');
   await page.evaluate(() => {
     const data = new DataTransfer();
     data.setData('text/plain', '9.1\t8.2\t0.48 mg/L as NO3');
-    document.querySelector('.sheet-grid').dispatchEvent(new ClipboardEvent('paste', { clipboardData: data, bubbles: true, cancelable: true }));
+    document.querySelector('.sheet-grid').dispatchEvent(Object.defineProperty(new ClipboardEvent('paste', { bubbles: true, cancelable: true }), 'clipboardData', { value: data }));
   });
   assert.equal(await shown(page, ...creek, 'Sulfate'), '8.2');
   assert.equal(await shown(page, ...creek, 'Nitrate'), '0.48 mg/L as NO₃');
@@ -638,6 +663,29 @@ async function spreadsheet(page) {
   await button(page, 'Check data').click();
   await view(page, 'sheet-checks');
   await button(page, 'Hide checks').click();
+  // Columns: a ready-made view, one column back, a named view, and everything again.
+  await button(page, 'Columns').click();
+  const views = page.getByRole('dialog', { name: 'Columns and views' });
+  await views.getByRole('button', { name: 'Laboratory' }).click();
+  await views.getByLabel('pH', { exact: true }).check();
+  await views.getByLabel('Save these columns', { exact: false }).fill('Nitrate check');
+  await button(views, 'Save view').click();
+  await wait(page, views.getByText('Saved “Nitrate check” in this browser.'));
+  await view(page, 'sheet-views');
+  await button(views, 'Done').click();
+  const titles = () => page.locator('.sheet-title span').allTextContents();
+  assert.ok((await titles()).includes('pH') && (await titles()).includes('Nitrate') && !(await titles()).includes('Weather'));
+  await page.reload();
+  await page.waitForFunction(() => document.querySelectorAll('.sheet-row').length === 11);
+  assert.ok(!(await titles()).includes('Weather'), 'the choice survives a refresh');
+  await page.getByRole('button', { name: /^Columns/ }).click();
+  await views.getByRole('button', { name: 'Everything' }).click();
+  await views.getByRole('button', { name: 'Nitrate check', exact: true }).click();
+  assert.ok(!(await titles()).includes('Weather'), 'the named view came back');
+  await page.getByRole('button', { name: /^Columns/ }).click();
+  await views.getByRole('button', { name: 'Everything' }).click();
+  await button(views, 'Done').click();
+  assert.ok((await titles()).includes('Weather'));
   // Sediment for several visits from filter masses.
   await pick(...cedar, 'Sediment');
   await button(page, 'Sediment…').click();
@@ -714,7 +762,7 @@ async function laboratory(page) {
   await page.getByRole('textbox', { name: 'Chloride, Tape 7' }).evaluate((el) => {
     const data = new DataTransfer();
     data.setData('text/plain', 'Sample\tCl\tTSS\nTape 7\t5.5\t3\nW01-20260921-1\t9.2\t-1.4\nTape 40\t1\t1\nW01-20260920-1\tND\t2.5');
-    el.dispatchEvent(new ClipboardEvent('paste', { clipboardData: data, bubbles: true, cancelable: true }));
+    el.dispatchEvent(Object.defineProperty(new ClipboardEvent('paste', { bubbles: true, cancelable: true }), 'clipboardData', { value: data }));
   });
   await wait(page, page.getByText('Not in this list, so left out: Tape 40.', { exact: false }));
   assert.equal(await page.getByRole('textbox', { name: 'Chloride, W01-20260921-1' }).inputValue(), '9.2');
@@ -904,7 +952,7 @@ async function accountEmails(browser) {
 }
 async function main(inspectPrivateWorkbook) {
   await seed();
-  const browser = await chromium.launch({ channel: 'chrome', headless: true });
+  const browser = await (ENGINE === 'chrome' ? playwright.chromium.launch({ channel: 'chrome', headless: true }) : playwright[ENGINE].launch({ headless: true }));
   try {
     await accountEmails(browser);
     const page = await exercise(browser);

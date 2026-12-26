@@ -3063,3 +3063,6 @@ textarea:disabled {
   text-decoration: none;
 }
 .signout[aria-pressed='true'] { font-weight: 700; }
+.reported-marks { margin: 0; border-top: 1px solid var(--border); }
+.lab-evidence + .lab-evidence, .lab-evidence + h3 { margin-top: 20px; }
+.lab-evidence h3 { margin: 0 0 8px; font-size: 15px; }

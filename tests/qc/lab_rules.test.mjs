@@ -42,3 +42,14 @@ test('an export keeps samples without results, and a mark never becomes a number
   assert.deepEqual([rows[1].result, rows[1].reported_as], [null, '<0.05']);
   assert.deepEqual(Object.keys(rows[0]), Object.keys(rows[1]), 'every row has the same columns');
 });
+
+test('replicates sit together, with a difference only between numbers in one unit', async () => {
+  const { resultsByMeasurement } = await import('../../web/lib/lab.mjs');
+  const r = (parameter_code, replicate, entered_value, extra = {}) => ({ parameter_code, replicate, outcome: 'MEASURED', entered_value, entered_unit_code: 'mg-l', ...extra });
+  const [chloride, sulfate, nitrate] = resultsByMeasurement([
+    r('CHLORIDE_MG_L', 2, 4.3), r('CHLORIDE_MG_L', 1, 4.1), r('SULFATE_MG_L', 1, 5), r('SULFATE_MG_L', 2, null, { outcome: 'NOT_DETECTED' }),
+    r('NITRATE_MG_L', 1, 5), r('NITRATE_MG_L', 2, 1.1, { entered_unit_code: 'mg-n-l' })]);
+  assert.deepEqual([chloride.results.map((x) => x.replicate), chloride.spread], [[1, 2], 0.2]);
+  assert.equal(sulfate.spread, null, 'one number has nothing to differ from');
+  assert.equal(nitrate.spread, null, 'two units are never subtracted');
+});

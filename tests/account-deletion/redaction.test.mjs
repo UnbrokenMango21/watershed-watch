@@ -28,6 +28,11 @@ test('deletion leaves no name in shared drafts, submitted desk history, messages
     const personal = db.doc(`submissions/p-${uid}`), shared = db.doc(`submissions/s-${uid}`), old = db.doc(`submissions/o-${uid}`);
     await personal.set({ collector_user_id: uid, status: 'DRAFT', mobile_app_version: '2.1.0' });
     await personal.collection('revisions').doc('r1').set({ data_collected_by: NAME });
+    // A phone draft nobody edited, but whose bottle is in the lab.
+    const sampled = db.doc(`submissions/b-${uid}`);
+    await sampled.set({ collector_user_id: uid, status: 'DRAFT', mobile_app_version: '2.1.0' });
+    await sampled.collection('revisions').doc('r1').set({ data_collected_by: NAME });
+    await db.doc(`labSamples/b-${uid}`).set({ submission_id: sampled.id });
     await shared.set({ collector_user_id: uid, status: 'DRAFT', mobile_app_version: '2.1.0', desktop_revision_id: 'r1', web_owned: true, science_editors: ['lab-x'] });
     await shared.collection('revisions').doc('r1').set({ data_collected_by: NAME, collector_organization: 'Org Q' });
     await shared.collection('revisions').doc('r1').collection('measurements').doc('m1').set({ value: 7.1 });
@@ -49,6 +54,8 @@ test('deletion leaves no name in shared drafts, submitted desk history, messages
     assert.deepEqual(removed, [`users/${uid}/submissions/p-${uid}/`], 'only the deleted personal draft loses its files');
     assert.equal((await foreign.collection('messages').doc('m1').get()).get('text'), 'lab note', 'message text kept');
     assert.equal((await personal.get()).exists, false);
+    assert.equal((await sampled.get()).exists, true, 'a visit with a bottle in the lab is kept');
+    assert.notEqual((await sampled.collection('revisions').doc('r1').get()).get('data_collected_by'), NAME);
     assert.equal((await shared.get()).exists, true, 'shared lab draft kept');
     assert.equal((await shared.collection('revisions').doc('r1').collection('measurements').doc('m1').get()).get('value'), 7.1);
     assert.notEqual((await shared.collection('revisions').doc('r1').get()).get('data_collected_by'), NAME);

@@ -14,6 +14,7 @@ import {
   label,
   patch,
   problem,
+  reported,
   stageLabels,
   type Settings,
   type Site,
@@ -504,6 +505,16 @@ export function Editor({ id, sites, config, go, dirty, offline, own, comparison,
                       <dd>
                         {fields[pre + 'temp_entered_value']} °{fields[pre + 'temp_entered_unit']}
                       </dd>
+                    </div>
+                  ),
+              )}
+              {config.params.map(
+                (p) =>
+                  !science.readings[p.code] &&
+                  reported(science, p.code) && (
+                    <div key={'mark-' + p.code}>
+                      <dt>{p.name}</dt>
+                      <dd>Reported as {reported(science, p.code)}</dd>
                     </div>
                   ),
               )}

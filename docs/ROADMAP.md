@@ -1,10 +1,27 @@
-# Release status
+# Roadmap and release status
 
-December 25, 2026 · [Evidence](DELIVERY.md) · [Runbook](RUNBOOK.md) · [People and responsibilities](ARCHITECTURE_OVERVIEW.md)
+December 26, 2026 · [Evidence](DELIVERY.md) · [Runbook](RUNBOOK.md) · [People and responsibilities](ARCHITECTURE_OVERVIEW.md)
 
-## Next release
+## Order of work, December 26, 2026
 
-[#103](https://github.com/UnbrokenMango21/watershed-watch/pull/103) was merged and released on December 25. [#104](https://github.com/UnbrokenMango21/watershed-watch/pull/104) followed the same day with chosen downloads, web locations, overdue sites and alerts. Next: phone builds 22 and 10003, and the Wix website. [Ledger](ENGINEERING_LEDGER.md).
+From the [audit](ENGINEERING_LEDGER.md#audit-against-december-16-december-26-2026). Each row can be done without the ones below it.
+
+| # | Work | Who starts it | Done when |
+| --- | --- | --- | --- |
+| 1 | Put [#109](https://github.com/UnbrokenMango21/watershed-watch/pull/109) live | Owner says yes | The workspace states the merged commit and the public counts are unchanged |
+| 2 | A second owner for Firebase, GitHub, Apple, Google Play, the domain and Wix | Owner names a person | [Handover plan](https://github.com/UnbrokenMango21/watershed-watch/pull/107) followed once by that person |
+| 3 | Daily backups and one restore drill | Owner approves the cost and target | A restored copy passes `scripts/backup` checks |
+| 4 | Lab access for the lab, by name | Owner names each person | Each signs in and opens Data |
+| 5 | The five lab rules in `config/lab_policy.json` | Lab | Each has a rule, a date and a name. Then the hold is replaced by the rule |
+| 6 | Import the December workbook | Owner, after 4 | 304 drafts, 13 held rows decided, second person reviews |
+| 7 | Phone builds with sample status, returned visits and the update notice (#107, #109) | Owner uploads | Testers have them. One outing in airplane mode on each kind of phone |
+| 8 | Email when a visit is returned or a sample is assigned | Owner chooses a mail provider | A real message reaches a real inbox |
+| 9 | Push on phones | Owner makes the Apple key | A return shows on a locked phone within a minute |
+| 10 | Search every visit from the sheet, not only those loaded | Engineering, when the archive passes about 1,000 visits | The scale test finds an old visit in one step |
+| 11 | Two results for one measurement, and published ND | Engineering, after 5 | Data format change with its own review |
+| 12 | A person tries the workspace with a screen reader | Lab | Findings fixed or recorded |
+
+Six visits returned in August have had no change since. The lab decides whether to finish or close them.
 
 ## What the team can use
 

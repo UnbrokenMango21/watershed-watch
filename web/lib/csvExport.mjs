@@ -157,13 +157,24 @@ function text(value) {
   return typeof value === 'string' && value.trim() ? value.trim() : null;
 }
 
+// The names the workbook import and the lab page use in their sentence.
+export const MARKED = {
+  PH: 'pH', DO_MG_L: 'Dissolved Oxygen', DO_PERCENT: 'Dissolved Oxygen Saturation', CONDUCTIVITY_US_CM: 'Conductivity', TDS_MG_L: 'Total Dissolved Solids', ORP_MV: 'ORP',
+  CHLORIDE_MG_L: 'Chloride', SULFATE_MG_L: 'Sulfate', NITRATE_MG_L: 'Nitrate', PHOSPHATE_MG_L: 'Phosphate', DISCHARGE_M3_S: 'Discharge', WATER_DEPTH_M: 'Water Depth', SEDIMENT_MG_L: 'Sediment',
+};
+
 /**
- * Results reported as not detected. They live as a sentence in the private field notes, written by the
- * workbook import and by the lab page. Only that sentence is exported, never the rest of the notes, so an
+ * Results reported as not detected: from the revision, and from the sentence that the workbook import and
+ * the lab page write in the private field notes, which is all that older visits have. Only that sentence is exported, never the rest of the notes, so an
  * export cannot quietly drop them.
  */
-export function belowDetection(notes) {
+export function belowDetection(notes, reported = null) {
   const found = [...String(notes ?? '').matchAll(/Below detection limit: (.+?\))\.(?=\s|$)/g)].map((m) => m[1]);
+  // A mark typed in the spreadsheet has no sentence. One that the sentence already names is not repeated.
+  for (const [code, entry] of Object.entries(reported ?? {})) {
+    const name = MARKED[code] ?? code;
+    if (entry?.mark && !found.some((line) => line.includes(`${name} (`))) found.push(`${name} (${entry.mark})`);
+  }
   return found.length ? found.join('; ') : null;
 }
 
@@ -213,7 +224,7 @@ export function exportRowsForRevision({ submission, site = null, revision, measu
     riparian_buffer: text(revision.riparian_buffer),
     air_temp_entered_value: finiteOrNull(revision.air_temp_entered_value),
     air_temp_entered_unit: text(revision.air_temp_entered_unit),
-    below_detection: belowDetection(revision.field_notes_original),
+    below_detection: belowDetection(revision.field_notes_original, revision.below_detection),
     collection_stage: text(revision.collection_stage),
     test_type: text(revision.test_type),
     test_type_other: text(revision.test_type_other),

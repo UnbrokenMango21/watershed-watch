@@ -1,6 +1,7 @@
 'use client';
 import {
   asScience,
+  reported,
   stageLabels,
   units,
   type Settings,
@@ -31,7 +32,7 @@ const fieldLabels: Record<string, string> = {
 function summarize(data: Science, config: Settings) {
   const values: Record<string, string> = {};
   for (const [k, v] of Object.entries(data.fields)) {
-    if (v == null || v === '') continue;
+    if (v == null || v === '' || k.startsWith('mark:')) continue;
     const label = fieldLabels[k] || (k.charAt(0).toUpperCase() + k.slice(1)).replaceAll('_', ' ');
     const raw = String(v);
     values[label] =
@@ -45,6 +46,8 @@ function summarize(data: Science, config: Settings) {
   }
   for (const p of config.params) {
     const item = data.readings[p.code];
+    const mark = reported(data, p.code);
+    if (!item && mark) values[p.name] = 'Reported as ' + mark;
     if (item) {
       values[p.name] = valueText(item);
       const info = [
@@ -139,7 +142,8 @@ export function ChangeLog({ id, config }: { id: string; config: Settings }) {
       if (code) { const r = value as Reading; return [valueText(r), r.method, r.analyzed?.replace('T', ' '), r.notes].filter(Boolean).join(' · '); }
       return field === 'collection_stage' ? stageLabels[String(value)] ?? String(value) : String(value).replace(/^(\d{4}-\d\d-\d\d)T/, '$1 ');
     };
-    const name = code ? config.params.find((p) => p.code === code)?.name ?? code : fieldLabels[field] ?? (field.charAt(0).toUpperCase() + field.slice(1)).replaceAll('_', ' ');
+    const marked = field.startsWith('mark:') ? field.slice(5) : '';
+    const name = marked ? (config.params.find((p) => p.code === marked)?.name ?? marked) + ', reported as' : code ? config.params.find((p) => p.code === code)?.name ?? code : fieldLabels[field] ?? (field.charAt(0).toUpperCase() + field.slice(1)).replaceAll('_', ' ');
     return `${name}: ${show(before)} → ${show(after)}`;
   };
   return (

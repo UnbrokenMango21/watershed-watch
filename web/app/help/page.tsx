@@ -92,6 +92,11 @@ export default function HelpPage() {
             reviews. A reading from the field is never replaced. A negative result, or a number below its own detection
             limit, is kept as written and held back until the lab decides what it means.
           </p>
+          <p>
+            When the lab found nothing, type what it reported, such as ND, BDL or &lt;0.05, in the result cell. It stays in
+            those words, has no number and is not published. The collector&rsquo;s phone shows where a bottle is, not its
+            results.
+          </p>
         </section>
 
         <section aria-labelledby="help-review">
