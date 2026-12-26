@@ -43,11 +43,15 @@ async function main() {
   const call = async (host, path, queryParams, method = 'GET', body) => (await new Client({ urlPrefix: `https://${host}`, auth: true }).request({ method, path, queryParams, body })).body;
   const end = new Date();
   const start = new Date(end - DAYS * 864e5);
-  const series = async (metric, aligner, reducer, groupBy) => (await call('monitoring.googleapis.com', `/v3/projects/${PROJECT}/timeSeries`, {
-    filter: `metric.type="${metric}"${metric.startsWith('run.') ? ' AND resource.type="cloud_run_revision"' : ''}`, 'interval.startTime': start.toISOString(), 'interval.endTime': end.toISOString(),
-    'aggregation.alignmentPeriod': `${DAYS * 86400}s`, 'aggregation.perSeriesAligner': aligner,
-    'aggregation.crossSeriesReducer': reducer, 'aggregation.groupByFields': groupBy,
-  })).timeSeries ?? [];
+  const series = async (metric, aligner, reducer, groupBy) => {
+    const query = new URLSearchParams({
+      filter: `metric.type="${metric}"${metric.startsWith('run.') ? ' AND resource.type="cloud_run_revision"' : ''}`,
+      'interval.startTime': start.toISOString(), 'interval.endTime': end.toISOString(),
+      'aggregation.alignmentPeriod': `${DAYS * 86400}s`, 'aggregation.perSeriesAligner': aligner, 'aggregation.crossSeriesReducer': reducer,
+    });
+    for (const field of groupBy) query.append('aggregation.groupByFields', field);
+    return (await call('monitoring.googleapis.com', `/v3/projects/${PROJECT}/timeSeries`, query)).timeSeries ?? [];
+  };
   const value = (item) => Math.round(Number(item.points?.[0]?.value?.doubleValue ?? item.points?.[0]?.value?.int64Value ?? 0));
 
   const services = new Map();
