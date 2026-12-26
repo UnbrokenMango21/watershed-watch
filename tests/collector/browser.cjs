@@ -148,7 +148,9 @@ async function view(page, name, fullPage = false, scope = null) {
   if (width) failures.push({ name, overflow: width });
   if (output)
     await page.screenshot({ path: path.join(output, name + '.png'), animations: 'disabled', fullPage });
-  if (process.env.COLLECTOR_AXE) {
+  // Not in Firefox 159: it crashes in a page with date fields once the scanner has run there. The same steps
+  // without the scanner work. Chrome and WebKit scan every page.
+  if (process.env.COLLECTOR_AXE && ENGINE !== 'firefox') {
     await page.evaluate(require('axe-core').source);
     const problems = await page.evaluate(async (scope) =>
       (
@@ -397,7 +399,8 @@ async function exercise(browser) {
   await wait(review, evidence.getByText('0.25 mg/L'));
   await wait(review, review.getByRole('region', { name: 'Results for sample Blank 3' }).getByText('ND'));
   await wait(review, review.getByText('Sulfate (<0.05)', { exact: false }));
-  await view(review, 'review-lab-evidence', true);
+  await evidence.scrollIntoViewIfNeeded();
+  await view(review, 'review-lab-evidence');
   await decision('APPROVE', 'Approve submission');
   const current = await ref.get();
   assert.equal(current.get('status'), 'APPROVED');
