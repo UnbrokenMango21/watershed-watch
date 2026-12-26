@@ -18,7 +18,7 @@ const query = (path, filters = []) => ({ where: (f, o, v) => query(path, [...fil
 const docRef = (path) => ({ path, id: path.split('/').pop(), get: async () => snap(path), collection: (c) => query(path + '/' + c) });
 const tx = { get: (r) => r.get(), create: (r, d) => { if (store.has(r.path)) throw Error('exists'); store.set(r.path, d); }, set: (r, d) => store.set(r.path, d), update: (r, d) => store.set(r.path, { ...store.get(r.path), ...d }), delete: (r) => store.delete(r.path) };
 const db = { collection: (c) => query(c), runTransaction: (f) => f(tx) };
-const auth = { getUser: async (uid) => ({ uid, emailVerified: true, customClaims: { role: 'COLLECTOR' } }) };
+const auth = { getUser: async (uid) => ({ uid, email: 'dry-run@example.org', emailVerified: true, customClaims: { role: 'COLLECTOR' } }) };
 store.set('users/u', { active: true, role: 'COLLECTOR', lab_access: true, display_name: 'Dry run' });
 const { rows, sheet } = await rowsFromBuffer(buffer, 'workbook.xlsx');
 const { mapping } = mapColumns(rows[0]); const col = (k) => [...mapping].find(([, v]) => v.key === k)?.[0];
