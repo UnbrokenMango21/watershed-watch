@@ -44,6 +44,6 @@ const rest = (await call({ ...req, mode: 'preview' })).records.filter((r) => !r.
 for (let i = 0; i < rest.length; i += 20) await call({ ...req, mode: 'stage', selected: rest.slice(i, i + 20) });
 const last = await call({ ...req, mode: 'preview' });
 const made = [...store].filter(([k]) => /^submissions\/[^/]+$/.test(k)).map(([, v]) => v), ms2 = [...store].filter(([k]) => /\/measurements\//.test(k)).length, temps = [...store].filter(([k, v]) => /\/revisions\/[^/]+$/.test(k) && v.temp_c != null).length;
-console.log('kept for a decision', hold.kept, 'again', again.kept, '| stopped after 100, still to do', rest.length, '| drafts', made.length, 'all private drafts', made.every((d) => d.status === 'DRAFT'), 'readings', ms2 + temps, '| still new after', last.records.filter((r) => !r.matches.length).length, '|', Math.round((Date.now() - t) / 1000) + 's');
+console.log('kept for a decision', hold.kept, 'again', again.kept, '| stopped after 100, still to do', rest.length, '| drafts', made.length, 'all private drafts', made.every((d) => d.status === 'DRAFT'), 'measurements', ms2, 'water temperatures', temps, '| still new after', last.records.filter((r) => !r.matches.length).length, '|', Math.round((Date.now() - t) / 1000) + 's');
 const negatives = [...store].filter(([k, v]) => /\/measurements\//.test(k) && v.value < 0 && v.parameter_code !== 'ORP_MV').length;
 console.log('negative values in drafts', negatives, '| file unchanged', createHash('sha256').update(readFileSync(file)).digest('hex') === before);

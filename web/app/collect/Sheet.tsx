@@ -398,7 +398,7 @@ export function Sheet({ uid, visits, nudges, sites, config, offline, dirty, seed
   const first = Math.max(0, Math.floor(scroll.top / ROW) - OVERSCAN);
   const visible = rows.slice(first, Math.ceil((scroll.top + scroll.height) / ROW) + OVERSCAN);
   const column = columns[cursor.c];
-  const pickedIds = selectedRows.filter((r) => !r.isNew && !r.error).map((r) => r.id).slice(0, 20);
+  const pickedIds = selectedRows.filter((r) => !r.isNew && !r.error).map((r) => r.id).slice(0, 100);
   const cellNote = current && (edits.get(current.id)?.errors[column?.key]?.message ?? sheet.messages[current.id] ?? marks.get(current.id)?.get(column?.key) ?? current.error);
 
   return (

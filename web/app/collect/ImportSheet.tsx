@@ -385,7 +385,7 @@ export function ImportSheet({
             </div>
           ) : null}
           <p>
-            {preview.records.length} {preview.records.length === 1 ? 'visit is' : 'visits are'} ready, with {preview.records.reduce((n, r) => n + r.values, 0)} readings. {preview.issues.length} {preview.issues.length === 1 ? 'row is' : 'rows are'} held.{preview.empty ? ` ${preview.empty} ${preview.empty === 1 ? 'row has' : 'rows have'} no measurements and will be left out.` : ''} Nothing is saved until you choose it.
+            {count[0]} new {count[0] === 1 ? 'visit' : 'visits'}, with {records.filter((r) => !r.matches.length).reduce((n, r) => n + r.values, 0)} readings. {count[1]} already saved. {preview.issues.length} {preview.issues.length === 1 ? 'row is' : 'rows are'} held.{preview.empty ? ` ${preview.empty} ${preview.empty === 1 ? 'row has' : 'rows have'} no measurements and will be left out.` : ''} Nothing is saved until you choose it.
           </p>
           <div className="cw-tabs">
             {categories.map((f, i) => (
@@ -405,7 +405,7 @@ export function ImportSheet({
             <>
               <p>These rows stay out of the import, and never stop the others. Check the source before changing a value.</p>
               {preview.issues.length > 0 && (
-                <div className="cw-row cw-selection">
+                <div className="cw-row cw-heldtools">
                   <button className="btn" onClick={report}>Download the list</button>
                   <button className="btn" disabled={busy || Boolean(kept)} onClick={() => void keepHeld()}>Keep for a lab decision</button>
                   {kept && <span role="status">{kept} <a href="/lab#held">Open held rows</a></span>}

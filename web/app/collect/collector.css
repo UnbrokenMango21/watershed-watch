@@ -960,3 +960,4 @@
 .cw-changes ul { margin: 4px 0 0; padding-left: 18px; overflow-wrap: anywhere; }
 .cw .cw-columns .cw-grid { margin-top: 12px; }
 .cw .cw-older { margin: 0 0 8px; color: var(--muted); font-size: 14px; }
+.cw .cw-heldtools { margin: 14px 0; }
