@@ -25,7 +25,7 @@ def copy(b, c, head, body, d, m, hs='heading-2', tag='h2', extra=None, on=None, 
     kids = [b.text(c+'-t', f'<{tag}>{head}</{tag}>', hs, stk(n=1, b=gap), sm(n=1, b=14), color=on)]
     if body: kids.append(b.text(c+'-p', body, 'paragraph-1', stk(n=2, b=28 if extra else 0), sm(n=2, b=24 if extra else 0), color=on))
     if extra: kids.append(extra)
-    return b.box(c, b.ic(c+'-ic', kids, '1fr', None, (0,0,0,0), (0,0,0,0), section=False, stack=True), d, m)
+    return b.box(c, b.ic(c+'-in', kids, '1fr', None, (0,0,0,0), (0,0,0,0), section=False, stack=True), d, m)
 def cap(p, c, t, d, m, on=None): return p.text(c, f'<p>{t}</p>', 'paragraph-3', d, m, color=on or MUTED)
 def phone(p, c, key, d, m, radius=26): return p.image(c, key, d, m, PHONE, frame=True, radius=radius, shadow=SHADOW)
 
