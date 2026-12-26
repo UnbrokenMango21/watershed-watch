@@ -41,7 +41,7 @@ def home():
     # 1. Out in the stream. The headline sits above the photograph, so nothing covers it.
     btn = p.button('open-b', 'See the readings', ext(DASH), put('max-content', row=1, h='end', v='end', b=6), pm('max-content', row=3, t=22), 'secondary')
     kids = [p.text('open-t', '<h1>Out in Pennsylvania’s streams</h1>', 'heading-1', put('100%', row=1), pm(row=1, b=18), color=LIME),
-            p.text('open-p', '<p>Watershed Watch is stream research at Penn State. We sample the water, test it and publish what we measure.</p>', 'paragraph-1', put('36%', row=1, v='end', l=462), {**pm(row=2), 'max-width':'620px'}, color=HAZE), btn]
+            p.text('open-p', '<p>We’re a research team at Penn State. We sample the water, test it and publish what we measure.</p>', 'paragraph-1', put('40.5%', row=1, v='end', l=448, b=10), {**pm(row=2), 'max-width':'620px'}, color=HAZE), btn]
     p.section('open', p.ic('open-ic', kids, '1fr', p.bg('open-bg', POOL), (30,72,44,72), (28,24,34,24), rowsm='min-content min-content 1fr'))
     p.section('photo', p.ic('photo-ic', [p.image('photo-i', 'hero', put(), pm(), '2560 / 1120', '4 / 4.6', priority=True)], '1fr', p.bg('photo-bg', POOL), (0,0,0,0), (0,0,0,0)))
     # 2. Why
